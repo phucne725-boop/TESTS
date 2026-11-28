@@ -1,9 +1,11 @@
+
 package vn.phuc.pscore.auth;
 
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 public final class AuthFormSubmission implements AutoCloseable {
@@ -53,6 +55,11 @@ public final class AuthFormSubmission implements AutoCloseable {
     public synchronized boolean hasField(String fieldId) {
         ensureOpen();
         return values.containsKey(fieldId);
+    }
+
+    public synchronized Set<String> getFieldIds() {
+        ensureOpen();
+        return Set.copyOf(values.keySet());
     }
 
     public synchronized void clear() {
