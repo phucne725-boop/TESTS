@@ -2,6 +2,8 @@
 package vn.phuc.pscore.auth;
 
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class AuthFormSubmissionValidator {
 
@@ -18,6 +20,20 @@ public final class AuthFormSubmissionValidator {
         if (definition.type() != submission.getType()) {
             return AuthFormValidationResult.failure(
                     "Loại biểu mẫu không khớp."
+            );
+        }
+
+        Set<String> allowedFields = new HashSet<>();
+
+        for (AuthFormField field : definition.fields()) {
+            allowedFields.add(field.id());
+        }
+
+        Set<String> submittedFields = submission.getFieldIds();
+
+        if (!allowedFields.containsAll(submittedFields)) {
+            return AuthFormValidationResult.failure(
+                    "Biểu mẫu chứa trường dữ liệu không hợp lệ."
             );
         }
 
