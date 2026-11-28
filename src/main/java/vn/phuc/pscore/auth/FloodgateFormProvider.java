@@ -5,7 +5,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
-import java.lang.reflect.Method;
+import java.lang.reflect.ReflectiveOperationException;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -32,7 +32,7 @@ public final class FloodgateFormProvider
                         "Floodgate API is unavailable."
                 ));
 
-        org.bukkit.plugin.Plugin floodgatePlugin =
+        Plugin floodgatePlugin =
                 Bukkit.getPluginManager().getPlugin("floodgate");
 
         if (floodgatePlugin == null) {
@@ -89,7 +89,7 @@ public final class FloodgateFormProvider
             AuthFormDefinition definition,
             Consumer<AuthFormSubmission> onSubmit,
             Runnable onCancel
-    ) throws Exception {
+    ) {
         Objects.requireNonNull(player);
         Objects.requireNonNull(definition);
         Objects.requireNonNull(onSubmit);
@@ -182,9 +182,13 @@ public final class FloodgateFormProvider
                 );
             }
 
-        } catch (Exception exception) {
+        } catch (ReflectiveOperationException | RuntimeException exception) {
             state.markClosed(playerId);
-            throw exception;
+
+            throw new IllegalStateException(
+                    "Could not open Floodgate authentication form.",
+                    exception
+            );
         }
     }
 
