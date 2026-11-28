@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auth;
 
 import org.bukkit.entity.Player;
@@ -11,6 +12,15 @@ public interface AuthFormProvider {
     int getPriority();
 
     boolean supports(Player player);
+
+    /**
+     * Checks whether this form provider is currently available.
+     *
+     * @return true when the provider can display forms
+     */
+    default boolean isAvailable() {
+        return true;
+    }
 
     void open(
             Player player,
