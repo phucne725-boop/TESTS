@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auth;
 
 import org.bukkit.Bukkit;
@@ -166,7 +167,7 @@ public final class AuthFormCoordinator {
         AuthFormResult result;
 
         try {
-            result = executeSubmission(submission);
+            result = executeSubmission(player, submission);
 
         } catch (AuthException exception) {
             result = AuthFormResult.failure(
@@ -191,6 +192,7 @@ public final class AuthFormCoordinator {
     }
 
     private AuthFormResult executeSubmission(
+            Player player,
             AuthFormSubmission submission
     ) {
         UUID playerId = submission.getPlayerId();
@@ -203,27 +205,38 @@ public final class AuthFormCoordinator {
                 char[] confirmation =
                         submission.getSecret("confirm");
 
-                authService.register(
-                        playerId,
-                        Bukkit.getOfflinePlayer(playerId).getName(),
-                        password,
-                        confirmation
-                );
+                try {
+                    authService.register(
+                            playerId,
+                            player.getName(),
+                            password,
+                            confirmation
+                    );
 
-                yield AuthFormResult.success(
-                        "Đăng ký thành công!"
-                );
+                    yield AuthFormResult.success(
+                            "Đăng ký thành công!"
+                    );
+
+                } finally {
+                    Arrays.fill(password, '\0');
+                    Arrays.fill(confirmation, '\0');
+                }
             }
 
             case LOGIN -> {
                 char[] password =
                         submission.getSecret("password");
 
-                authService.login(playerId, password);
+                try {
+                    authService.login(playerId, password);
 
-                yield AuthFormResult.success(
-                        "Đăng nhập thành công!"
-                );
+                    yield AuthFormResult.success(
+                            "Đăng nhập thành công!"
+                    );
+
+                } finally {
+                    Arrays.fill(password, '\0');
+                }
             }
 
             case CHANGE_PASSWORD -> {
@@ -236,16 +249,23 @@ public final class AuthFormCoordinator {
                 char[] confirmation =
                         submission.getSecret("confirm");
 
-                authService.changePassword(
-                        playerId,
-                        current,
-                        password,
-                        confirmation
-                );
+                try {
+                    authService.changePassword(
+                            playerId,
+                            current,
+                            password,
+                            confirmation
+                    );
 
-                yield AuthFormResult.success(
-                        "Đổi mật khẩu thành công!"
-                );
+                    yield AuthFormResult.success(
+                            "Đổi mật khẩu thành công!"
+                    );
+
+                } finally {
+                    Arrays.fill(current, '\0');
+                    Arrays.fill(password, '\0');
+                    Arrays.fill(confirmation, '\0');
+                }
             }
         };
     }
@@ -291,4 +311,4 @@ public final class AuthFormCoordinator {
     public void shutdown() {
         sessions.clear();
     }
-          }
+}
