@@ -1,6 +1,8 @@
+
 package vn.phuc.pscore.auction;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -9,6 +11,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AuctionMenuItemFactory {
+
+    private static final LegacyComponentSerializer LEGACY =
+            LegacyComponentSerializer.legacySection();
 
     private AuctionMenuItemFactory() {
     }
@@ -21,13 +26,17 @@ public final class AuctionMenuItemFactory {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
 
-        meta.displayName(Component.text(name));
+        if (meta == null) {
+            return item;
+        }
+
+        meta.displayName(LEGACY.deserialize(name));
 
         if (lore != null && !lore.isEmpty()) {
             List<Component> lines = new ArrayList<>();
 
             for (String line : lore) {
-                lines.add(Component.text(line));
+                lines.add(LEGACY.deserialize(line));
             }
 
             meta.lore(lines);
@@ -42,7 +51,7 @@ public final class AuctionMenuItemFactory {
         ItemMeta meta = item.getItemMeta();
 
         if (meta != null) {
-            meta.displayName(Component.text(
+            meta.displayName(LEGACY.deserialize(
                     "§f" + AuctionMenuText.materialName(
                             listing.getItemData().getMaterialKey()
                     )
@@ -50,17 +59,17 @@ public final class AuctionMenuItemFactory {
 
             List<Component> lore = new ArrayList<>();
 
-            lore.add(Component.text(
+            lore.add(LEGACY.deserialize(
                     "§7Số lượng: §f" + listing.getQuantity()
             ));
 
-            lore.add(Component.text(
+            lore.add(LEGACY.deserialize(
                     "§7Giá: §a" + AuctionMenuText.formatMoney(
                             listing.getPrice().getAmount()
                     )
             ));
 
-            lore.add(Component.text(
+            lore.add(LEGACY.deserialize(
                     "§eNhấn để xem tin đăng"
             ));
 
