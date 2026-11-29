@@ -1,6 +1,7 @@
+
 package vn.phuc.pscore.auction;
 
-import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -9,6 +10,9 @@ import org.bukkit.inventory.Inventory;
 import java.util.List;
 
 public final class AuctionMenuRenderer {
+
+    private static final LegacyComponentSerializer LEGACY =
+            LegacyComponentSerializer.legacySection();
 
     private final AuctionListingService listingService;
 
@@ -30,7 +34,7 @@ public final class AuctionMenuRenderer {
         Inventory inventory = Bukkit.createInventory(
                 holder,
                 AuctionMenuSettings.INVENTORY_SIZE,
-                Component.text(AuctionMenuSettings.MENU_TITLE)
+                LEGACY.deserialize(AuctionMenuSettings.MENU_TITLE)
         );
 
         holder.bindInventory(inventory);
@@ -204,4 +208,4 @@ public final class AuctionMenuRenderer {
 
         holder.setAction(slot, action);
     }
-        }
+}
