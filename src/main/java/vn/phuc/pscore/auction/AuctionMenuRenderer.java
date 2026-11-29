@@ -1,0 +1,207 @@
+package vn.phuc.pscore.auction;
+
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+
+import java.util.List;
+
+public final class AuctionMenuRenderer {
+
+    private final AuctionListingService listingService;
+
+    public AuctionMenuRenderer(
+            AuctionListingService listingService
+    ) {
+        this.listingService = listingService;
+    }
+
+    public Inventory render(
+            Player player,
+            AuctionMenuSession session
+    ) {
+        AuctionMenuHolder holder = new AuctionMenuHolder(
+                player.getUniqueId(),
+                session.getMenuType()
+        );
+
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                AuctionMenuSettings.INVENTORY_SIZE,
+                Component.text(AuctionMenuSettings.MENU_TITLE)
+        );
+
+        holder.bindInventory(inventory);
+
+        if (session.getMenuType()
+                == AuctionMenuType.PUBLIC_LISTINGS) {
+            renderPublicListings(inventory, holder, session);
+        }
+
+        renderControls(inventory, holder, session);
+
+        return inventory;
+    }
+
+    private void renderPublicListings(
+            Inventory inventory,
+            AuctionMenuHolder holder,
+            AuctionMenuSession session
+    ) {
+        AuctionListingPage page = listingService.getActivePage(
+                session.getFilter(),
+                session.getSortOrder(),
+                new AuctionListingSearch(session.getSearchQuery()),
+                session.getPageIndex(),
+                AuctionMenuSettings.PAGE_SIZE
+        );
+
+        List<AuctionListing> listings = page.getListings();
+        List<Integer> slots = AuctionMenuLayout.getListingSlots();
+
+        for (int index = 0;
+             index < listings.size() && index < slots.size();
+             index++) {
+
+            AuctionListing listing = listings.get(index);
+            int slot = slots.get(index);
+
+            inventory.setItem(
+                    slot,
+                    AuctionMenuItemFactory.listing(listing)
+            );
+
+            holder.setListing(slot, listing.getListingId());
+        }
+
+        inventory.setItem(
+                4,
+                AuctionMenuItemFactory.button(
+                        Material.GOLD_INGOT,
+                        "§6Chợ đấu giá",
+                        List.of(
+                                "§7Trang: §f"
+                                        + (page.getPageIndex() + 1)
+                                        + "§7/§f"
+                                        + page.getTotalPages(),
+                                "§7Tin đăng: §f" + page.getTotalItems()
+                        )
+                )
+        );
+    }
+
+    private void renderControls(
+            Inventory inventory,
+            AuctionMenuHolder holder,
+            AuctionMenuSession session
+    ) {
+        setButton(
+                inventory, holder,
+                AuctionMenuSettings.PREVIOUS_PAGE_SLOT,
+                AuctionMenuAction.PREVIOUS_PAGE,
+                Material.ARROW,
+                "§eTrang trước",
+                List.of("§7Quay lại trang trước")
+        );
+
+        setButton(
+                inventory, holder,
+                AuctionMenuSettings.FILTER_SLOT,
+                AuctionMenuAction.CHANGE_FILTER,
+                Material.COMPARATOR,
+                "§bBộ lọc",
+                List.of(
+                        "§7Hiện tại: §f"
+                                + AuctionMenuText.filterName(
+                                        session.getFilter()
+                                ),
+                        "§eNhấn để đổi bộ lọc"
+                )
+        );
+
+        setButton(
+                inventory, holder,
+                AuctionMenuSettings.SORT_SLOT,
+                AuctionMenuAction.CHANGE_SORT,
+                Material.HOPPER,
+                "§bSắp xếp",
+                List.of(
+                        "§7Hiện tại: §f"
+                                + AuctionMenuText.sortName(
+                                        session.getSortOrder()
+                                ),
+                        "§eNhấn để đổi cách sắp xếp"
+                )
+        );
+
+        setButton(
+                inventory, holder,
+                AuctionMenuSettings.SEARCH_SLOT,
+                AuctionMenuAction.SEARCH,
+                Material.OAK_SIGN,
+                "§eTìm kiếm",
+                List.of(
+                        "§7Từ khóa: §f"
+                                + (session.getSearchQuery().isBlank()
+                                ? "Chưa có"
+                                : session.getSearchQuery()),
+                        "§eNhấn để tìm kiếm"
+                )
+        );
+
+        setButton(
+                inventory, holder,
+                AuctionMenuSettings.OWN_LISTINGS_SLOT,
+                AuctionMenuAction.OWN_LISTINGS,
+                Material.CHEST,
+                "§6Tin đăng của tôi",
+                List.of("§7Quản lý tin đăng cá nhân")
+        );
+
+        setButton(
+                inventory, holder,
+                AuctionMenuSettings.REFRESH_SLOT,
+                AuctionMenuAction.REFRESH,
+                Material.EMERALD,
+                "§aLàm mới",
+                List.of("§7Cập nhật danh sách tin đăng")
+        );
+
+        setButton(
+                inventory, holder,
+                AuctionMenuSettings.CLOSE_SLOT,
+                AuctionMenuAction.CLOSE,
+                Material.BARRIER,
+                "§cĐóng",
+                List.of("§7Đóng giao diện")
+        );
+
+        setButton(
+                inventory, holder,
+                AuctionMenuSettings.NEXT_PAGE_SLOT,
+                AuctionMenuAction.NEXT_PAGE,
+                Material.ARROW,
+                "§eTrang tiếp",
+                List.of("§7Đi tới trang tiếp theo")
+        );
+    }
+
+    private void setButton(
+            Inventory inventory,
+            AuctionMenuHolder holder,
+            int slot,
+            AuctionMenuAction action,
+            Material material,
+            String name,
+            List<String> lore
+    ) {
+        inventory.setItem(
+                slot,
+                AuctionMenuItemFactory.button(material, name, lore)
+        );
+
+        holder.setAction(slot, action);
+    }
+        }
