@@ -1,7 +1,7 @@
-
 package vn.phuc.pscore.database;
 
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryMigrationV3;
 
 import java.sql.Connection;
 import java.util.List;
@@ -17,30 +17,23 @@ public final class DatabaseManager {
     private final DatabaseTransactionRunner transactions;
     private final DatabaseBackupService backups;
 
-    private final AtomicBoolean initialized =
-            new AtomicBoolean(false);
+    private final AtomicBoolean initialized = new AtomicBoolean(false);
 
     public DatabaseManager(PSCore plugin) {
         this.plugin = plugin;
-
         this.config = new DatabaseConfig(plugin);
+        this.connectionFactory = new SqliteConnectionFactory(config);
 
-        this.connectionFactory =
-                new SqliteConnectionFactory(config);
-
-        this.migrationRunner = new MigrationRunner(
-                List.of(new SchemaMigrationV1())
-        );
+        this.migrationRunner = new MigrationRunner(List.of(
+                new SchemaMigrationV1(),
+                new AuthMigrationV2(),
+                new OrderDeliveryMigrationV3(),
+                new OrderEscrowMigrationV4()
+        ));
 
         this.health = new DatabaseHealth(connectionFactory);
-
-        this.transactions =
-                new DatabaseTransactionRunner(connectionFactory);
-
-        this.backups = new DatabaseBackupService(
-                config,
-                connectionFactory
-        );
+        this.transactions = new DatabaseTransactionRunner(connectionFactory);
+        this.backups = new DatabaseBackupService(config, connectionFactory);
     }
 
     public synchronized void initialize() {
@@ -48,20 +41,14 @@ public final class DatabaseManager {
             return;
         }
 
-        try (Connection connection =
-                     connectionFactory.openConnection()) {
-
+        try (Connection connection = connectionFactory.openConnection()) {
             migrationRunner.run(connection);
-
             health.verify();
-
             initialized.set(true);
 
             plugin.getLogger().info(
-                    "SQLite database initialized: "
-                            + config.getDatabasePath()
+                    "SQLite database initialized: " + config.getDatabasePath()
             );
-
         } catch (Exception exception) {
             throw new DatabaseException(
                     "PSCore database initialization failed. "
@@ -73,7 +60,6 @@ public final class DatabaseManager {
 
     public Connection getConnection() {
         ensureInitialized();
-
         return connectionFactory.openConnection();
     }
 
