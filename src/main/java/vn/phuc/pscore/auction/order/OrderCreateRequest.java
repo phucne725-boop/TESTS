@@ -25,19 +25,28 @@ public final class OrderCreateRequest {
             throw new IllegalArgumentException("Material key is required.");
         }
 
+        String normalized = materialKey.trim().toLowerCase(Locale.ROOT);
+
+        if (!normalized.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+            throw new IllegalArgumentException("Invalid material key.");
+        }
+
         if (quantity <= 0) {
             throw new IllegalArgumentException("Quantity must be positive.");
         }
 
-        this.materialKey = materialKey.trim().toLowerCase(Locale.ROOT);
-        this.quantity = quantity;
         this.unitPrice = Objects.requireNonNull(unitPrice, "unitPrice");
 
         if (unitPrice.isZero()) {
-            throw new IllegalArgumentException("Unit price must be positive.");
+            throw new IllegalArgumentException(
+                    "Unit price must be positive."
+            );
         }
 
         Math.multiplyExact((long) quantity, unitPrice.getAmount());
+
+        this.materialKey = normalized;
+        this.quantity = quantity;
     }
 
     public UUID getOwnerUuid() { return ownerUuid; }
