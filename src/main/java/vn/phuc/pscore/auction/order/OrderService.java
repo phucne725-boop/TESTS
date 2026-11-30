@@ -13,14 +13,8 @@ public final class OrderService {
     private final OrderRepository repository;
     private final int pageSize;
 
-    public OrderService(
-            OrderRepository repository,
-            int pageSize
-    ) {
-        this.repository = Objects.requireNonNull(
-                repository,
-                "repository"
-        );
+    public OrderService(OrderRepository repository, int pageSize) {
+        this.repository = Objects.requireNonNull(repository, "repository");
 
         if (pageSize <= 0) {
             throw new IllegalArgumentException(
@@ -31,10 +25,7 @@ public final class OrderService {
         this.pageSize = pageSize;
     }
 
-    public OrderListing create(
-            OrderCreateRequest request,
-            long now
-    ) {
+    public OrderListing create(OrderCreateRequest request, long now) {
         Objects.requireNonNull(request, "request");
 
         if (now < 0) {
@@ -43,10 +34,7 @@ public final class OrderService {
             );
         }
 
-        long expiresAt = Math.addExact(
-                now,
-                ORDER_LIFETIME_MILLIS
-        );
+        long expiresAt = Math.addExact(now, ORDER_LIFETIME_MILLIS);
 
         OrderListing order = new OrderListing(
                 UUID.randomUUID(),
@@ -63,32 +51,23 @@ public final class OrderService {
                 now
         );
 
-        repository.save(order);
+        // Trừ toàn bộ tiền và tạo Order + escrow trong cùng SQLite transaction.
+        repository.saveWithEscrow(order, request.getTotalValue());
         return order;
     }
 
-    public OrderPage getPage(
-            OrderFilter filter,
-            int page
-    ) {
+    public OrderPage getPage(OrderFilter filter, int page) {
         Objects.requireNonNull(filter, "filter");
 
         if (page < 0) {
-            throw new IllegalArgumentException(
-                    "Page cannot be negative."
-            );
+            throw new IllegalArgumentException("Page cannot be negative.");
         }
 
         long offsetLong = (long) page * pageSize;
         int total = repository.countActive(filter);
 
         if (offsetLong > Integer.MAX_VALUE) {
-            return new OrderPage(
-                    List.of(),
-                    page,
-                    pageSize,
-                    total
-            );
+            return new OrderPage(List.of(), page, pageSize, total);
         }
 
         List<OrderListing> orders = repository.findActive(
@@ -97,70 +76,45 @@ public final class OrderService {
                 pageSize
         );
 
-        return new OrderPage(
-                orders,
-                page,
-                pageSize,
-                total
-        );
+        return new OrderPage(orders, page, pageSize, total);
     }
 
     public Optional<OrderListing> find(UUID orderId) {
         return repository.findById(
-                Objects.requireNonNull(orderId)
+                Objects.requireNonNull(orderId, "orderId")
         );
     }
 
-    public boolean close(
-            UUID ownerUuid,
-            UUID orderId,
-            long now
-    ) {
-        OrderListing order = repository.findById(orderId)
-                .orElse(null);
+    public boolean close(UUID ownerUuid, UUID orderId, long now) {
+        Objects.requireNonNull(ownerUuid, "ownerUuid");
+        Objects.requireNonNull(orderId, "orderId");
 
-        if (order == null
-                || !order.getOwnerUuid().equals(ownerUuid)
-                || !order.isActive()) {
-            return false;
+        if (now < 0) {
+            throw new IllegalArgumentException("Invalid close timestamp.");
         }
 
-        return repository.updateStatus(
-                orderId,
-                OrderStatus.ACTIVE,
-                OrderStatus.CLOSED,
-                now
-        );
+        // Kiểm tra quyền sở hữu và đổi trạng thái + hoàn escrow nguyên tử.
+        return repository.closeWithRefund(ownerUuid, orderId, now);
     }
 
+    /**
+     * Chưa cho phép ghi nhận giao hàng ở giai đoạn này.
+     *
+     * Việc cập nhật số lượng đơn và trả tiền phải được thực hiện cùng
+     * quy trình giữ vật phẩm có khả năng phục hồi sau crash.
+     */
     public Optional<OrderListing> recordDelivery(
             UUID orderId,
             int amount,
             long now
     ) {
-        OrderListing current = repository.findById(orderId)
-                .orElse(null);
+        Objects.requireNonNull(orderId, "orderId");
 
-        if (current == null
-                || !current.isActive()
-                || amount <= 0
-                || amount > current.getRemainingQuantity()
-                || now >= current.getExpiresAt()) {
-            return Optional.empty();
+        if (amount <= 0 || now < 0) {
+            throw new IllegalArgumentException("Invalid delivery request.");
         }
 
-        boolean updated = repository.updateProgress(
-                orderId,
-                current.getRemainingQuantity(),
-                amount,
-                now
-        );
-
-        if (!updated) {
-            return Optional.empty();
-        }
-
-        return repository.findById(orderId);
+        return Optional.empty();
     }
 
     public int expireDueOrders(long now) {
@@ -170,11 +124,13 @@ public final class OrderService {
             );
         }
 
-        return repository.expireDue(now);
+        return repository.expireDueWithRefund(now);
     }
 
     public int countActiveByOwner(UUID ownerUuid) {
-        return repository.countActiveByOwner(ownerUuid);
+        return repository.countActiveByOwner(
+                Objects.requireNonNull(ownerUuid, "ownerUuid")
+        );
     }
 
     public int getPageSize() {
