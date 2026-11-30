@@ -26,12 +26,14 @@ public final class OrderDeliveryService {
         );
     }
 
-    public OrderDeliveryRecord prepare(
-            OrderDeliveryRequest request
-    ) {
+    public OrderDeliveryRecord prepare(OrderDeliveryRequest request) {
         Objects.requireNonNull(request, "request");
 
         ItemStack offered = request.getOfferedItem();
+
+        if (offered == null || offered.getAmount() <= 0) {
+            throw new IllegalArgumentException("Invalid offered item.");
+        }
 
         OrderDeliveryPlan plan = matcher.createPlan(
                 request.getRequirement(),
@@ -72,13 +74,23 @@ public final class OrderDeliveryService {
         );
     }
 
+    /**
+     * Tạm khóa hoàn tất giao dịch.
+     *
+     * Chưa được chuyển PREPARED -> COMPLETED cho đến khi có quy trình
+     * giữ vật phẩm, khôi phục sau crash, cập nhật Order và thanh toán
+     * trong một luồng xử lý có kiểm soát.
+     */
     public boolean complete(UUID deliveryId, long now) {
-        return transition(
-                deliveryId,
-                OrderDeliveryStatus.PREPARED,
-                OrderDeliveryStatus.COMPLETED,
-                now
-        );
+        Objects.requireNonNull(deliveryId, "deliveryId");
+
+        if (now < 0) {
+            throw new IllegalArgumentException(
+                    "Invalid delivery timestamp."
+            );
+        }
+
+        return false;
     }
 
     public boolean cancel(UUID deliveryId, long now) {
