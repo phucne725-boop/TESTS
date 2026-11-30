@@ -1,0 +1,38 @@
+package vn.phuc.pscore.auction.order;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface OrderRepository {
+
+    void save(OrderListing order);
+
+    Optional<OrderListing> findById(UUID orderId);
+
+    List<OrderListing> findActive(
+            OrderFilter filter,
+            int offset,
+            int limit
+    );
+
+    int countActive(OrderFilter filter);
+
+    int countActiveByOwner(UUID ownerUuid);
+
+    boolean updateProgress(
+            UUID orderId,
+            int expectedRemaining,
+            int deliveredAmount,
+            long updatedAt
+    );
+
+    boolean updateStatus(
+            UUID orderId,
+            OrderStatus expectedStatus,
+            OrderStatus newStatus,
+            long updatedAt
+    );
+
+    int expireDue(long now);
+}
