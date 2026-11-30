@@ -8,6 +8,8 @@ public interface OrderRepository {
 
     void save(OrderListing order);
 
+    void saveWithEscrow(OrderListing order, long totalAmount);
+
     Optional<OrderListing> findById(UUID orderId);
 
     List<OrderListing> findActive(
@@ -33,6 +35,14 @@ public interface OrderRepository {
             OrderStatus newStatus,
             long updatedAt
     );
+
+    boolean closeWithRefund(
+            UUID ownerUuid,
+            UUID orderId,
+            long updatedAt
+    );
+
+    int expireDueWithRefund(long now);
 
     int expireDue(long now);
 }
