@@ -42,7 +42,8 @@ public final class OrderListing {
         this.unitPrice = Objects.requireNonNull(unitPrice, "unitPrice");
         this.status = Objects.requireNonNull(status, "status");
 
-        if (requestedQuantity <= 0 || remainingQuantity < 0
+        if (requestedQuantity <= 0
+                || remainingQuantity < 0
                 || deliveredQuantity < 0
                 || (long) remainingQuantity + deliveredQuantity
                 != requestedQuantity) {
@@ -50,16 +51,31 @@ public final class OrderListing {
         }
 
         if (unitPrice.isZero()) {
-            throw new IllegalArgumentException("Unit price must be positive.");
+            throw new IllegalArgumentException(
+                    "Unit price must be positive."
+            );
         }
 
-        if (createdAt < 0 || expiresAt <= createdAt || updatedAt < createdAt) {
+        Math.multiplyExact(
+                (long) requestedQuantity,
+                unitPrice.getAmount()
+        );
+
+        if (createdAt < 0
+                || expiresAt <= createdAt
+                || updatedAt < createdAt) {
             throw new IllegalArgumentException("Invalid order timestamps.");
         }
 
         if (status == OrderStatus.COMPLETED && remainingQuantity != 0) {
             throw new IllegalArgumentException(
                     "Completed order cannot have remaining quantity."
+            );
+        }
+
+        if (status == OrderStatus.ACTIVE && remainingQuantity == 0) {
+            throw new IllegalArgumentException(
+                    "Active order must have remaining quantity."
             );
         }
 
@@ -109,7 +125,7 @@ public final class OrderListing {
 
         String normalized = value.trim().toLowerCase(Locale.ROOT);
 
-        if (!normalized.matches("[a-z0-9_.:-]+")) {
+        if (!normalized.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
             throw new IllegalArgumentException("Invalid material key.");
         }
 
@@ -132,4 +148,4 @@ public final class OrderListing {
     public boolean isActive() {
         return status == OrderStatus.ACTIVE;
     }
-      }
+    }
