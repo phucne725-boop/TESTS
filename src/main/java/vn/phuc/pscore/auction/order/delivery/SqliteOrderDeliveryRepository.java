@@ -22,6 +22,10 @@ public final class SqliteOrderDeliveryRepository
 
     @Override
     public void save(OrderDeliveryRecord record) {
+        if (record == null) {
+            throw new IllegalArgumentException("Delivery record is required.");
+        }
+
         String sql = """
                 INSERT INTO order_delivery_records (
                     delivery_id,
@@ -38,9 +42,7 @@ public final class SqliteOrderDeliveryRepository
                 """;
 
         database.getTransactions().execute(connection -> {
-            try (PreparedStatement statement =
-                         connection.prepareStatement(sql)) {
-
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, record.getDeliveryId().toString());
                 statement.setString(2, record.getOrderId().toString());
                 statement.setString(3, record.getSupplierUuid().toString());
@@ -51,16 +53,18 @@ public final class SqliteOrderDeliveryRepository
                 statement.setString(8, record.getStatus().name());
                 statement.setLong(9, record.getCreatedAt());
                 statement.setLong(10, record.getUpdatedAt());
-
                 statement.executeUpdate();
             }
-
             return null;
         });
     }
 
     @Override
     public Optional<OrderDeliveryRecord> findById(UUID deliveryId) {
+        if (deliveryId == null) {
+            throw new IllegalArgumentException("Delivery ID is required.");
+        }
+
         String sql = """
                 SELECT *
                 FROM order_delivery_records
@@ -68,8 +72,7 @@ public final class SqliteOrderDeliveryRepository
                 """;
 
         try (Connection connection = database.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
+             PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setString(1, deliveryId.toString());
 
@@ -78,7 +81,6 @@ public final class SqliteOrderDeliveryRepository
                         ? Optional.of(mapRecord(result))
                         : Optional.empty();
             }
-
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not load order delivery record.",
@@ -89,6 +91,10 @@ public final class SqliteOrderDeliveryRepository
 
     @Override
     public List<OrderDeliveryRecord> findByOrder(UUID orderId) {
+        if (orderId == null) {
+            throw new IllegalArgumentException("Order ID is required.");
+        }
+
         String sql = """
                 SELECT *
                 FROM order_delivery_records
@@ -99,8 +105,7 @@ public final class SqliteOrderDeliveryRepository
         List<OrderDeliveryRecord> records = new ArrayList<>();
 
         try (Connection connection = database.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
+             PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setString(1, orderId.toString());
 
@@ -111,7 +116,6 @@ public final class SqliteOrderDeliveryRepository
             }
 
             return List.copyOf(records);
-
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not load order delivery history.",
@@ -127,6 +131,22 @@ public final class SqliteOrderDeliveryRepository
             OrderDeliveryStatus newStatus,
             long updatedAt
     ) {
+        if (deliveryId == null
+                || expectedStatus == null
+                || newStatus == null
+                || updatedAt < 0) {
+            throw new IllegalArgumentException(
+                    "Invalid delivery status update."
+            );
+        }
+
+        // Không cho phép chuyển ngược hoặc hoàn tất qua thao tác trạng thái đơn lẻ.
+        if (expectedStatus != OrderDeliveryStatus.PREPARED
+                || (newStatus != OrderDeliveryStatus.CANCELLED
+                && newStatus != OrderDeliveryStatus.NEEDS_REVIEW)) {
+            return false;
+        }
+
         String sql = """
                 UPDATE order_delivery_records
                 SET status = ?,
@@ -136,14 +156,11 @@ public final class SqliteOrderDeliveryRepository
                 """;
 
         return database.getTransactions().execute(connection -> {
-            try (PreparedStatement statement =
-                         connection.prepareStatement(sql)) {
-
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, newStatus.name());
                 statement.setLong(2, updatedAt);
                 statement.setString(3, deliveryId.toString());
                 statement.setString(4, expectedStatus.name());
-
                 return statement.executeUpdate() == 1;
             }
         });
@@ -151,7 +168,6 @@ public final class SqliteOrderDeliveryRepository
 
     private OrderDeliveryRecord mapRecord(ResultSet result)
             throws SQLException {
-
         return new OrderDeliveryRecord(
                 UUID.fromString(result.getString("delivery_id")),
                 UUID.fromString(result.getString("order_id")),
@@ -160,9 +176,7 @@ public final class SqliteOrderDeliveryRepository
                 result.getInt("offered_amount"),
                 result.getInt("accepted_amount"),
                 result.getInt("surplus_amount"),
-                OrderDeliveryStatus.valueOf(
-                        result.getString("status")
-                ),
+                OrderDeliveryStatus.valueOf(result.getString("status")),
                 result.getLong("created_at"),
                 result.getLong("updated_at")
         );
