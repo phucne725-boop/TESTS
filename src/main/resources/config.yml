@@ -3,7 +3,7 @@
 
 server:
   name: "PS-Smp"
-  address: "ps-smp.play.jumphosting.cloud"
+  address: "PSSmp.test"
 
 general:
   language: "vi"
