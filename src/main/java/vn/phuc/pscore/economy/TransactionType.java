@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.economy;
 
 public enum TransactionType {
@@ -6,6 +5,7 @@ public enum TransactionType {
     PLAYER_TRANSFER,
     ADMIN_ADJUSTMENT,
     SERVER_SELL,
+    SHOP_PURCHASE,
     AUCTION_PURCHASE,
     AUCTION_SALE,
     ORDER_DELIVERY,
