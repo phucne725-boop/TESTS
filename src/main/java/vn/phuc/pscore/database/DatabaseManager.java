@@ -28,7 +28,8 @@ public final class DatabaseManager {
                 new SchemaMigrationV1(),
                 new AuthMigrationV2(),
                 new OrderDeliveryMigrationV3(),
-                new OrderEscrowMigrationV4()
+                new OrderEscrowMigrationV4(),
+                new SellPriceMigrationV5()
         ));
 
         this.health = new DatabaseHealth(connectionFactory);
@@ -97,4 +98,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-}
+                }
