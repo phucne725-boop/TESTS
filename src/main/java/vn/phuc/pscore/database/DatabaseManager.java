@@ -1,13 +1,27 @@
+
 package vn.phuc.pscore.database;
 
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryMigrationV3;
 
 import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DatabaseManager {
+
+    /*
+     * Migrations 7-10 are added by later batches.
+     * Loading them by class name avoids replacing this manager again.
+     */
+    private static final List<String> OPTIONAL_MIGRATIONS = List.of(
+            "vn.phuc.pscore.database.RoleMigrationV7",
+            "vn.phuc.pscore.database.HomeMigrationV8",
+            "vn.phuc.pscore.database.SettingsMigrationV9",
+            "vn.phuc.pscore.database.HistoryMigrationV10"
+    );
 
     private final PSCore plugin;
     private final DatabaseConfig config;
@@ -23,19 +37,64 @@ public final class DatabaseManager {
         this.plugin = plugin;
         this.config = new DatabaseConfig(plugin);
         this.connectionFactory = new SqliteConnectionFactory(config);
-
-        this.migrationRunner = new MigrationRunner(List.of(
-                new SchemaMigrationV1(),
-                new AuthMigrationV2(),
-                new OrderDeliveryMigrationV3(),
-                new OrderEscrowMigrationV4(),
-                new SellPriceMigrationV5(),
-                new ShopHistoryMigrationV6()
-        ));
-
+        this.migrationRunner = new MigrationRunner(loadMigrations());
         this.health = new DatabaseHealth(connectionFactory);
         this.transactions = new DatabaseTransactionRunner(connectionFactory);
         this.backups = new DatabaseBackupService(config, connectionFactory);
+    }
+
+    private List<Migration> loadMigrations() {
+        List<Migration> migrations = new ArrayList<>(
+                List.<Migration>of(
+                        new SchemaMigrationV1(),
+                        new AuthMigrationV2(),
+                        new OrderDeliveryMigrationV3(),
+                        new OrderEscrowMigrationV4(),
+                        new SellPriceMigrationV5(),
+                        new ShopHistoryMigrationV6()
+                )
+        );
+
+        for (String className : OPTIONAL_MIGRATIONS) {
+            try {
+                Class<?> migrationClass = Class.forName(
+                        className,
+                        true,
+                        DatabaseManager.class.getClassLoader()
+                );
+
+                if (!Migration.class.isAssignableFrom(migrationClass)) {
+                    throw new DatabaseException(
+                            "Configured migration does not implement Migration: "
+                                    + className
+                    );
+                }
+
+                Migration migration = (Migration) migrationClass
+                        .getDeclaredConstructor()
+                        .newInstance();
+
+                migrations.add(migration);
+
+            } catch (ClassNotFoundException exception) {
+                plugin.getLogger().fine(
+                        "Migration is not present yet and will be skipped: "
+                                + className
+                );
+
+            } catch (ReflectiveOperationException exception) {
+                throw new DatabaseException(
+                        "Could not create database migration: " + className,
+                        exception
+                );
+            }
+        }
+
+        migrations.sort(
+                Comparator.comparingInt(Migration::getVersion)
+        );
+
+        return List.copyOf(migrations);
     }
 
     public synchronized void initialize() {
@@ -49,8 +108,10 @@ public final class DatabaseManager {
             initialized.set(true);
 
             plugin.getLogger().info(
-                    "SQLite database initialized: " + config.getDatabasePath()
+                    "SQLite database initialized: "
+                            + config.getDatabasePath()
             );
+
         } catch (Exception exception) {
             throw new DatabaseException(
                     "PSCore database initialization failed. "
@@ -99,4 +160,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-            }
+}
