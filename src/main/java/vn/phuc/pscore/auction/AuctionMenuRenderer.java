@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auction;
 
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -16,9 +15,7 @@ public final class AuctionMenuRenderer {
 
     private final AuctionListingService listingService;
 
-    public AuctionMenuRenderer(
-            AuctionListingService listingService
-    ) {
+    public AuctionMenuRenderer(AuctionListingService listingService) {
         this.listingService = listingService;
     }
 
@@ -31,10 +28,15 @@ public final class AuctionMenuRenderer {
                 session.getMenuType()
         );
 
+        String title = session.getMenuType()
+                == AuctionMenuType.OWN_LISTINGS
+                ? "§8Tin đăng của tôi"
+                : AuctionMenuSettings.MENU_TITLE;
+
         Inventory inventory = Bukkit.createInventory(
                 holder,
                 AuctionMenuSettings.INVENTORY_SIZE,
-                LEGACY.deserialize(AuctionMenuSettings.MENU_TITLE)
+                LEGACY.deserialize(title)
         );
 
         holder.bindInventory(inventory);
@@ -42,10 +44,11 @@ public final class AuctionMenuRenderer {
         if (session.getMenuType()
                 == AuctionMenuType.PUBLIC_LISTINGS) {
             renderPublicListings(inventory, holder, session);
+        } else {
+            renderOwnListings(inventory, holder, player);
         }
 
         renderControls(inventory, holder, session);
-
         return inventory;
     }
 
@@ -91,6 +94,46 @@ public final class AuctionMenuRenderer {
                                         + "§7/§f"
                                         + page.getTotalPages(),
                                 "§7Tin đăng: §f" + page.getTotalItems()
+                        )
+                )
+        );
+    }
+
+    private void renderOwnListings(
+            Inventory inventory,
+            AuctionMenuHolder holder,
+            Player player
+    ) {
+        List<AuctionListing> listings =
+                listingService.getActiveListingsBySeller(
+                        player.getUniqueId()
+                );
+
+        List<Integer> slots = AuctionMenuLayout.getListingSlots();
+
+        for (int index = 0;
+             index < listings.size() && index < slots.size();
+             index++) {
+
+            AuctionListing listing = listings.get(index);
+            int slot = slots.get(index);
+
+            inventory.setItem(
+                    slot,
+                    AuctionMenuItemFactory.listing(listing)
+            );
+
+            holder.setListing(slot, listing.getListingId());
+        }
+
+        inventory.setItem(
+                4,
+                AuctionMenuItemFactory.button(
+                        Material.CHEST,
+                        "§6Tin đăng của tôi",
+                        List.of(
+                                "§7Đang bán: §f" + listings.size(),
+                                "§7Chọn tin để xem thông tin"
                         )
                 )
         );
@@ -151,7 +194,7 @@ public final class AuctionMenuRenderer {
                                 + (session.getSearchQuery().isBlank()
                                 ? "Chưa có"
                                 : session.getSearchQuery()),
-                        "§eNhấn để tìm kiếm"
+                        "§eNhấn để nhập từ khóa"
                 )
         );
 
@@ -208,4 +251,4 @@ public final class AuctionMenuRenderer {
 
         holder.setAction(slot, action);
     }
-}
+            }
