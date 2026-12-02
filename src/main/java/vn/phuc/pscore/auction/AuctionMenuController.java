@@ -1,14 +1,19 @@
 package vn.phuc.pscore.auction;
 
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
+import vn.phuc.pscore.PSCore;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -19,6 +24,9 @@ public final class AuctionMenuController implements Listener {
 
     private final Map<UUID, AuctionMenuSession> sessions =
             new ConcurrentHashMap<>();
+
+    private final Set<UUID> awaitingSearch =
+            ConcurrentHashMap.newKeySet();
 
     public AuctionMenuController(
             AuctionListingService listingService
@@ -47,6 +55,7 @@ public final class AuctionMenuController implements Listener {
 
     public void closeSession(UUID playerUuid) {
         sessions.remove(playerUuid);
+        awaitingSearch.remove(playerUuid);
     }
 
     private void show(
@@ -103,6 +112,60 @@ public final class AuctionMenuController implements Listener {
         }
     }
 
+    @EventHandler
+    public void onSearchChat(AsyncPlayerChatEvent event) {
+        Player player = event.getPlayer();
+        UUID playerUuid = player.getUniqueId();
+
+        if (!awaitingSearch.remove(playerUuid)) {
+            return;
+        }
+
+        event.setCancelled(true);
+        String query = event.getMessage().trim();
+
+        Bukkit.getScheduler().runTask(
+                PSCore.getInstance(),
+                () -> {
+                    AuctionMenuSession session =
+                            sessions.get(playerUuid);
+
+                    if (session == null || !player.isOnline()) {
+                        return;
+                    }
+
+                    if (query.equalsIgnoreCase("huy")
+                            || query.equalsIgnoreCase("cancel")) {
+                        player.sendMessage("§cĐã hủy tìm kiếm.");
+                        show(player, session);
+                        return;
+                    }
+
+                    session.setMenuType(
+                            AuctionMenuType.PUBLIC_LISTINGS
+                    );
+                    session.setSearchQuery(query);
+
+                    if (query.isBlank()) {
+                        player.sendMessage(
+                                "§aĐã xóa từ khóa tìm kiếm."
+                        );
+                    } else {
+                        player.sendMessage(
+                                "§aĐang tìm vật phẩm: §f" + query
+                        );
+                    }
+
+                    show(player, session);
+                }
+        );
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        closeSession(event.getPlayer().getUniqueId());
+    }
+
     private void handleAction(
             Player player,
             AuctionMenuSession session,
@@ -111,7 +174,9 @@ public final class AuctionMenuController implements Listener {
             AuctionMenuAction action
     ) {
         switch (action) {
-            case PREVIOUS_PAGE -> session.previousPage();
+            case PREVIOUS_PAGE -> {
+                session.previousPage();
+            }
 
             case NEXT_PAGE -> {
                 AuctionListingPage page =
@@ -128,12 +193,22 @@ public final class AuctionMenuController implements Listener {
                 session.nextPage(page.getTotalPages());
             }
 
-            case CHANGE_FILTER -> session.nextFilter();
+            case CHANGE_FILTER -> {
+                session.setMenuType(
+                        AuctionMenuType.PUBLIC_LISTINGS
+                );
+                session.nextFilter();
+            }
 
-            case CHANGE_SORT -> session.nextSortOrder();
+            case CHANGE_SORT -> {
+                session.setMenuType(
+                        AuctionMenuType.PUBLIC_LISTINGS
+                );
+                session.nextSortOrder();
+            }
 
             case REFRESH -> {
-                // Render lại dữ liệu mới nhất.
+                // Render lại danh sách mới nhất.
             }
 
             case CLOSE -> {
@@ -142,28 +217,65 @@ public final class AuctionMenuController implements Listener {
             }
 
             case SEARCH -> {
+                session.setMenuType(
+                        AuctionMenuType.PUBLIC_LISTINGS
+                );
+
+                awaitingSearch.add(player.getUniqueId());
+                player.closeInventory();
+
                 player.sendMessage(
-                        "§eChức năng nhập từ khóa tìm kiếm "
-                                + "sẽ được tích hợp ở phần tiếp theo."
+                        "§eNhập tên vật phẩm cần tìm vào khung chat."
+                );
+                player.sendMessage(
+                        "§7Nhập §c'huy' §7để hủy tìm kiếm."
                 );
                 return;
             }
 
             case OWN_LISTINGS -> {
-                player.sendMessage(
-                        "§eGiao diện quản lý tin đăng cá nhân "
-                                + "sẽ được tích hợp ở phần tiếp theo."
-                );
-                return;
+                if (session.getMenuType()
+                        == AuctionMenuType.OWN_LISTINGS) {
+                    session.setMenuType(
+                            AuctionMenuType.PUBLIC_LISTINGS
+                    );
+                } else {
+                    session.setMenuType(
+                            AuctionMenuType.OWN_LISTINGS
+                    );
+                }
             }
 
             case LISTING -> {
                 holder.getListingId(slot).ifPresent(listingId ->
-                        player.sendMessage(
-                                "§eTin đăng: §f" + listingId
-                                        + " §7- Chức năng mua sẽ được "
-                                        + "tích hợp ở batch sau."
-                        )
+                        listingService.findListing(listingId)
+                                .ifPresent(listing -> {
+                                    player.sendMessage(
+                                            "§6===== Tin đăng AH ====="
+                                    );
+                                    player.sendMessage(
+                                            "§7Vật phẩm: §f"
+                                                    + AuctionMenuText.materialName(
+                                                            listing.getItemData()
+                                                                    .getMaterialKey()
+                                                    )
+                                    );
+                                    player.sendMessage(
+                                            "§7Số lượng: §f"
+                                                    + listing.getQuantity()
+                                    );
+                                    player.sendMessage(
+                                            "§7Giá: §a"
+                                                    + AuctionMenuText.formatMoney(
+                                                            listing.getPrice()
+                                                                    .getAmount()
+                                                    )
+                                    );
+                                    player.sendMessage(
+                                            "§7Mã tin: §f"
+                                                    + listing.getListingId()
+                                    );
+                                })
                 );
                 return;
             }
@@ -171,4 +283,4 @@ public final class AuctionMenuController implements Listener {
 
         show(player, session);
     }
-}
+              }
