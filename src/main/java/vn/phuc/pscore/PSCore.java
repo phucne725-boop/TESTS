@@ -1,10 +1,16 @@
+
 package vn.phuc.pscore;
 
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
 import vn.phuc.pscore.config.ConfigManager;
 import vn.phuc.pscore.database.DatabaseManager;
 import vn.phuc.pscore.economy.EconomyService;
+import vn.phuc.pscore.economy.command.EconomyCommandContext;
+import vn.phuc.pscore.economy.command.EconomyCommandRegistrar;
+import vn.phuc.pscore.economy.command.EconomyTabCompleter;
 import vn.phuc.pscore.sell.SellPriceAdminService;
 import vn.phuc.pscore.sell.SellPriceBootstrapReport;
 import vn.phuc.pscore.sell.SellPriceBootstrapService;
@@ -12,24 +18,55 @@ import vn.phuc.pscore.sell.SellPriceCatalog;
 import vn.phuc.pscore.sell.SellPriceConfigLoader;
 import vn.phuc.pscore.sell.SellPriceConfigWriter;
 import vn.phuc.pscore.sell.SellPriceImporter;
+import vn.phuc.pscore.sell.SellPriceMaterialPolicy;
+import vn.phuc.pscore.sell.SellQuoteService;
 import vn.phuc.pscore.sell.SqliteSellPriceAuditRepository;
 import vn.phuc.pscore.sell.SqliteSellPriceRepository;
+import vn.phuc.pscore.sell.command.PriceCommand;
+import vn.phuc.pscore.sell.command.SellCommand;
+import vn.phuc.pscore.sell.command.WorthCommand;
+import vn.phuc.pscore.sell.menu.SellMenuController;
 import vn.phuc.pscore.shop.ShopHistoryRepository;
 import vn.phuc.pscore.shop.ShopProductCatalog;
 import vn.phuc.pscore.shop.command.ShopCommand;
 import vn.phuc.pscore.shop.menu.ShopMenuController;
+import vn.phuc.pscore.stats.PlayerStatisticsListener;
+import vn.phuc.pscore.stats.StatisticsManager;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.logging.Level;
 
 public final class PSCore extends JavaPlugin {
 
+    /**
+     * Contract used by later batches.
+     * Each feature is loaded from config.yml and registers its commands
+     * and listeners without requiring another replacement of PSCore.java.
+     */
+    public interface FeatureModule {
+
+        void enable(PSCore plugin);
+
+        default void disable() {
+        }
+    }
+
     private static PSCore instance;
+
+    private final List<FeatureModule> featureModules = new ArrayList<>();
 
     private ConfigManager configManager;
     private DatabaseManager databaseManager;
     private EconomyService economyService;
+    private StatisticsManager statisticsManager;
+    private PlayerStatisticsListener playerStatisticsListener;
+
     private SellPriceCatalog sellPriceCatalog;
+    private SellPriceAdminService sellPriceAdminService;
+    private SellMenuController sellMenuController;
     private ShopMenuController shopMenuController;
 
     @Override
@@ -50,8 +87,17 @@ public final class PSCore extends JavaPlugin {
 
             economyService = new EconomyService(databaseManager);
 
+            statisticsManager = new StatisticsManager(
+                    databaseManager,
+                    this::resolvePlayerName
+            );
+
             initializeSellPrices();
+            initializeEconomyCommands();
+            initializeSell();
             initializeShop();
+            initializePlayerStatistics();
+            initializeFeatureModules();
 
             getLogger().info("================================");
             getLogger().info("       PSCore is starting       ");
@@ -61,7 +107,10 @@ public final class PSCore extends JavaPlugin {
             getLogger().info(
                     "Server address: " + configManager.getServerAddress()
             );
-            getLogger().info("Shop system initialized.");
+            getLogger().info("Economy, Sell, Shop and Stats initialized.");
+            getLogger().info(
+                    "Feature modules loaded: " + featureModules.size()
+            );
             getLogger().info("PSCore enabled successfully.");
 
         } catch (Exception exception) {
@@ -71,10 +120,7 @@ public final class PSCore extends JavaPlugin {
                     exception
             );
 
-            if (databaseManager != null) {
-                databaseManager.shutdown();
-            }
-
+            shutdownComponents();
             getServer().getPluginManager().disablePlugin(this);
         }
     }
@@ -84,14 +130,13 @@ public final class PSCore extends JavaPlugin {
                 new SqliteSellPriceRepository(databaseManager)
         );
 
-        SellPriceAdminService adminService =
-                new SellPriceAdminService(
-                        sellPriceCatalog,
-                        new SqliteSellPriceAuditRepository(databaseManager)
-                );
+        sellPriceAdminService = new SellPriceAdminService(
+                sellPriceCatalog,
+                new SqliteSellPriceAuditRepository(databaseManager)
+        );
 
         SellPriceImporter importer = new SellPriceImporter(
-                adminService,
+                sellPriceAdminService,
                 sellPriceCatalog
         );
 
@@ -127,6 +172,50 @@ public final class PSCore extends JavaPlugin {
         );
     }
 
+    private void initializeEconomyCommands() {
+        EconomyCommandContext context = new EconomyCommandContext(
+                this,
+                economyService,
+                statisticsManager.getStatisticsService()
+        );
+
+        new EconomyCommandRegistrar(context).register();
+
+        PluginCommand payCommand = requireCommand("pay");
+        payCommand.setTabCompleter(new EconomyTabCompleter());
+    }
+
+    private void initializeSell() {
+        SellQuoteService quoteService =
+                new SellQuoteService(sellPriceCatalog);
+
+        sellMenuController = new SellMenuController(
+                sellPriceCatalog,
+                quoteService,
+                economyService
+        );
+
+        getServer().getPluginManager().registerEvents(
+                sellMenuController,
+                this
+        );
+
+        requireCommand("sell").setExecutor(
+                new SellCommand(sellMenuController)
+        );
+
+        requireCommand("price").setExecutor(
+                new PriceCommand(
+                        sellPriceAdminService,
+                        new SellPriceMaterialPolicy()
+                )
+        );
+
+        requireCommand("worth").setExecutor(
+                new WorthCommand(sellPriceCatalog)
+        );
+    }
+
     private void initializeShop() {
         ShopProductCatalog productCatalog =
                 new ShopProductCatalog(sellPriceCatalog);
@@ -145,37 +234,164 @@ public final class PSCore extends JavaPlugin {
                 this
         );
 
-        PluginCommand shopCommand = getCommand("shop");
-
-        if (shopCommand == null) {
-            throw new IllegalStateException(
-                    "Command 'shop' is missing from plugin.yml."
-            );
-        }
-
-        shopCommand.setExecutor(
+        requireCommand("shop").setExecutor(
                 new ShopCommand(shopMenuController)
         );
     }
 
-    @Override
-    public void onDisable() {
-        getLogger().info("PSCore is shutting down.");
+    private void initializePlayerStatistics() {
+        playerStatisticsListener = new PlayerStatisticsListener(
+                this,
+                economyService,
+                statisticsManager
+        );
+
+        getServer().getPluginManager().registerEvents(
+                playerStatisticsListener,
+                this
+        );
+
+        // Cover plugin reloads where players are already online.
+        for (org.bukkit.entity.Player player : Bukkit.getOnlinePlayers()) {
+            playerStatisticsListener.startSession(player);
+        }
+    }
+
+    private void initializeFeatureModules() {
+        List<String> configuredModules = getConfig().getStringList(
+                "features.modules"
+        );
+
+        for (String className : configuredModules) {
+            if (className == null || className.isBlank()) {
+                continue;
+            }
+
+            final Class<?> moduleClass;
+
+            try {
+                moduleClass = Class.forName(
+                        className.trim(),
+                        true,
+                        getClass().getClassLoader()
+                );
+            } catch (ClassNotFoundException exception) {
+                // A later batch may add this module.
+                getLogger().fine(
+                        "Feature module is not present yet: " + className
+                );
+                continue;
+            }
+
+            if (!FeatureModule.class.isAssignableFrom(moduleClass)) {
+                getLogger().warning(
+                        "Configured feature does not implement "
+                                + "PSCore.FeatureModule; skipped: "
+                                + className
+                );
+                continue;
+            }
+
+            try {
+                FeatureModule module = (FeatureModule) moduleClass
+                        .getDeclaredConstructor()
+                        .newInstance();
+
+                module.enable(this);
+                featureModules.add(module);
+
+                getLogger().info(
+                        "Feature module enabled: " + className
+                );
+
+            } catch (ReflectiveOperationException exception) {
+                throw new IllegalStateException(
+                        "Could not construct feature module: " + className,
+                        exception
+                );
+            }
+        }
+    }
+
+    private String resolvePlayerName(java.util.UUID playerId) {
+        OfflinePlayer offlinePlayer =
+                getServer().getOfflinePlayer(playerId);
+
+        String name = offlinePlayer.getName();
+
+        return name == null || name.isBlank()
+                ? playerId.toString()
+                : name;
+    }
+
+    private PluginCommand requireCommand(String name) {
+        PluginCommand command = getCommand(name);
+
+        if (command == null) {
+            throw new IllegalStateException(
+                    "Command '" + name
+                            + "' is missing from plugin.yml."
+            );
+        }
+
+        return command;
+    }
+
+    private void shutdownComponents() {
+        List<FeatureModule> reverse =
+                new ArrayList<>(featureModules);
+
+        Collections.reverse(reverse);
+
+        for (FeatureModule module : reverse) {
+            try {
+                module.disable();
+            } catch (RuntimeException exception) {
+                getLogger().log(
+                        Level.WARNING,
+                        "A feature module failed to shut down.",
+                        exception
+                );
+            }
+        }
+
+        featureModules.clear();
+
+        if (statisticsManager != null) {
+            try {
+                statisticsManager.getPlaytimePersistence().flushAll();
+            } catch (RuntimeException exception) {
+                getLogger().log(
+                        Level.WARNING,
+                        "Could not save all active playtime sessions.",
+                        exception
+                );
+            }
+        }
 
         if (shopMenuController != null) {
-            shopMenuController.shutdown();
+            try {
+                shopMenuController.shutdown();
+            } catch (RuntimeException exception) {
+                getLogger().log(
+                        Level.WARNING,
+                        "Shop system shutdown failed.",
+                        exception
+                );
+            }
         }
 
         if (databaseManager != null) {
             databaseManager.shutdown();
         }
 
-        instance = null;
+        if (instance == this) {
+            instance = null;
+        }
     }
 
     private void saveResourceIfMissing(String resourceName) {
-        if (!getDataFolder().exists()
-                && !getDataFolder().mkdirs()) {
+        if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {
             throw new IllegalStateException(
                     "Could not create plugin data folder."
             );
@@ -186,13 +402,18 @@ public final class PSCore extends JavaPlugin {
         }
     }
 
+    @Override
+    public void onDisable() {
+        getLogger().info("PSCore is shutting down.");
+        shutdownComponents();
+    }
+
     public static PSCore getInstance() {
         if (instance == null) {
             throw new IllegalStateException(
                     "PSCore is not initialized."
             );
         }
-
         return instance;
     }
 
@@ -202,7 +423,6 @@ public final class PSCore extends JavaPlugin {
                     "ConfigManager is not initialized."
             );
         }
-
         return configManager;
     }
 
@@ -212,7 +432,6 @@ public final class PSCore extends JavaPlugin {
                     "DatabaseManager is not initialized."
             );
         }
-
         return databaseManager;
     }
 
@@ -222,8 +441,16 @@ public final class PSCore extends JavaPlugin {
                     "EconomyService is not initialized."
             );
         }
-
         return economyService;
+    }
+
+    public StatisticsManager getStatisticsManager() {
+        if (statisticsManager == null) {
+            throw new IllegalStateException(
+                    "StatisticsManager is not initialized."
+            );
+        }
+        return statisticsManager;
     }
 
     public SellPriceCatalog getSellPriceCatalog() {
@@ -232,7 +459,64 @@ public final class PSCore extends JavaPlugin {
                     "SellPriceCatalog is not initialized."
             );
         }
-
         return sellPriceCatalog;
+    }
+
+    public SellPriceAdminService getSellPriceAdminService() {
+        if (sellPriceAdminService == null) {
+            throw new IllegalStateException(
+                    "SellPriceAdminService is not initialized."
+            );
+        }
+        return sellPriceAdminService;
+    }
+
+    public SellMenuController getSellMenuController() {
+        if (sellMenuController == null) {
+            throw new IllegalStateException(
+                    "SellMenuController is not initialized."
+            );
+        }
+        return sellMenuController;
+    }
+
+    public ShopMenuController getShopMenuController() {
+        if (shopMenuController == null) {
+            throw new IllegalStateException(
+                    "ShopMenuController is not initialized."
+            );
+        }
+        return shopMenuController;
+    }
+
+    public <T extends FeatureModule> T getFeature(Class<T> featureType) {
+        if (featureType == null) {
+            throw new IllegalArgumentException(
+                    "Feature type cannot be null."
+            );
+        }
+
+        for (FeatureModule module : featureModules) {
+            if (featureType.isInstance(module)) {
+                return featureType.cast(module);
+            }
+        }
+
+        return null;
+    }
+
+    public <T extends FeatureModule> T requireFeature(
+            Class<T> featureType
+    ) {
+        T feature = getFeature(featureType);
+
+        if (feature == null) {
+            throw new IllegalStateException(
+                    "Feature module is not enabled: "
+                            + featureType.getName()
+            );
+        }
+
+        return feature;
     }
 }
