@@ -155,20 +155,22 @@ public final class PSCore extends JavaPlugin {
         SellPriceBootstrapReport report =
                 bootstrap.initialize(priceFile);
 
-        if (!report.isLoaded()) {
+        if (!report.isSuccessful()) {
             throw new IllegalStateException(
                     "Could not load sell-prices.yml: "
-                            + report.getIssues()
+                            + report.issues()
             );
         }
 
         getLogger().info(
                 "Sell prices loaded. Imported: "
-                        + report.getInserted()
+                        + report.inserted()
+                        + ", updated: "
+                        + report.updated()
                         + ", skipped: "
-                        + report.getSkipped()
+                        + report.skipped()
                         + ", failed: "
-                        + report.getFailed()
+                        + report.failed()
         );
     }
 
