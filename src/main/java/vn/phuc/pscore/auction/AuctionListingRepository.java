@@ -12,6 +12,8 @@ public interface AuctionListingRepository {
 
     List<AuctionListing> findActiveListings();
 
+    List<AuctionListing> findActiveListingsBySeller(UUID sellerUuid);
+
     int countActiveBySeller(UUID sellerUuid);
 
     boolean updateStatus(
