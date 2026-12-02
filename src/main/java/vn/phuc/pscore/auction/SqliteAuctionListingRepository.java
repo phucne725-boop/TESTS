@@ -40,27 +40,15 @@ public final class SqliteAuctionListingRepository
             try (PreparedStatement statement =
                          connection.prepareStatement(sql)) {
 
-                statement.setString(
-                        1,
-                        listing.getListingId().toString()
-                );
-                statement.setString(
-                        2,
-                        listing.getSellerUuid().toString()
-                );
+                statement.setString(1, listing.getListingId().toString());
+                statement.setString(2, listing.getSellerUuid().toString());
                 statement.setBytes(
                         3,
                         listing.getItemData().getSerializedItem()
                 );
                 statement.setInt(4, listing.getQuantity());
-                statement.setLong(
-                        5,
-                        listing.getPrice().getAmount()
-                );
-                statement.setString(
-                        6,
-                        listing.getStatus().name()
-                );
+                statement.setLong(5, listing.getPrice().getAmount());
+                statement.setString(6, listing.getStatus().name());
                 statement.setLong(7, listing.getCreatedAt());
                 statement.setLong(8, listing.getUpdatedAt());
 
@@ -92,7 +80,6 @@ public final class SqliteAuctionListingRepository
 
                 return Optional.of(mapListing(result));
             }
-
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not load auction listing.",
@@ -107,33 +94,32 @@ public final class SqliteAuctionListingRepository
                 SELECT *
                 FROM auction_listings
                 WHERE status = ?
+                ORDER BY created_at DESC
                 """;
 
-        List<AuctionListing> listings = new ArrayList<>();
+        return queryListings(
+                sql,
+                AuctionListingStatus.ACTIVE.name()
+        );
+    }
 
-        try (Connection connection = database.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
+    @Override
+    public List<AuctionListing> findActiveListingsBySeller(
+            UUID sellerUuid
+    ) {
+        String sql = """
+                SELECT *
+                FROM auction_listings
+                WHERE seller_uuid = ?
+                  AND status = ?
+                ORDER BY created_at DESC
+                """;
 
-            statement.setString(
-                    1,
-                    AuctionListingStatus.ACTIVE.name()
-            );
-
-            try (ResultSet result = statement.executeQuery()) {
-                while (result.next()) {
-                    listings.add(mapListing(result));
-                }
-            }
-
-            return listings;
-
-        } catch (SQLException exception) {
-            throw new IllegalStateException(
-                    "Could not load active auction listings.",
-                    exception
-            );
-        }
+        return queryListings(
+                sql,
+                sellerUuid.toString(),
+                AuctionListingStatus.ACTIVE.name()
+        );
     }
 
     @Override
@@ -158,7 +144,6 @@ public final class SqliteAuctionListingRepository
             try (ResultSet result = statement.executeQuery()) {
                 return result.next() ? result.getInt(1) : 0;
             }
-
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not count seller auction listings.",
@@ -196,6 +181,35 @@ public final class SqliteAuctionListingRepository
         });
     }
 
+    private List<AuctionListing> queryListings(
+            String sql,
+            String... parameters
+    ) {
+        List<AuctionListing> listings = new ArrayList<>();
+
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(sql)) {
+
+            for (int index = 0; index < parameters.length; index++) {
+                statement.setString(index + 1, parameters[index]);
+            }
+
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    listings.add(mapListing(result));
+                }
+            }
+
+            return List.copyOf(listings);
+        } catch (SQLException exception) {
+            throw new IllegalStateException(
+                    "Could not load auction listings.",
+                    exception
+            );
+        }
+    }
+
     private AuctionListing mapListing(ResultSet result)
             throws SQLException {
 
@@ -209,11 +223,10 @@ public final class SqliteAuctionListingRepository
 
         int quantity = result.getInt("quantity");
 
-        AuctionItemData itemData =
-                AuctionItemData.fromSerialized(
-                        result.getBytes("item_data"),
-                        quantity
-                );
+        AuctionItemData itemData = AuctionItemData.fromSerialized(
+                result.getBytes("item_data"),
+                quantity
+        );
 
         return new AuctionListing(
                 listingId,
@@ -228,4 +241,4 @@ public final class SqliteAuctionListingRepository
                 result.getLong("updated_at")
         );
     }
-              }
+                                 }
