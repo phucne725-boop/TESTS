@@ -36,3 +36,23 @@ combat:
 security:
   max-input-length: 64
   max-transaction-retries: 3
+
+# Các module được nạp bởi PSCore.FeatureModule.
+# Module chưa có class sẽ được bỏ qua cho đến batch tương ứng.
+features:
+  modules:
+    - vn.phuc.pscore.role.RoleService
+    - vn.phuc.pscore.role.RoleConfigLoader
+    - vn.phuc.pscore.role.RoleDisplayService
+    - vn.phuc.pscore.scoreboard.ScoreboardListener
+    - vn.phuc.pscore.home.HomeMenuController
+    - vn.phuc.pscore.teleport.TeleportListener
+    - vn.phuc.pscore.teleport.RtpCommand
+    - vn.phuc.pscore.teleport.CombatTagListener
+    - vn.phuc.pscore.settings.SettingsMenuController
+    - vn.phuc.pscore.chat.PrivateMessageService
+    - vn.phuc.pscore.history.HistoryTrackingListener
+    - vn.phuc.pscore.help.HelpMenuController
+    - vn.phuc.pscore.auction.AuctionMenuController
+    - vn.phuc.pscore.auction.order.OrderMenuController
+    - vn.phuc.pscore.tool.SpecialToolMenuController
