@@ -3,7 +3,6 @@ package vn.phuc.pscore.auction;
 import vn.phuc.pscore.economy.Money;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -16,9 +15,7 @@ public final class AuctionListingService {
 
     private final AuctionListingRepository repository;
 
-    public AuctionListingService(
-            AuctionListingRepository repository
-    ) {
+    public AuctionListingService(AuctionListingRepository repository) {
         this.repository = Objects.requireNonNull(repository);
     }
 
@@ -44,10 +41,7 @@ public final class AuctionListingService {
             );
         }
 
-        int currentCount =
-                repository.countActiveBySeller(sellerUuid);
-
-        if (currentCount >= activeLimit) {
+        if (repository.countActiveBySeller(sellerUuid) >= activeLimit) {
             throw new IllegalStateException(
                     "Auction listing limit reached."
             );
@@ -97,7 +91,9 @@ public final class AuctionListingService {
     }
 
     public Optional<AuctionListing> findListing(UUID listingId) {
-        return repository.findById(listingId);
+        return repository.findById(
+                Objects.requireNonNull(listingId)
+        );
     }
 
     public AuctionListingPage getActivePage(
@@ -145,6 +141,13 @@ public final class AuctionListingService {
         );
     }
 
+    public List<AuctionListing> getActiveListingsBySeller(
+            UUID sellerUuid
+    ) {
+        Objects.requireNonNull(sellerUuid);
+        return repository.findActiveListingsBySeller(sellerUuid);
+    }
+
     public boolean markSold(UUID listingId) {
         return changeStatus(
                 listingId,
@@ -167,7 +170,9 @@ public final class AuctionListingService {
     }
 
     public int countActive(UUID sellerUuid) {
-        return repository.countActiveBySeller(sellerUuid);
+        return repository.countActiveBySeller(
+                Objects.requireNonNull(sellerUuid)
+        );
     }
 
     private boolean changeStatus(
@@ -175,7 +180,7 @@ public final class AuctionListingService {
             AuctionListingStatus newStatus
     ) {
         return repository.updateStatus(
-                listingId,
+                Objects.requireNonNull(listingId),
                 AuctionListingStatus.ACTIVE,
                 newStatus,
                 System.currentTimeMillis()
