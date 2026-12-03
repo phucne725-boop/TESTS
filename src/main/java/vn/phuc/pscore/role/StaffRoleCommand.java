@@ -5,7 +5,6 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
@@ -18,22 +17,17 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Implements /staffrole for every role configured in roles.yml. */
+/** /staffrole <player> <role> [duration], where duration may be permanent. */
 public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
 
     private static final Pattern DURATION = Pattern.compile("([1-9][0-9]*)([smhdw])");
-
     private final PSCore plugin;
     private final RoleService roleService;
     private final RoleConfigLoader roleConfig;
     private final RoleDisplayService displayService;
 
-    public StaffRoleCommand(
-            PSCore plugin,
-            RoleService roleService,
-            RoleConfigLoader roleConfig,
-            RoleDisplayService displayService
-    ) {
+    public StaffRoleCommand(PSCore plugin, RoleService roleService,
+                            RoleConfigLoader roleConfig, RoleDisplayService displayService) {
         this.plugin = plugin;
         this.roleService = roleService;
         this.roleConfig = roleConfig;
@@ -41,20 +35,14 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
     }
 
     @Override
-    public boolean onCommand(
-            CommandSender sender,
-            Command command,
-            String label,
-            String[] args
-    ) {
-        if (!sender.hasPermission("pscore.role.manage")) {
-            sender.sendMessage("§cBạn không có quyền sử dụng lệnh này.");
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!displayService.isAdmin(sender)) {
+            sender.sendMessage("§cChỉ Admin mới được cấp role.");
             return true;
         }
-
         if (args.length < 2 || args.length > 3) {
             sender.sendMessage("§eSử dụng: /staffrole <người chơi> <role> [thời hạn]");
-            sender.sendMessage("§7Ví dụ thời hạn: 30m, 2h, 7d hoặc permanent.");
+            sender.sendMessage("§7Ví dụ: 30m, 2h, 7d, 2w hoặc permanent.");
             return true;
         }
 
@@ -64,67 +52,37 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        if ("admin".equals(definition.id())
-                && !(sender.isOp() || sender instanceof ConsoleCommandSender)) {
-            sender.sendMessage("§cChỉ OP hoặc console mới được cấp role Admin.");
-            return true;
-        }
-
         OfflinePlayer target = resolveTarget(args[0]);
         if (target == null) {
-            sender.sendMessage("§cKhông tìm thấy người chơi: §f" + args[0]);
+            sender.sendMessage("§cKhông tìm thấy người chơi đã từng vào server: §f" + args[0]);
             return true;
         }
 
-        Instant expiresAt;
+        final Instant expiresAt;
         try {
-            expiresAt = args.length == 3
-                    ? parseExpiry(args[2])
-                    : null;
+            expiresAt = args.length == 3 ? parseExpiry(args[2]) : null;
         } catch (RuntimeException exception) {
-            sender.sendMessage("§cThời hạn không hợp lệ. Dùng 30m, 2h, 7d hoặc permanent.");
+            sender.sendMessage("§cThời hạn không hợp lệ. Dùng 30m, 2h, 7d, 2w hoặc permanent.");
             return true;
         }
 
-        UUID assignedBy = sender instanceof Player player
-                ? player.getUniqueId()
-                : null;
-
+        UUID assignedBy = sender instanceof Player player ? player.getUniqueId() : null;
         try {
-            roleService.assign(
-                    target.getUniqueId(),
-                    definition,
-                    assignedBy,
-                    expiresAt
-            );
-
-            Player onlineTarget = target.getPlayer();
-            if (onlineTarget != null) {
-                displayService.refreshPlayer(onlineTarget);
-                onlineTarget.sendMessage(
-                        "§aBạn đã được cấp role §r"
-                                + displayService.formatRole(definition)
-                );
+            roleService.assign(target.getUniqueId(), definition, assignedBy, expiresAt);
+            Player online = target.getPlayer();
+            if (online != null) {
+                displayService.refreshPlayer(online);
+                online.sendMessage("§aBạn đã được cấp role §r" + displayService.formatRole(definition));
             }
-
-            String durationText = expiresAt == null
-                    ? "vĩnh viễn"
-                    : "đến " + expiresAt.toString();
-            sender.sendMessage(
-                    "§aĐã cấp role §r" + displayService.formatRole(definition)
-                            + " §acho §f" + safeName(target, args[0])
-                            + " §7(" + durationText + ")."
-            );
-
+            String duration = expiresAt == null ? "vĩnh viễn" : "đến " + expiresAt;
+            String targetName = target.getName() == null ? args[0] : target.getName();
+            sender.sendMessage("§aĐã cấp role §r" + displayService.formatRole(definition)
+                    + " §acho §f" + targetName + " §7(" + duration + ").");
         } catch (RuntimeException exception) {
-            plugin.getLogger().warning(
-                    "Could not assign role " + definition.id()
-                            + " to " + target.getUniqueId() + ": "
-                            + exception.getMessage()
-            );
+            plugin.getLogger().warning("Could not assign role " + definition.id() + " to "
+                    + target.getUniqueId() + ": " + exception.getMessage());
             sender.sendMessage("§cKhông thể cấp role. Vui lòng kiểm tra log máy chủ.");
         }
-
         return true;
     }
 
@@ -133,14 +91,8 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
         if (online != null) {
             return online;
         }
-
         OfflinePlayer offline = Bukkit.getOfflinePlayer(name);
         return offline.hasPlayedBefore() ? offline : null;
-    }
-
-    private String safeName(OfflinePlayer player, String fallback) {
-        String name = player.getName();
-        return name == null || name.isBlank() ? fallback : name;
     }
 
     private Instant parseExpiry(String raw) {
@@ -148,12 +100,10 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
         if (value.equals("permanent") || value.equals("perm") || value.equals("vĩnhviễn")) {
             return null;
         }
-
         Matcher matcher = DURATION.matcher(value);
         if (!matcher.matches()) {
             throw new IllegalArgumentException("Unsupported duration format.");
         }
-
         long amount = Long.parseLong(matcher.group(1));
         long multiplier = switch (matcher.group(2)) {
             case "s" -> 1L;
@@ -163,18 +113,14 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
             case "w" -> 604_800L;
             default -> throw new IllegalArgumentException("Unsupported duration unit.");
         };
-
-        long seconds = Math.multiplyExact(amount, multiplier);
-        return Instant.now().plusSeconds(seconds);
+        return Instant.now().plusSeconds(Math.multiplyExact(amount, multiplier));
     }
 
     @Override
-    public List<String> onTabComplete(
-            CommandSender sender,
-            Command command,
-            String alias,
-            String[] args
-    ) {
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (!displayService.isAdmin(sender)) {
+            return List.of();
+        }
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
             List<String> names = new ArrayList<>();
@@ -185,21 +131,16 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
             }
             return names;
         }
-
         if (args.length == 2) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
-            return roleConfig.getRoles().stream()
-                    .map(RoleDefinition::id)
-                    .filter(id -> id.startsWith(prefix))
-                    .toList();
+            return roleConfig.getRoles().stream().map(RoleDefinition::id)
+                    .filter(id -> id.startsWith(prefix)).toList();
         }
-
         if (args.length == 3) {
-            return List.of("30m", "2h", "1d", "7d", "permanent").stream()
-                    .filter(value -> value.startsWith(args[2].toLowerCase(Locale.ROOT)))
-                    .toList();
+            String prefix = args[2].toLowerCase(Locale.ROOT);
+            return List.of("30m", "2h", "1d", "7d", "2w", "permanent").stream()
+                    .filter(value -> value.startsWith(prefix)).toList();
         }
-
         return List.of();
     }
-          }
+}
