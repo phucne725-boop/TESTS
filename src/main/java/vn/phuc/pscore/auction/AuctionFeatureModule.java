@@ -3,13 +3,11 @@ package vn.phuc.pscore.auction;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.auction.escrow.AuctionListingEscrowStore;
 
 import java.util.Objects;
 
-/**
- * Khởi tạo và quản lý toàn bộ phần giao diện AH cơ bản.
- * Phần thanh toán/mua tự động được nối ở đợt hoàn thiện AH sau.
- */
+/** Boots the Auction House listing and escrow flow. */
 public final class AuctionFeatureModule implements PSCore.FeatureModule {
 
     private AuctionMenuController menuController;
@@ -18,17 +16,23 @@ public final class AuctionFeatureModule implements PSCore.FeatureModule {
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
 
-        AuctionListingService listingService =
-                new AuctionListingService(
-                        new SqliteAuctionListingRepository(
-                                plugin.getDatabaseManager()
-                        )
-                );
+        AuctionListingService listingService = new AuctionListingService(
+                new SqliteAuctionListingRepository(plugin.getDatabaseManager())
+        );
 
-        menuController = new AuctionMenuController(listingService);
+        AuctionListingEscrowStore escrowStore =
+                new AuctionListingEscrowStore(plugin.getDatabaseManager());
+
+        menuController = new AuctionMenuController(
+                plugin,
+                listingService,
+                escrowStore
+        );
+
         Bukkit.getPluginManager().registerEvents(menuController, plugin);
 
         PluginCommand command = plugin.getCommand("ah");
+
         if (command == null) {
             throw new IllegalStateException(
                     "Command 'ah' is missing from plugin.yml."
@@ -36,7 +40,10 @@ public final class AuctionFeatureModule implements PSCore.FeatureModule {
         }
 
         command.setExecutor(new AuctionCommand(menuController));
-        plugin.getLogger().info("Auction House module enabled.");
+
+        plugin.getLogger().info(
+                "Auction House listing and escrow module enabled."
+        );
     }
 
     @Override
