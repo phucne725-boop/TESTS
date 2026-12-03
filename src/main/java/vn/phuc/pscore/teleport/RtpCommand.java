@@ -15,6 +15,7 @@ public final class RtpCommand
     private PSCore plugin;
     private TeleportRequestManager requestManager;
     private RtpService rtpService;
+    private RtpMenuController menuController;
 
     public RtpCommand() {
     }
@@ -46,9 +47,17 @@ public final class RtpCommand
                 countdownService
         );
 
+        menuController = new RtpMenuController(rtpService);
+        pluginManager.registerEvents(menuController, plugin);
+
         registerCommand(
                 "tpa",
                 new TpaCommand(requestManager)
+        );
+
+        registerCommand(
+                "tpahere",
+                new TpahereCommand(requestManager)
         );
 
         registerCommand(
@@ -108,15 +117,25 @@ public final class RtpCommand
             return true;
         }
 
-        if (rtpService == null) {
+        if (menuController == null || rtpService == null) {
             player.sendMessage(
                     "§cHệ thống RTP hiện chưa sẵn sàng."
             );
             return true;
         }
 
-        rtpService.startRandomTeleport(player);
+        menuController.open(player);
         return true;
+    }
+
+    public RtpService getRtpService() {
+        if (rtpService == null) {
+            throw new IllegalStateException(
+                    "RTP service has not been enabled."
+            );
+        }
+
+        return rtpService;
     }
 
     @Override
@@ -130,5 +149,7 @@ public final class RtpCommand
             rtpService.shutdown();
             rtpService = null;
         }
+
+        menuController = null;
     }
         }
