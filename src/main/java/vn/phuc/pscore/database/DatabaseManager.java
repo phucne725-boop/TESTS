@@ -152,6 +152,7 @@ public final class DatabaseManager {
         }
 
         var backup = backups.createBackup();
+
         plugin.getLogger().info(
                 "Created startup database backup before migrations: " + backup
         );
@@ -196,4 +197,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-            }
+}
