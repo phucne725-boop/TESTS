@@ -1,9 +1,9 @@
-
 package vn.phuc.pscore.database;
 
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryMigrationV3;
 
+import java.nio.file.Files;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,15 +12,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DatabaseManager {
 
-    /*
-     * Migrations 7-10 are added by later batches.
-     * Loading them by class name avoids replacing this manager again.
-     */
     private static final List<String> OPTIONAL_MIGRATIONS = List.of(
             "vn.phuc.pscore.database.RoleMigrationV7",
             "vn.phuc.pscore.database.HomeMigrationV8",
             "vn.phuc.pscore.database.SettingsMigrationV9",
-            "vn.phuc.pscore.database.HistoryMigrationV10"
+            "vn.phuc.pscore.database.HistoryMigrationV10",
+            "vn.phuc.pscore.database.HomeMigrationV11"
     );
 
     private final PSCore plugin;
@@ -102,9 +99,31 @@ public final class DatabaseManager {
             return;
         }
 
-        try (Connection connection = connectionFactory.openConnection()) {
-            migrationRunner.run(connection);
+        try {
+            createStartupBackupIfConfigured();
+
+            try (Connection connection = connectionFactory.openConnection()) {
+                connectionFactory.initializeJournalMode(connection);
+                migrationRunner.run(connection);
+            }
+
             health.verify();
+
+            if (config.isRecoveryEnabled()) {
+                int pending = new DatabaseTransactionRecoveryService(
+                        transactions
+                ).inspectPendingEconomyTransactions();
+
+                if (pending > 0) {
+                    plugin.getLogger().warning(
+                            "Found " + pending
+                                    + " unfinished Economy journal record(s). "
+                                    + "They were preserved without changing "
+                                    + "balances and require reconciliation."
+                    );
+                }
+            }
+
             initialized.set(true);
 
             plugin.getLogger().info(
@@ -119,6 +138,23 @@ public final class DatabaseManager {
                     exception
             );
         }
+    }
+
+    private void createStartupBackupIfConfigured() throws Exception {
+        if (!config.isBackupEnabled()
+                || !config.isBackupBeforeStartupEnabled()) {
+            return;
+        }
+
+        if (!Files.isRegularFile(config.getDatabasePath())
+                || Files.size(config.getDatabasePath()) == 0L) {
+            return;
+        }
+
+        var backup = backups.createBackup();
+        plugin.getLogger().info(
+                "Created startup database backup before migrations: " + backup
+        );
     }
 
     public Connection getConnection() {
@@ -160,4 +196,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-}
+            }
