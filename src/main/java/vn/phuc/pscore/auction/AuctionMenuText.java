@@ -1,18 +1,17 @@
 package vn.phuc.pscore.auction;
 
-import java.text.NumberFormat;
+import vn.phuc.pscore.economy.Money;
+import vn.phuc.pscore.economy.MoneyFormatter;
+
 import java.util.Locale;
 
 public final class AuctionMenuText {
-
-    private static final NumberFormat NUMBER_FORMAT =
-            NumberFormat.getIntegerInstance(Locale.US);
 
     private AuctionMenuText() {
     }
 
     public static String formatMoney(long amount) {
-        return NUMBER_FORMAT.format(amount) + "$";
+        return MoneyFormatter.format(Money.of(amount));
     }
 
     public static String filterName(AuctionListingFilter filter) {
@@ -55,9 +54,7 @@ public final class AuctionMenuText {
                 result.append(' ');
             }
 
-            result.append(
-                    Character.toUpperCase(word.charAt(0))
-            );
+            result.append(Character.toUpperCase(word.charAt(0)));
 
             if (word.length() > 1) {
                 result.append(word.substring(1));
