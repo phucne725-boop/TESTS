@@ -29,6 +29,7 @@ public final class CombatTagListener
             "home",
             "tpa",
             "tpaccept",
+            "tpahere",
             "rtp",
             "tp",
             "teleport"
@@ -156,8 +157,10 @@ public final class CombatTagListener
                 "§cBạn đang trong trạng thái chiến đấu. "
                         + "Không thể dùng lệnh dịch chuyển."
         );
+
         player.sendMessage(
-                "§7Thời gian còn lại: §f" + remaining + " giây."
+                "§7Thời gian còn lại: §f"
+                        + remaining + " giây."
         );
     }
 
@@ -181,6 +184,7 @@ public final class CombatTagListener
 
             if (killerId != null) {
                 Player killer = Bukkit.getPlayer(killerId);
+
                 if (killer != null) {
                     killer.sendMessage(
                             statisticsUpdated
@@ -213,7 +217,10 @@ public final class CombatTagListener
         }
     }
 
-    private void collect(ItemStack[] contents, List<ItemStack> drops) {
+    private void collect(
+            ItemStack[] contents,
+            List<ItemStack> drops
+    ) {
         if (contents == null) {
             return;
         }
@@ -240,8 +247,10 @@ public final class CombatTagListener
                     penalty.lastAttackerId()
             );
             statisticsUpdated = true;
+
         } catch (RuntimeException exception) {
             statisticsUpdated = false;
+
             plugin.getLogger().warning(
                     "Could not update combat-log statistics for "
                             + penalty.playerName()
@@ -282,4 +291,4 @@ public final class CombatTagListener
         countdownService = null;
         plugin = null;
     }
-    }
+                                                }
