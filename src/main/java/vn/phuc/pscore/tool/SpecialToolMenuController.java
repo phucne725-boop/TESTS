@@ -2,7 +2,6 @@ package vn.phuc.pscore.tool;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -11,7 +10,10 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
+import java.text.NumberFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
 public final class SpecialToolMenuController implements Listener {
 
@@ -20,11 +22,12 @@ public final class SpecialToolMenuController implements Listener {
     public SpecialToolMenuController(
             SpecialToolPurchaseService purchases
     ) {
-        this.purchases = purchases;
+        this.purchases = Objects.requireNonNull(purchases);
     }
 
     public void open(Player player) {
-        SpecialToolMenuHolder holder = new SpecialToolMenuHolder();
+        SpecialToolMenuHolder holder =
+                new SpecialToolMenuHolder();
 
         Inventory inventory = Bukkit.createInventory(
                 holder,
@@ -34,66 +37,84 @@ public final class SpecialToolMenuController implements Listener {
 
         holder.setInventory(inventory);
 
-        inventory.setItem(10, createIcon(
-                Material.DIAMOND_PICKAXE,
-                "§bCuốc 3x3 Silk Touch",
-                List.of(
-                        "§7Đào khu vực 3x3",
-                        "§7Giữ nguyên block khi đào",
-                        "§6Giá: §e10.000.000$",
-                        "§cThời hạn: 12 giờ",
-                        "§aNhấn để mua"
+        inventory.setItem(
+                10,
+                createIcon(
+                        SpecialToolType.SILK_TOUCH_PICKAXE,
+                        "§bCuốc 3x3 Silk Touch",
+                        List.of(
+                                "§7Đào khu vực 3x3",
+                                "§7Giữ nguyên block khi đào",
+                                "§6Giá: §e10.000.000$",
+                                "§cThời hạn: 12 giờ",
+                                "§aNhấn để mua"
+                        )
                 )
-        ));
+        );
 
-        inventory.setItem(12, createIcon(
-                Material.DIAMOND_PICKAXE,
-                "§6Cuốc 3x3 Fortune III",
-                List.of(
-                        "§7Đào khu vực 3x3",
-                        "§7Fortune III",
-                        "§6Giá: §e10.000.000$",
-                        "§cThời hạn: 12 giờ",
-                        "§aNhấn để mua"
+        inventory.setItem(
+                12,
+                createIcon(
+                        SpecialToolType.FORTUNE_PICKAXE,
+                        "§6Cuốc 3x3 Fortune III",
+                        List.of(
+                                "§7Đào khu vực 3x3",
+                                "§7Fortune III",
+                                "§6Giá: §e10.000.000$",
+                                "§cThời hạn: 12 giờ",
+                                "§aNhấn để mua"
+                        )
                 )
-        ));
+        );
 
-        inventory.setItem(14, createIcon(
-                Material.DIAMOND_AXE,
-                "§aRìu chặt cây",
-                List.of(
-                        "§7Chặt cây tự động",
-                        "§6Giá: §e10.000.000$",
-                        "§cThời hạn: 12 giờ",
-                        "§aNhấn để mua"
+        inventory.setItem(
+                14,
+                createIcon(
+                        SpecialToolType.TREE_AXE,
+                        "§aRìu chặt cây",
+                        List.of(
+                                "§7Chặt cây tự động",
+                                "§6Giá: §e10.000.000$",
+                                "§cThời hạn: 12 giờ",
+                                "§aNhấn để mua"
+                        )
                 )
-        ));
+        );
 
-        inventory.setItem(16, createIcon(
-                Material.GOLDEN_AXE,
-                "§eRìu bán đồ trong rương",
-                List.of(
-                        "§7Bán vật phẩm có giá trong rương",
-                        "§7Không bán công cụ đặc biệt",
-                        "§6Giá: §e10.000.000$",
-                        "§cThời hạn: 12 giờ",
-                        "§aNhấn để mua"
+        inventory.setItem(
+                16,
+                createIcon(
+                        SpecialToolType.CHEST_SELL_AXE,
+                        "§eRìu bán đồ trong rương",
+                        List.of(
+                                "§7Bán vật phẩm có giá trong rương",
+                                "§7Không bán công cụ đặc biệt",
+                                "§6Giá: §e10.000.000$",
+                                "§cThời hạn: 12 giờ",
+                                "§aNhấn để mua"
+                        )
                 )
-        ));
+        );
 
         player.openInventory(inventory);
     }
 
     @EventHandler
     public void onClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder()
-                instanceof SpecialToolMenuHolder)) {
+        Inventory top =
+                event.getView().getTopInventory();
+
+        if (!(top.getHolder() instanceof SpecialToolMenuHolder)) {
             return;
         }
 
         event.setCancelled(true);
 
         if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+
+        if (event.getClickedInventory() != top) {
             return;
         }
 
@@ -107,26 +128,41 @@ public final class SpecialToolMenuController implements Listener {
             default -> null;
         };
 
-        if (type != null) {
-            purchases.purchase(player, type);
+        if (type == null) {
+            return;
+        }
+
+        if (purchases.purchase(player, type)) {
             player.closeInventory();
         }
     }
 
     private ItemStack createIcon(
-            Material material,
+            SpecialToolType type,
             String name,
-            List<String> lore
+            List<String> description
     ) {
-        ItemStack item = new ItemStack(material);
+        ItemStack item =
+                new ItemStack(type.getMaterial());
+
         ItemMeta meta = item.getItemMeta();
 
         if (meta != null) {
             meta.setDisplayName(name);
+
+            List<String> lore = new java.util.ArrayList<>(
+                    description
+            );
+
+            lore.add(" ");
+            lore.add(
+                    "§8Mã: §7" + type.getId()
+            );
+
             meta.setLore(lore);
             item.setItemMeta(meta);
         }
 
         return item;
     }
-      }
+    }
