@@ -27,7 +27,8 @@ public final class TreeFellingService {
             Block start,
             ItemStack tool
     ) {
-        TreeDetectionService.TreeBlocks tree = detection.detect(start);
+        TreeDetectionService.TreeBlocks tree =
+                detection.detect(start);
 
         if (tree.isEmpty()) {
             return 0;
@@ -42,11 +43,12 @@ public final class TreeFellingService {
 
             if (breakBlock(player, log, tool)) {
                 broken++;
-                durability.damage(tool, player, 1);
-            }
 
-            if (tool.getType().isAir()) {
-                return broken;
+                durability.damage(tool, player, 1);
+
+                if (mainHandIsEmpty(player)) {
+                    return broken;
+                }
             }
         }
 
@@ -68,10 +70,14 @@ public final class TreeFellingService {
             Block block,
             ItemStack tool
     ) {
-        BlockBreakEvent event = new BlockBreakEvent(block, player);
+        BlockBreakEvent event =
+                new BlockBreakEvent(block, player);
+
         event.setDropItems(false);
 
-        player.getServer().getPluginManager().callEvent(event);
+        player.getServer()
+                .getPluginManager()
+                .callEvent(event);
 
         if (event.isCancelled()) {
             return false;
@@ -93,5 +99,12 @@ public final class TreeFellingService {
         }
 
         return true;
+    }
+
+    private boolean mainHandIsEmpty(Player player) {
+        ItemStack current =
+                player.getInventory().getItemInMainHand();
+
+        return current == null || current.getType().isAir();
     }
 }
