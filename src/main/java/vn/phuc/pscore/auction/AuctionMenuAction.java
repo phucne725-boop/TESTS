@@ -7,6 +7,7 @@ public enum AuctionMenuAction {
     CHANGE_SORT,
     SEARCH,
     OWN_LISTINGS,
+    SELL_LISTING,
     REFRESH,
     CLOSE,
     LISTING
