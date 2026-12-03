@@ -1,8 +1,7 @@
-
 # Database configuration
 
 sqlite:
-  filename: "pscore.db"
+  filename: "data/pscore.db"
   foreign-keys: true
   journal-mode: "WAL"
   synchronous: "FULL"
@@ -15,5 +14,6 @@ transactions:
 
 backups:
   enabled: true
+  before-startup: true
   directory: "backups"
   keep-last: 10
