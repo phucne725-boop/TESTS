@@ -25,7 +25,7 @@ public record FloodgateFormSubmissionResult(
         );
     }
 
-    public static FloodgateFormSubmissionResult cancelled() {
+    public static FloodgateFormSubmissionResult cancelledResult() {
         return new FloodgateFormSubmissionResult(
                 false,
                 true,
