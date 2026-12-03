@@ -8,6 +8,7 @@ import vn.phuc.pscore.PSCore;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class CombatTagService {
@@ -34,11 +35,16 @@ public final class CombatTagService {
         );
     }
 
-    public void tag(Player first, Player second) {
-        Objects.requireNonNull(first);
-        Objects.requireNonNull(second);
+    /**
+     * Tags both participants, but only records the actual attacker as the
+     * victim's last attacker. The attacker's previous last-attacker value is
+     * preserved until that player is hit by somebody else.
+     */
+    public void tag(Player attacker, Player victim) {
+        Objects.requireNonNull(attacker);
+        Objects.requireNonNull(victim);
 
-        if (first.getUniqueId().equals(second.getUniqueId())) {
+        if (attacker.getUniqueId().equals(victim.getUniqueId())) {
             return;
         }
 
@@ -47,35 +53,46 @@ public final class CombatTagService {
                 plugin.getConfigManager().getCombatDurationSeconds()
         );
 
-        long expiresAt =
-                System.currentTimeMillis() + duration * 1000L;
+        long expiresAt = System.currentTimeMillis() + duration * 1000L;
 
-        boolean firstWasTagged = isTagged(first.getUniqueId());
-        boolean secondWasTagged = isTagged(second.getUniqueId());
+        CombatState attackerPrevious = activeState(attacker.getUniqueId());
+        CombatState victimPrevious = activeState(victim.getUniqueId());
 
         combatStates.put(
-                first.getUniqueId(),
-                new CombatState(expiresAt, second.getName())
+                attacker.getUniqueId(),
+                new CombatState(
+                        expiresAt,
+                        attackerPrevious == null
+                                ? null
+                                : attackerPrevious.lastAttackerId(),
+                        attackerPrevious == null
+                                ? null
+                                : attackerPrevious.lastAttackerName()
+                )
         );
 
         combatStates.put(
-                second.getUniqueId(),
-                new CombatState(expiresAt, first.getName())
+                victim.getUniqueId(),
+                new CombatState(
+                        expiresAt,
+                        attacker.getUniqueId(),
+                        attacker.getName()
+                )
         );
 
-        if (!firstWasTagged) {
-            first.sendMessage(
+        if (attackerPrevious == null) {
+            attacker.sendMessage(
                     "§cBạn đã vào trạng thái chiến đấu với §f"
-                            + second.getName()
+                            + victim.getName()
                             + "§c. Thời gian: §f"
                             + duration + " giây."
             );
         }
 
-        if (!secondWasTagged) {
-            second.sendMessage(
+        if (victimPrevious == null) {
+            victim.sendMessage(
                     "§cBạn đã vào trạng thái chiến đấu với §f"
-                            + first.getName()
+                            + attacker.getName()
                             + "§c. Thời gian: §f"
                             + duration + " giây."
             );
@@ -84,25 +101,13 @@ public final class CombatTagService {
 
     public boolean isTagged(UUID playerId) {
         Objects.requireNonNull(playerId);
-
-        CombatState state = combatStates.get(playerId);
-
-        if (state == null) {
-            return false;
-        }
-
-        if (state.expiresAtMillis() <= System.currentTimeMillis()) {
-            combatStates.remove(playerId);
-            return false;
-        }
-
-        return true;
+        return activeState(playerId) != null;
     }
 
     public long getRemainingSeconds(UUID playerId) {
         Objects.requireNonNull(playerId);
 
-        CombatState state = combatStates.get(playerId);
+        CombatState state = activeState(playerId);
 
         if (state == null) {
             return 0L;
@@ -111,32 +116,50 @@ public final class CombatTagService {
         long remaining =
                 state.expiresAtMillis() - System.currentTimeMillis();
 
-        if (remaining <= 0L) {
-            combatStates.remove(playerId);
-            return 0L;
-        }
-
         return (remaining + 999L) / 1000L;
     }
 
-    public void handleQuit(Player player) {
+    /**
+     * Removes the quitting player's tag and returns the last player who
+     * actually damaged them during the active combat period.
+     */
+    public Optional<CombatLogQuit> handleQuit(Player player) {
         Objects.requireNonNull(player);
 
-        CombatState removed =
-                combatStates.remove(player.getUniqueId());
+        UUID playerId = player.getUniqueId();
+        CombatState state = activeState(playerId);
+        combatStates.remove(playerId);
 
-        if (removed != null
-                && removed.expiresAtMillis() > System.currentTimeMillis()) {
-            plugin.getLogger().info(
-                    player.getName()
-                            + " left while combat-tagged."
-            );
+        if (state == null) {
+            return Optional.empty();
         }
+
+        return Optional.of(new CombatLogQuit(
+                playerId,
+                player.getName(),
+                state.lastAttackerId(),
+                state.lastAttackerName(),
+                System.currentTimeMillis()
+        ));
+    }
+
+    private CombatState activeState(UUID playerId) {
+        CombatState state = combatStates.get(playerId);
+
+        if (state == null) {
+            return null;
+        }
+
+        if (state.expiresAtMillis() <= System.currentTimeMillis()) {
+            combatStates.remove(playerId);
+            return null;
+        }
+
+        return state;
     }
 
     private void expireTags() {
         long now = System.currentTimeMillis();
-
         var iterator = combatStates.entrySet().iterator();
 
         while (iterator.hasNext()) {
@@ -167,9 +190,33 @@ public final class CombatTagService {
         combatStates.clear();
     }
 
+    public record CombatLogQuit(
+            UUID playerId,
+            String playerName,
+            UUID lastAttackerId,
+            String lastAttackerName,
+            long occurredAtMillis
+    ) {
+        public CombatLogQuit {
+            Objects.requireNonNull(playerId, "playerId");
+            Objects.requireNonNull(playerName, "playerName");
+
+            if (occurredAtMillis < 0L) {
+                throw new IllegalArgumentException(
+                        "Invalid combat-log timestamp."
+                );
+            }
+
+            if (lastAttackerId == null) {
+                lastAttackerName = null;
+            }
+        }
+    }
+
     private record CombatState(
             long expiresAtMillis,
-            String opponentName
+            UUID lastAttackerId,
+            String lastAttackerName
     ) {
     }
-}
+                }
