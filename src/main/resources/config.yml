@@ -29,6 +29,11 @@ teleport:
   cancel-in-combat: true
   rtp-cooldown-seconds: 60
 
+  rtp-worlds:
+    overworld: "world"
+    nether: "world_nether"
+    end: "world_the_end"
+    
 combat:
   duration-seconds: 20
 
