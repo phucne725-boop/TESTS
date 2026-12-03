@@ -20,5 +20,11 @@ public interface HomeRepository {
             String homeKey
     );
 
+    boolean rename(
+            UUID playerId,
+            String oldKey,
+            String newKey
+    );
+
     int count(UUID playerId);
 }
