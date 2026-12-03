@@ -1,21 +1,22 @@
-
 package vn.phuc.pscore.database;
 
 import org.bukkit.configuration.file.FileConfiguration;
 import vn.phuc.pscore.PSCore;
 
-import java.io.File;
 import java.nio.file.Path;
+import java.util.Locale;
 
 public final class DatabaseConfig {
 
     private final Path databasePath;
+    private final Path backupDirectory;
     private final int busyTimeout;
     private final boolean foreignKeys;
     private final String journalMode;
     private final String synchronousMode;
     private final boolean recoveryEnabled;
     private final boolean backupEnabled;
+    private final boolean backupBeforeStartup;
     private final int backupRetention;
 
     public DatabaseConfig(PSCore plugin) {
@@ -23,9 +24,14 @@ public final class DatabaseConfig {
         FileConfiguration database =
                 plugin.getConfigManager().getDatabaseConfig();
 
+        Path dataFolder = plugin.getDataFolder()
+                .toPath()
+                .toAbsolutePath()
+                .normalize();
+
         String configuredPath = main.getString(
                 "database.file",
-                "data/pscore.db"
+                database.getString("sqlite.filename", "data/pscore.db")
         );
 
         if (configuredPath == null || configuredPath.isBlank()) {
@@ -34,18 +40,47 @@ public final class DatabaseConfig {
             );
         }
 
-        Path path = plugin.getDataFolder()
-                .toPath()
+        Path resolvedDatabasePath = dataFolder
                 .resolve(configuredPath)
                 .normalize();
 
-        if (!path.startsWith(plugin.getDataFolder().toPath().normalize())) {
+        if (!resolvedDatabasePath.startsWith(dataFolder)) {
             throw new DatabaseException(
                     "Database path cannot escape plugin data folder."
             );
         }
 
-        this.databasePath = path;
+        this.databasePath = resolvedDatabasePath;
+
+        String configuredBackupDirectory = database.getString(
+                "backups.directory",
+                "backups"
+        );
+
+        if (configuredBackupDirectory == null
+                || configuredBackupDirectory.isBlank()) {
+            throw new DatabaseException(
+                    "Database backup directory cannot be empty."
+            );
+        }
+
+        Path resolvedBackupDirectory = dataFolder
+                .resolve(configuredBackupDirectory)
+                .normalize();
+
+        if (!resolvedBackupDirectory.startsWith(dataFolder)) {
+            throw new DatabaseException(
+                    "Database backup directory cannot escape plugin data folder."
+            );
+        }
+
+        if (resolvedBackupDirectory.equals(databasePath)) {
+            throw new DatabaseException(
+                    "Database backup directory cannot be the database file."
+            );
+        }
+
+        this.backupDirectory = resolvedBackupDirectory;
 
         this.busyTimeout = database.getInt(
                 "sqlite.busy-timeout-ms",
@@ -57,15 +92,29 @@ public final class DatabaseConfig {
                 true
         );
 
-        this.journalMode = database.getString(
+        String configuredJournalMode = database.getString(
                 "sqlite.journal-mode",
                 "WAL"
         );
+        if (configuredJournalMode == null
+                || configuredJournalMode.isBlank()) {
+            throw new DatabaseException(
+                    "SQLite journal mode cannot be empty."
+            );
+        }
+        this.journalMode = configuredJournalMode.toUpperCase(Locale.ROOT);
 
-        this.synchronousMode = database.getString(
+        String configuredSynchronousMode = database.getString(
                 "sqlite.synchronous",
                 "FULL"
         );
+        if (configuredSynchronousMode == null
+                || configuredSynchronousMode.isBlank()) {
+            throw new DatabaseException(
+                    "SQLite synchronous mode cannot be empty."
+            );
+        }
+        this.synchronousMode = configuredSynchronousMode.toUpperCase(Locale.ROOT);
 
         this.recoveryEnabled = database.getBoolean(
                 "transactions.recovery-on-startup",
@@ -74,6 +123,11 @@ public final class DatabaseConfig {
 
         this.backupEnabled = database.getBoolean(
                 "backups.enabled",
+                true
+        );
+
+        this.backupBeforeStartup = database.getBoolean(
+                "backups.before-startup",
                 true
         );
 
@@ -92,16 +146,16 @@ public final class DatabaseConfig {
             );
         }
 
-        if (!"WAL".equalsIgnoreCase(journalMode)
-                && !"DELETE".equalsIgnoreCase(journalMode)) {
+        if (!"WAL".equals(journalMode)
+                && !"DELETE".equals(journalMode)) {
             throw new DatabaseException(
                     "Unsupported SQLite journal mode."
             );
         }
 
-        if (!"FULL".equalsIgnoreCase(synchronousMode)
-                && !"NORMAL".equalsIgnoreCase(synchronousMode)
-                && !"EXTRA".equalsIgnoreCase(synchronousMode)) {
+        if (!"FULL".equals(synchronousMode)
+                && !"NORMAL".equals(synchronousMode)
+                && !"EXTRA".equals(synchronousMode)) {
             throw new DatabaseException(
                     "Unsupported SQLite synchronous mode."
             );
@@ -116,6 +170,10 @@ public final class DatabaseConfig {
 
     public Path getDatabasePath() {
         return databasePath;
+    }
+
+    public Path getBackupDirectory() {
+        return backupDirectory;
     }
 
     public int getBusyTimeout() {
@@ -140,6 +198,10 @@ public final class DatabaseConfig {
 
     public boolean isBackupEnabled() {
         return backupEnabled;
+    }
+
+    public boolean isBackupBeforeStartupEnabled() {
+        return backupBeforeStartup;
     }
 
     public int getBackupRetention() {
