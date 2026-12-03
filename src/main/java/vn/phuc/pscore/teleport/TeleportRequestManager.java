@@ -22,9 +22,17 @@ public final class TeleportRequestManager implements Listener {
     private final PSCore plugin;
     private final TeleportCountdownService countdownService;
 
-    private final Map<UUID, TeleportRequest> incoming = new HashMap<>();
-    private final Map<UUID, UUID> outgoing = new HashMap<>();
-    private final Set<UUID> autoAcceptPlayers = new HashSet<>();
+    private final Map<UUID, TeleportRequest> incoming =
+            new HashMap<>();
+
+    private final Map<UUID, UUID> outgoing =
+            new HashMap<>();
+
+    private final Set<UUID> incomingHereRequests =
+            new HashSet<>();
+
+    private final Set<UUID> autoAcceptPlayers =
+            new HashSet<>();
 
     private BukkitTask expiryTask;
 
@@ -49,7 +57,28 @@ public final class TeleportRequestManager implements Listener {
         );
     }
 
-    public boolean sendRequest(Player requester, Player target) {
+    public boolean sendRequest(
+            Player requester,
+            Player target
+    ) {
+        return send(requester, target, false);
+    }
+
+    /**
+     * Requests that the target teleport to the player who issued /tpahere.
+     */
+    public boolean sendHereRequest(
+            Player requester,
+            Player target
+    ) {
+        return send(requester, target, true);
+    }
+
+    private boolean send(
+            Player requester,
+            Player target,
+            boolean hereRequest
+    ) {
         Objects.requireNonNull(requester);
         Objects.requireNonNull(target);
 
@@ -57,52 +86,91 @@ public final class TeleportRequestManager implements Listener {
         UUID targetId = target.getUniqueId();
 
         if (requesterId.equals(targetId)) {
-            requester.sendMessage("§cBạn không thể gửi TPA cho chính mình.");
+            requester.sendMessage(
+                    "§cBạn không thể gửi yêu cầu dịch chuyển cho chính mình."
+            );
             return false;
         }
 
         if (!requester.isOnline() || !target.isOnline()) {
-            requester.sendMessage("§cNgười chơi hiện không trực tuyến.");
+            requester.sendMessage(
+                    "§cNgười chơi hiện không trực tuyến."
+            );
             return false;
         }
 
-        if (countdownService.isPending(requesterId)) {
+        if (isInCombat(requester) || isInCombat(target)) {
             requester.sendMessage(
-                    "§cBạn đang có một lượt dịch chuyển chờ xử lý."
+                    "§cKhông thể gửi hoặc nhận yêu cầu dịch chuyển "
+                            + "khi một trong hai người đang combat."
+            );
+            return false;
+        }
+
+        if (countdownService.isPending(requesterId)
+                || (hereRequest
+                && countdownService.isPending(targetId))) {
+            requester.sendMessage(
+                    "§cMột trong hai người đang có lượt dịch chuyển chờ xử lý."
             );
             return false;
         }
 
         if (outgoing.containsKey(requesterId)) {
             requester.sendMessage(
-                    "§cBạn đã gửi một yêu cầu TPA khác. "
-                            + "Hãy chờ yêu cầu đó được xử lý."
+                    "§cBạn đã gửi một yêu cầu dịch chuyển khác."
+            );
+            return false;
+        }
+
+        if (incoming.containsKey(targetId)) {
+            requester.sendMessage(
+                    "§cNgười chơi này đang có một yêu cầu "
+                            + "dịch chuyển chờ xử lý."
             );
             return false;
         }
 
         if (autoAcceptPlayers.contains(targetId)) {
+            Player movingPlayer = hereRequest ? target : requester;
+
+            org.bukkit.Location destination = hereRequest
+                    ? requester.getLocation()
+                    : target.getLocation();
+
+            String destinationName = hereRequest
+                    ? "người chơi " + requester.getName()
+                    : "người chơi " + target.getName();
+
             boolean started = countdownService.start(
-                    requester,
-                    target.getLocation(),
-                    "người chơi " + target.getName()
+                    movingPlayer,
+                    destination,
+                    destinationName
             );
 
             if (started) {
-                target.sendMessage(
-                        "§aĐã tự động chấp nhận yêu cầu TPA từ §f"
-                                + requester.getName() + "§a."
+                requester.sendMessage(
+                        hereRequest
+                                ? "§a" + target.getName()
+                                        + " đã tự động chấp nhận lời mời đến chỗ bạn."
+                                : "§a" + target.getName()
+                                        + " đã tự động chấp nhận yêu cầu TPA của bạn."
                 );
+
+                if (hereRequest) {
+                    target.sendMessage(
+                            "§aĐang dịch chuyển đến chỗ "
+                                    + requester.getName() + "."
+                    );
+                } else {
+                    target.sendMessage(
+                            "§aĐã tự động chấp nhận yêu cầu TPA từ "
+                                    + requester.getName() + "."
+                    );
+                }
             }
 
             return started;
-        }
-
-        if (incoming.containsKey(targetId)) {
-            requester.sendMessage(
-                    "§cNgười chơi này đang có một yêu cầu TPA chờ xử lý."
-            );
-            return false;
         }
 
         long expirySeconds = Math.max(
@@ -130,32 +198,51 @@ public final class TeleportRequestManager implements Listener {
         incoming.put(targetId, request);
         outgoing.put(requesterId, targetId);
 
+        if (hereRequest) {
+            incomingHereRequests.add(targetId);
+        }
+
         requester.sendMessage(
-                "§aĐã gửi yêu cầu TPA đến §f"
-                        + target.getName()
-                        + "§a. Yêu cầu hết hạn sau "
-                        + expirySeconds
-                        + " giây."
+                hereRequest
+                        ? "§aĐã gửi lời mời để " + target.getName()
+                                + " dịch chuyển đến chỗ bạn."
+                        : "§aĐã gửi yêu cầu TPA đến "
+                                + target.getName() + "."
+        );
+
+        target.sendMessage("§e§lYêu cầu dịch chuyển");
+
+        target.sendMessage(
+                hereRequest
+                        ? "§f" + requester.getName()
+                                + " §emuốn bạn dịch chuyển đến chỗ họ."
+                        : "§f" + requester.getName()
+                                + " §emuốn dịch chuyển đến bạn."
         );
 
         target.sendMessage(
-                "§e§lYêu cầu TPA"
+                "§aDùng §f/tpaccept [người chơi] §ađể chấp nhận."
         );
-        target.sendMessage(
-                "§f" + requester.getName()
-                        + " §emuốn dịch chuyển đến bạn."
-        );
-        target.sendMessage(
-                "§aDùng §f/tpaccept §ađể chấp nhận."
-        );
+
         target.sendMessage(
                 "§cDùng §f/tpdeny §cđể từ chối."
+        );
+
+        target.sendMessage(
+                "§7Yêu cầu hết hạn sau " + expirySeconds + " giây."
         );
 
         return true;
     }
 
     public boolean accept(Player target) {
+        return accept(target, null);
+    }
+
+    public boolean accept(
+            Player target,
+            String requesterName
+    ) {
         Objects.requireNonNull(target);
 
         UUID targetId = target.getUniqueId();
@@ -163,7 +250,17 @@ public final class TeleportRequestManager implements Listener {
 
         if (request == null) {
             target.sendMessage(
-                    "§cBạn không có yêu cầu TPA nào đang chờ."
+                    "§cBạn không có yêu cầu dịch chuyển nào đang chờ."
+            );
+            return false;
+        }
+
+        if (requesterName != null
+                && !request.requesterName()
+                        .equalsIgnoreCase(requesterName)) {
+            target.sendMessage(
+                    "§cYêu cầu đang chờ không phải từ người chơi "
+                            + requesterName + "."
             );
             return false;
         }
@@ -171,73 +268,129 @@ public final class TeleportRequestManager implements Listener {
         if (request.isExpired(Instant.now())) {
             removeRequest(request);
 
-            target.sendMessage("§cYêu cầu TPA đã hết hạn.");
+            target.sendMessage(
+                    "§cYêu cầu dịch chuyển đã hết hạn."
+            );
 
-            Player requester = Bukkit.getPlayer(request.requesterId());
+            Player requester = Bukkit.getPlayer(
+                    request.requesterId()
+            );
+
             if (requester != null) {
                 requester.sendMessage(
-                        "§cYêu cầu TPA của bạn đã hết hạn."
+                        "§cYêu cầu dịch chuyển của bạn đã hết hạn."
                 );
             }
 
             return false;
         }
 
-        Player requester = Bukkit.getPlayer(request.requesterId());
-
-        removeRequest(request);
+        Player requester = Bukkit.getPlayer(
+                request.requesterId()
+        );
 
         if (requester == null || !requester.isOnline()) {
+            removeRequest(request);
+
             target.sendMessage(
                     "§cNgười gửi yêu cầu hiện không trực tuyến."
             );
             return false;
         }
 
-        boolean started = countdownService.start(
-                requester,
-                target.getLocation(),
-                "người chơi " + target.getName()
-        );
-
-        if (started) {
+        if (isInCombat(target) || isInCombat(requester)) {
             target.sendMessage(
-                    "§aBạn đã chấp nhận yêu cầu TPA của §f"
-                            + requester.getName() + "§a."
+                    "§cKhông thể chấp nhận khi một trong hai người đang combat."
             );
-        } else {
-            target.sendMessage(
-                    "§cKhông thể bắt đầu dịch chuyển cho người chơi đó."
-            );
+            return false;
         }
 
-        return started;
-    }
+        boolean hereRequest = incomingHereRequests.contains(targetId);
 
-    public boolean deny(Player target) {
-        Objects.requireNonNull(target);
+        Player movingPlayer = hereRequest ? target : requester;
 
-        TeleportRequest request = incoming.get(target.getUniqueId());
+        org.bukkit.Location destination = hereRequest
+                ? requester.getLocation()
+                : target.getLocation();
 
-        if (request == null) {
+        String destinationName = hereRequest
+                ? "người chơi " + requester.getName()
+                : "người chơi " + target.getName();
+
+        boolean started = countdownService.start(
+                movingPlayer,
+                destination,
+                destinationName
+        );
+
+        if (!started) {
             target.sendMessage(
-                    "§cBạn không có yêu cầu TPA nào đang chờ."
+                    "§cKhông thể bắt đầu dịch chuyển cho yêu cầu này."
             );
             return false;
         }
 
         removeRequest(request);
 
-        target.sendMessage(
-                "§eBạn đã từ chối yêu cầu TPA của §f"
-                        + request.requesterName() + "§e."
+        if (hereRequest) {
+            target.sendMessage(
+                    "§aBạn đã chấp nhận lời mời đến chỗ "
+                            + requester.getName() + "."
+            );
+            requester.sendMessage(
+                    "§a" + target.getName()
+                            + " đã chấp nhận lời mời dịch chuyển đến chỗ bạn."
+            );
+        } else {
+            target.sendMessage(
+                    "§aBạn đã chấp nhận yêu cầu TPA của "
+                            + requester.getName() + "."
+            );
+            requester.sendMessage(
+                    "§a" + target.getName()
+                            + " đã chấp nhận yêu cầu TPA của bạn."
+            );
+        }
+
+        return true;
+    }
+
+    public boolean deny(Player target) {
+        Objects.requireNonNull(target);
+
+        TeleportRequest request = incoming.get(
+                target.getUniqueId()
         );
 
-        Player requester = Bukkit.getPlayer(request.requesterId());
+        if (request == null) {
+            target.sendMessage(
+                    "§cBạn không có yêu cầu dịch chuyển nào đang chờ."
+            );
+            return false;
+        }
+
+        boolean hereRequest = incomingHereRequests.contains(
+                target.getUniqueId()
+        );
+
+        removeRequest(request);
+
+        target.sendMessage(
+                "§eBạn đã từ chối yêu cầu dịch chuyển của "
+                        + request.requesterName() + "."
+        );
+
+        Player requester = Bukkit.getPlayer(
+                request.requesterId()
+        );
+
         if (requester != null) {
             requester.sendMessage(
-                    "§c" + target.getName()
-                            + " đã từ chối yêu cầu TPA của bạn."
+                    hereRequest
+                            ? "§c" + target.getName()
+                                    + " đã từ chối lời mời đến chỗ bạn."
+                            : "§c" + target.getName()
+                                    + " đã từ chối yêu cầu TPA của bạn."
             );
         }
 
@@ -263,6 +416,17 @@ public final class TeleportRequestManager implements Listener {
         );
     }
 
+    private boolean isInCombat(Player player) {
+        CombatTagListener combat = plugin.getFeature(
+                CombatTagListener.class
+        );
+
+        return combat != null
+                && combat.getCombatTagService().isTagged(
+                        player.getUniqueId()
+                );
+    }
+
     private void removeExpiredRequests() {
         Instant now = Instant.now();
 
@@ -270,7 +434,9 @@ public final class TeleportRequestManager implements Listener {
                 incoming.entrySet().iterator();
 
         while (iterator.hasNext()) {
-            Map.Entry<UUID, TeleportRequest> entry = iterator.next();
+            Map.Entry<UUID, TeleportRequest> entry =
+                    iterator.next();
+
             TeleportRequest request = entry.getValue();
 
             if (!request.isExpired(now)) {
@@ -278,37 +444,51 @@ public final class TeleportRequestManager implements Listener {
             }
 
             iterator.remove();
+            incomingHereRequests.remove(request.targetId());
+
             outgoing.remove(
                     request.requesterId(),
                     request.targetId()
             );
 
-            Player target = Bukkit.getPlayer(request.targetId());
+            Player target = Bukkit.getPlayer(
+                    request.targetId()
+            );
+
             if (target != null) {
                 target.sendMessage(
-                        "§cYêu cầu TPA từ §f"
+                        "§cYêu cầu dịch chuyển từ "
                                 + request.requesterName()
-                                + " §cđã hết hạn."
+                                + " đã hết hạn."
                 );
             }
 
-            Player requester = Bukkit.getPlayer(request.requesterId());
+            Player requester = Bukkit.getPlayer(
+                    request.requesterId()
+            );
+
             if (requester != null) {
                 requester.sendMessage(
-                        "§cYêu cầu TPA đến §f"
+                        "§cYêu cầu dịch chuyển đến "
                                 + request.targetName()
-                                + " §cđã hết hạn."
+                                + " đã hết hạn."
                 );
             }
         }
     }
 
     private void removeRequest(TeleportRequest request) {
-        incoming.remove(request.targetId(), request);
+        incoming.remove(
+                request.targetId(),
+                request
+        );
+
         outgoing.remove(
                 request.requesterId(),
                 request.targetId()
         );
+
+        incomingHereRequests.remove(request.targetId());
     }
 
     @EventHandler
@@ -318,17 +498,21 @@ public final class TeleportRequestManager implements Listener {
         UUID targetId = outgoing.remove(playerId);
 
         if (targetId != null) {
-            TeleportRequest request = incoming.remove(targetId);
+            incoming.remove(targetId);
+            incomingHereRequests.remove(targetId);
 
             Player target = Bukkit.getPlayer(targetId);
+
             if (target != null) {
                 target.sendMessage(
-                        "§cYêu cầu TPA đã bị hủy vì người gửi đã thoát."
+                        "§cYêu cầu dịch chuyển đã bị hủy "
+                                + "vì người gửi đã thoát."
                 );
             }
         }
 
         TeleportRequest received = incoming.remove(playerId);
+        incomingHereRequests.remove(playerId);
 
         if (received != null) {
             outgoing.remove(
@@ -336,13 +520,19 @@ public final class TeleportRequestManager implements Listener {
                     received.targetId()
             );
 
-            Player requester = Bukkit.getPlayer(received.requesterId());
+            Player requester = Bukkit.getPlayer(
+                    received.requesterId()
+            );
+
             if (requester != null) {
                 requester.sendMessage(
-                        "§cYêu cầu TPA đã bị hủy vì người nhận đã thoát."
+                        "§cYêu cầu dịch chuyển đã bị hủy "
+                                + "vì người nhận đã thoát."
                 );
             }
         }
+
+        autoAcceptPlayers.remove(playerId);
     }
 
     public void shutdown() {
@@ -353,6 +543,7 @@ public final class TeleportRequestManager implements Listener {
 
         incoming.clear();
         outgoing.clear();
+        incomingHereRequests.clear();
         autoAcceptPlayers.clear();
     }
-          }
+            }
