@@ -19,6 +19,7 @@ public final class EconomyPlayerResolver {
                 .stream()
                 .filter(player -> player.getName()
                         .equalsIgnoreCase(name))
+                .map(player -> (Player) player)
                 .findFirst();
     }
 }
