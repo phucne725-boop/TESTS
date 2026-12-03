@@ -3,6 +3,7 @@ package vn.phuc.pscore.tool;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.inventory.ItemStack;
@@ -23,7 +24,10 @@ public final class AreaMiningService {
         this.durability = durability;
     }
 
-    public List<Block> getArea(Block center, BlockFace face) {
+    public List<Block> getArea(
+            Block center,
+            BlockFace face
+    ) {
         List<Block> blocks = new ArrayList<>();
 
         for (int first = -1; first <= 1; first++) {
@@ -35,11 +39,26 @@ public final class AreaMiningService {
                 Block target;
 
                 if (face == BlockFace.UP || face == BlockFace.DOWN) {
-                    target = center.getRelative(first, 0, second);
-                } else if (face == BlockFace.NORTH || face == BlockFace.SOUTH) {
-                    target = center.getRelative(first, second, 0);
+                    target = center.getRelative(
+                            first,
+                            0,
+                            second
+                    );
+                } else if (
+                        face == BlockFace.NORTH
+                                || face == BlockFace.SOUTH
+                ) {
+                    target = center.getRelative(
+                            first,
+                            second,
+                            0
+                    );
                 } else {
-                    target = center.getRelative(0, first, second);
+                    target = center.getRelative(
+                            0,
+                            first,
+                            second
+                    );
                 }
 
                 blocks.add(target);
@@ -62,10 +81,14 @@ public final class AreaMiningService {
                 continue;
             }
 
-            BlockBreakEvent event = new BlockBreakEvent(block, player);
+            BlockBreakEvent event =
+                    new BlockBreakEvent(block, player);
+
             event.setDropItems(false);
 
-            player.getServer().getPluginManager().callEvent(event);
+            player.getServer()
+                    .getPluginManager()
+                    .callEvent(event);
 
             if (event.isCancelled()) {
                 continue;
@@ -91,7 +114,7 @@ public final class AreaMiningService {
             if (experience > 0) {
                 block.getWorld().spawn(
                         block.getLocation().add(0.5, 0.5, 0.5),
-                        org.bukkit.entity.ExperienceOrb.class,
+                        ExperienceOrb.class,
                         orb -> orb.setExperience(experience)
                 );
             }
@@ -99,11 +122,16 @@ public final class AreaMiningService {
             durability.damage(tool, player, 1);
             broken++;
 
-            if (tool.getType().isAir()) {
+            // Kiểm tra item thực tế trong tay vì biến tool
+            // có thể vẫn giữ tham chiếu tới ItemStack cũ.
+            ItemStack current =
+                    player.getInventory().getItemInMainHand();
+
+            if (current == null || current.getType().isAir()) {
                 break;
             }
         }
 
         return broken;
     }
-}
+            }
