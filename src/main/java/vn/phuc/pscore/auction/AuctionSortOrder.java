@@ -12,33 +12,39 @@ public enum AuctionSortOrder {
     public Comparator<AuctionListing> comparator() {
         return switch (this) {
             case CHEAPEST ->
-                    Comparator.comparingLong(
-                            listing -> listing.getPrice().getAmount()
-                    ).thenComparing(
-                            AuctionListing::getCreatedAt,
-                            Comparator.reverseOrder()
-                    );
+                    Comparator
+                            .comparingLong((AuctionListing listing) ->
+                                    listing.getPrice().getAmount())
+                            .thenComparing(
+                                    AuctionListing::getCreatedAt,
+                                    Comparator.reverseOrder()
+                            );
 
             case HIGHEST ->
-                    Comparator.comparingLong(
-                            (AuctionListing listing) ->
-                                    listing.getPrice().getAmount()
-                    ).reversed();
+                    Comparator
+                            .comparingLong((AuctionListing listing) ->
+                                    listing.getPrice().getAmount())
+                            .reversed();
 
             case NEWEST ->
-                    Comparator.comparingLong(
-                            AuctionListing::getCreatedAt
-                    ).reversed();
+                    Comparator
+                            .comparingLong((AuctionListing listing) ->
+                                    listing.getCreatedAt())
+                            .reversed();
 
             case OLDEST ->
-                    Comparator.comparingLong(
-                            AuctionListing::getCreatedAt
-                    );
+                    Comparator
+                            .comparingLong((AuctionListing listing) ->
+                                    listing.getCreatedAt());
+
         };
     }
 
     public AuctionSortOrder next() {
         AuctionSortOrder[] values = values();
-        return values[(ordinal() + 1) % values.length];
+
+        return values[
+                (ordinal() + 1) % values.length
+        ];
     }
 }
