@@ -9,8 +9,11 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+
+import java.util.Objects;
 
 public final class SpecialToolExpiryListener implements Listener {
 
@@ -21,8 +24,8 @@ public final class SpecialToolExpiryListener implements Listener {
             SpecialToolItemService items,
             SpecialToolExpiryService expiry
     ) {
-        this.items = items;
-        this.expiry = expiry;
+        this.items = Objects.requireNonNull(items);
+        this.expiry = Objects.requireNonNull(expiry);
     }
 
     @EventHandler
@@ -32,27 +35,44 @@ public final class SpecialToolExpiryListener implements Listener {
 
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
-        Player player = event.getPlayer();
         ItemStack item = event.getItem();
 
-        if (items.removeExpired(item)) {
-            player.getInventory().setItemInMainHand(null);
-            player.sendMessage("§cCông cụ đặc biệt này đã hết hạn.");
+        if (!items.isExpired(item)) {
+            return;
         }
+
+        event.setCancelled(true);
+
+        Player player = event.getPlayer();
+
+        if (event.getHand() == EquipmentSlot.OFF_HAND) {
+            player.getInventory().setItemInOffHand(null);
+        } else {
+            player.getInventory().setItemInMainHand(null);
+        }
+
+        player.sendMessage(
+                "§cCông cụ đặc biệt này đã hết hạn."
+        );
     }
 
     @EventHandler
     public void onBlockBreak(BlockBreakEvent event) {
-        ItemStack item = event.getPlayer()
-                .getInventory()
+        Player player = event.getPlayer();
+
+        ItemStack item = player.getInventory()
                 .getItemInMainHand();
 
-        if (items.removeExpired(item)) {
-            event.setCancelled(true);
-            event.getPlayer().sendMessage(
-                    "§cCông cụ đặc biệt này đã hết hạn."
-            );
+        if (!items.isExpired(item)) {
+            return;
         }
+
+        event.setCancelled(true);
+        player.getInventory().setItemInMainHand(null);
+
+        player.sendMessage(
+                "§cCông cụ đặc biệt này đã hết hạn."
+        );
     }
 
     @EventHandler
@@ -63,19 +83,15 @@ public final class SpecialToolExpiryListener implements Listener {
 
         Inventory inventory = event.getInventory();
 
-        BlockState state =
-                event.getView().getTopInventory().getLocation() == null
-                        ? null
-                        : event.getView().getTopInventory()
-                                .getLocation()
-                                .getBlock()
-                                .getState();
+        expiry.cleanInventory(inventory);
 
-        if (state != null) {
+        if (inventory.getLocation() != null) {
+            BlockState state = inventory.getLocation()
+                    .getBlock()
+                    .getState();
+
             expiry.cleanContainer(state);
         }
-
-        expiry.cleanInventory(inventory);
     }
 
     @EventHandler
@@ -83,15 +99,19 @@ public final class SpecialToolExpiryListener implements Listener {
         ItemStack current = event.getCurrentItem();
         ItemStack cursor = event.getCursor();
 
-        if (items.removeExpired(current)) {
+        if (items.isExpired(current)) {
             event.setCurrentItem(null);
+            event.setCancelled(true);
+
             event.getWhoClicked().sendMessage(
                     "§cVật phẩm đặc biệt đã hết hạn."
             );
         }
 
-        if (items.removeExpired(cursor)) {
+        if (items.isExpired(cursor)) {
             event.setCursor(null);
+            event.setCancelled(true);
+
             event.getWhoClicked().sendMessage(
                     "§cVật phẩm đặc biệt đã hết hạn."
             );
