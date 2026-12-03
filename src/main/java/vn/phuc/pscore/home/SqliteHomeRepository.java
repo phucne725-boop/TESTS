@@ -145,7 +145,10 @@ public final class SqliteHomeRepository implements HomeRepository {
     }
 
     @Override
-    public boolean delete(UUID playerId, String homeKey) {
+    public boolean delete(
+            UUID playerId,
+            String homeKey
+    ) {
         Objects.requireNonNull(playerId);
         Objects.requireNonNull(homeKey);
 
@@ -167,6 +170,50 @@ public final class SqliteHomeRepository implements HomeRepository {
         } catch (SQLException exception) {
             throw new DatabaseException(
                     "Could not delete player home.",
+                    exception
+            );
+        }
+    }
+
+    @Override
+    public boolean rename(
+            UUID playerId,
+            String oldKey,
+            String newKey
+    ) {
+        Objects.requireNonNull(playerId);
+        Objects.requireNonNull(oldKey);
+        Objects.requireNonNull(newKey);
+
+        String sql = """
+                UPDATE player_homes
+                SET home_key = ?
+                WHERE player_uuid = ?
+                  AND home_key = ?
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM player_homes existing
+                      WHERE existing.player_uuid = ?
+                        AND existing.home_key = ?
+                  )
+                """;
+
+        try (
+                Connection connection = database.getConnection();
+                PreparedStatement statement =
+                        connection.prepareStatement(sql)
+        ) {
+            statement.setString(1, newKey);
+            statement.setString(2, playerId.toString());
+            statement.setString(3, oldKey);
+            statement.setString(4, playerId.toString());
+            statement.setString(5, newKey);
+
+            return statement.executeUpdate() > 0;
+
+        } catch (SQLException exception) {
+            throw new DatabaseException(
+                    "Could not rename player home.",
                     exception
             );
         }
@@ -217,4 +264,4 @@ public final class SqliteHomeRepository implements HomeRepository {
                 )
         );
     }
-                 }
+    }
