@@ -15,110 +15,114 @@ softdepend:
 commands:
   bal:
     description: Xem số dư tài khoản.
-    usage: /bal
+    usage: "/bal"
 
   pay:
     description: Chuyển tiền cho người chơi khác.
-    usage: /pay <người chơi> <số tiền>
+    usage: "/pay <người chơi> <số tiền>"
 
   baltop:
     description: Xem bảng xếp hạng tài sản.
-    usage: /baltop
+    usage: "/baltop"
 
   stats:
     description: Xem thống kê người chơi.
-    usage: /stats [người chơi]
+    usage: "/stats [người chơi]"
 
   shop:
     description: Mở cửa hàng máy chủ.
-    usage: /shop
+    usage: "/shop"
 
   sell:
     description: Mở menu bán vật phẩm.
-    usage: /sell
+    usage: "/sell"
 
   price:
     description: Đặt hoặc tắt giá bán vật phẩm.
-    usage: /price <item> <giá>
+    usage: "/price <item> <giá>"
     permission: pscore.admin
 
   worth:
     description: Xem giá trị bán của vật phẩm.
-    usage: /worth [item] [số lượng]
+    usage: "/worth [item] [số lượng]"
 
   staffrole:
     description: Cấp role cho người chơi.
-    usage: /staffrole <người chơi> <role> [thời hạn]
+    usage: "/staffrole <người chơi> <role> [thời hạn]"
     permission: pscore.role.manage
 
   staffunrole:
     description: Thu hồi role của người chơi.
-    usage: /staffunrole <người chơi>
+    usage: "/staffunrole <người chơi>"
     permission: pscore.role.manage
 
   home:
     description: Mở menu nhà.
-    usage: /home
+    usage: "/home"
 
   tpa:
     description: Gửi yêu cầu dịch chuyển đến người chơi.
-    usage: /tpa <người chơi>
+    usage: "/tpa <người chơi>"
 
   tpaccept:
     description: Chấp nhận yêu cầu dịch chuyển.
-    usage: /tpaccept
+    usage: "/tpaccept"
 
   tpdeny:
     description: Từ chối yêu cầu dịch chuyển.
-    usage: /tpdeny
+    usage: "/tpdeny"
 
   tpauto:
     description: Bật hoặc tắt tự động chấp nhận TPA.
-    usage: /tpauto
+    usage: "/tpauto"
 
   rtp:
     description: Dịch chuyển ngẫu nhiên.
-    usage: /rtp
+    usage: "/rtp"
 
   setting:
     description: Mở menu cài đặt cá nhân.
-    usage: /setting
+    usage: "/setting"
 
   nv:
     description: Bật Night Vision.
-    usage: /nv
+    usage: "/nv"
 
   mv:
     description: Tắt Night Vision.
-    usage: /mv
+    usage: "/mv"
 
   nr:
     description: Gửi tin nhắn riêng.
-    usage: /nr <người chơi> <nội dung>
+    usage: "/nr <người chơi> <nội dung>"
 
   r:
     description: Trả lời tin nhắn riêng gần nhất.
-    usage: /r <nội dung>
+    usage: "/r <nội dung>"
 
   history:
     description: Xem lịch sử giao dịch và hoạt động.
-    usage: /history [loại]
+    usage: "/history [loại]"
 
   huongdan:
     description: Mở menu hướng dẫn PS-SMP.
-    usage: /huongdan
+    usage: "/huongdan"
 
   ah:
     description: Mở Auction House.
-    usage: /ah [vật phẩm]
+    usage: "/ah [vật phẩm]"
 
   order:
     description: Mở hệ thống đơn mua.
-    usage: /order [vật phẩm]
+    usage: "/order [vật phẩm]"
 
-    doimatkhau:
+  doimatkhau:
     description: Đổi mật khẩu tài khoản.
-    usage: /doimatkhau <mật khẩu hiện tại> <mật khẩu mới>
+    usage: "/doimatkhau <mật khẩu hiện tại> <mật khẩu mới>"
+
+  specialtools:
+    description: Mở menu mua công cụ đặc biệt.
+    usage: "/specialtools"
 
 permissions:
   pscore.admin:
@@ -128,7 +132,3 @@ permissions:
   pscore.role.manage:
     description: Quyền cấp và thu hồi role.
     default: op
-
-  specialtools:
-    description: Mở cửa hàng công cụ đặc biệt.
-    usage: /specialtools
