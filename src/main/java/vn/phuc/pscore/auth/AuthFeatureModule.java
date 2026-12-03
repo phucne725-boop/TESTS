@@ -5,220 +5,144 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.util.Optional;
 
 public final class AuthFeatureModule implements PSCore.FeatureModule {
 
     private PSCore plugin;
-
     private AuthSessionManager sessionManager;
     private AuthService authService;
     private AuthFormProviderRegistry providerRegistry;
     private AuthFormCoordinator formCoordinator;
-
     private AuthLobbyWorldManager worldManager;
     private AuthLobbyStateManager stateManager;
     private AuthLobbyTimeoutManager timeoutManager;
     private AuthLobbyVisibilityService visibilityService;
-
     private AuthReturnLocationService returnLocationService;
-
     private PaperDialogFormProvider paperProvider;
     private FloodgateFormProvider floodgateProvider;
 
     @Override
     public void enable(PSCore plugin) {
         this.plugin = plugin;
-
         initializeAuthentication();
         initializeFormProviders();
         initializeLobby();
         registerListeners();
         registerCommands();
-
-        plugin.getLogger().info(
-                "Authentication module enabled."
-        );
+        plugin.getLogger().info("Authentication module enabled.");
     }
 
     private void initializeAuthentication() {
-        AuthRepository repository =
-                new SqliteAuthRepository(
-                        plugin.getDatabaseManager()
-                );
-
+        AuthRepository repository = new SqliteAuthRepository(plugin.getDatabaseManager());
         sessionManager = new AuthSessionManager();
-
-        int minLength = plugin.getConfig().getInt(
-                "auth.password.min-length",
-                6
-        );
-
-        int maxLength = plugin.getConfig().getInt(
-                "auth.password.max-length",
-                64
-        );
-
-        if (minLength < 1
-                || maxLength < minLength
-                || maxLength > 64) {
-            throw new IllegalStateException(
-                    "Invalid authentication password settings."
-            );
+        int minLength = plugin.getConfig().getInt("auth.password.min-length", 6);
+        int maxLength = plugin.getConfig().getInt("auth.password.max-length", 64);
+        if (minLength < 1 || maxLength < minLength || maxLength > 64) {
+            throw new IllegalStateException("Invalid authentication password settings.");
         }
-
         authService = new AuthService(
                 repository,
                 new Pbkdf2PasswordHasher(),
                 new PasswordPolicy(minLength, maxLength),
                 sessionManager
         );
-
         providerRegistry = new AuthFormProviderRegistry();
-
         formCoordinator = new AuthFormCoordinator(
                 plugin,
                 authService,
                 repository,
                 providerRegistry,
                 new AuthFormSessionManager(),
-                result -> plugin.getLogger().fine(
-                        "Authentication form result: "
-                                + result.status()
-                )
+                result -> plugin.getLogger().fine("Authentication form result: " + result.status())
         );
     }
 
     private void initializeFormProviders() {
         paperProvider = PaperDialogFormProviderFactory.create(plugin);
-
         if (!paperProvider.isAvailable()) {
             throw new IllegalStateException(
-                    "Paper Dialog API is unavailable."
+                    "Paper Dialog API is unavailable; PSCore requires Paper 1.21.11+."
             );
         }
-
         providerRegistry.register(paperProvider);
 
-        Optional<FloodgateFormProvider> floodgate =
+        Optional<FloodgateFormProvider> optionalFloodgate =
                 new FloodgateFormProviderFactory().create(plugin);
-
-        floodgateProvider = floodgate.orElseThrow(
-                () -> new IllegalStateException(
-                        "Floodgate form provider is unavailable."
-                )
-        );
-
-        providerRegistry.register(floodgateProvider);
-
-        new AuthFormProviderStartupCheck(
-                plugin,
-                providerRegistry
-        ).report();
+        if (optionalFloodgate.isPresent()) {
+            floodgateProvider = optionalFloodgate.get();
+            providerRegistry.register(floodgateProvider);
+            plugin.getLogger().info("Floodgate/Cumulus authentication forms enabled.");
+        } else {
+            // Floodgate is optional for Java-only servers. Bedrock forms activate
+            // automatically when Floodgate and Cumulus are installed.
+            plugin.getLogger().warning(
+                    "Floodgate/Cumulus was not detected. Java players can authenticate "
+                            + "with Paper Dialog; Bedrock forms will be unavailable until Floodgate is installed."
+            );
+        }
+        new AuthFormProviderStartupCheck(plugin, providerRegistry).report();
     }
 
     private void initializeLobby() {
-        AuthLobbySettings settings =
-                new AuthLobbySettings(plugin);
-
-        worldManager = new AuthLobbyWorldManager(
-                plugin,
-                settings
-        );
-
+        AuthLobbySettings settings = new AuthLobbySettings(plugin);
+        worldManager = new AuthLobbyWorldManager(plugin, settings);
         worldManager.initialize();
-
         stateManager = new AuthLobbyStateManager();
-
         timeoutManager = new AuthLobbyTimeoutManager(
-                plugin,
-                settings,
-                stateManager,
-                authService::isAuthenticated
+                plugin, settings, stateManager, authService::isAuthenticated
         );
-
-        visibilityService = new AuthLobbyVisibilityService(
-                plugin,
-                worldManager
-        );
-
+        visibilityService = new AuthLobbyVisibilityService(plugin, worldManager);
         returnLocationService = new AuthReturnLocationService(
-                new SqlitePlayerLocationRepository(
-                        plugin.getDatabaseManager()
-                ),
+                new SqlitePlayerLocationRepository(plugin.getDatabaseManager()),
                 worldManager
         );
     }
 
     private void registerListeners() {
-        PluginManager manager = plugin.getServer()
-                .getPluginManager();
-
+        PluginManager manager = plugin.getServer().getPluginManager();
         AuthLobbyProtectionRegistrar.register(
-                plugin,
-                worldManager,
-                stateManager,
-                timeoutManager,
-                visibilityService,
-                authService::isAuthenticated
+                plugin, worldManager, stateManager, timeoutManager,
+                visibilityService, authService::isAuthenticated
         );
-
         manager.registerEvents(
-                new AuthFormJoinListener(
-                        plugin,
-                        authService,
-                        stateManager,
-                        formCoordinator
-                ),
+                new AuthFormJoinListener(plugin, authService, stateManager, formCoordinator),
                 plugin
         );
-
         manager.registerEvents(
                 new AuthFormCompletionListener(
-                        plugin,
-                        authService,
-                        stateManager,
-                        timeoutManager,
-                        visibilityService,
-                        returnLocationService,
-                        formCoordinator
+                        plugin, authService, stateManager, timeoutManager,
+                        visibilityService, returnLocationService, formCoordinator
                 ),
                 plugin
         );
-
-        manager.registerEvents(
-                new AuthLocationListener(
-                        returnLocationService
-                ),
-                plugin
-        );
-
+        manager.registerEvents(new AuthLocationListener(returnLocationService), plugin);
         manager.registerEvents(
                 new AuthSessionCleanupListener(
-                        authService,
-                        formCoordinator,
-                        providerRegistry,
-                        stateManager,
-                        timeoutManager
+                        authService, formCoordinator, providerRegistry,
+                        stateManager, timeoutManager
                 ),
                 plugin
         );
     }
 
     private void registerCommands() {
-        PluginCommand command =
-                plugin.getCommand("doimatkhau");
+        PluginCommand changePassword = requireCommand("doimatkhau");
+        changePassword.setExecutor(new ChangePasswordCommand(authService));
 
+        PluginCommand resetAccount = requireCommand("resetacc");
+        RoleDisplayService roles = plugin.requireFeature(RoleDisplayService.class);
+        resetAccount.setExecutor(new ResetAccountCommand(plugin, authService, roles));
+    }
+
+    private PluginCommand requireCommand(String name) {
+        PluginCommand command = plugin.getCommand(name);
         if (command == null) {
-            throw new IllegalStateException(
-                    "Command 'doimatkhau' is missing from plugin.yml."
-            );
+            throw new IllegalStateException("Command '" + name + "' is missing from plugin.yml.");
         }
-
-        command.setExecutor(
-                new ChangePasswordCommand(authService)
-        );
+        return command;
     }
 
     @Override
@@ -226,27 +150,21 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
         if (timeoutManager != null) {
             timeoutManager.cancelAll();
         }
-
         if (formCoordinator != null) {
             formCoordinator.shutdown();
         }
-
         if (paperProvider != null) {
             paperProvider.shutdown();
         }
-
         if (floodgateProvider != null) {
             floodgateProvider.shutdown();
         }
-
         if (providerRegistry != null) {
             providerRegistry.clear();
         }
-
         if (sessionManager != null) {
             sessionManager.clear();
         }
-
         if (plugin != null) {
             for (Player viewer : Bukkit.getOnlinePlayers()) {
                 for (Player target : Bukkit.getOnlinePlayers()) {
@@ -256,7 +174,6 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
                 }
             }
         }
-
         plugin = null;
     }
-    }
+}
