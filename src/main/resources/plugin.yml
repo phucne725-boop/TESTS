@@ -128,3 +128,7 @@ permissions:
   pscore.role.manage:
     description: Quyền cấp và thu hồi role.
     default: op
+
+  specialtools:
+    description: Mở cửa hàng công cụ đặc biệt.
+    usage: /specialtools
