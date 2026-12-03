@@ -95,8 +95,7 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
 
         if (!paperProvider.isAvailable()) {
             throw new IllegalStateException(
-                    "Paper Dialog API is unavailable. "
-                            + "Java authentication forms cannot be opened."
+                    "Paper Dialog API is unavailable."
             );
         }
 
@@ -107,9 +106,7 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
 
         floodgateProvider = floodgate.orElseThrow(
                 () -> new IllegalStateException(
-                        "Floodgate form provider is unavailable. "
-                                + "Check that Floodgate and its Cumulus API "
-                                + "are installed and enabled."
+                        "Floodgate form provider is unavailable."
                 )
         );
 
@@ -210,20 +207,17 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
     }
 
     private void registerCommands() {
-        PluginCommand changePassword =
-                plugin.getCommand("changepassword");
+        PluginCommand command =
+                plugin.getCommand("doimatkhau");
 
-        if (changePassword == null) {
+        if (command == null) {
             throw new IllegalStateException(
-                    "Command 'changepassword' is missing from plugin.yml."
+                    "Command 'doimatkhau' is missing from plugin.yml."
             );
         }
 
-        changePassword.setExecutor(
-                new ChangePasswordCommand(
-                        authService,
-                        formCoordinator
-                )
+        command.setExecutor(
+                new ChangePasswordCommand(authService)
         );
     }
 
@@ -265,4 +259,4 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
 
         plugin = null;
     }
-          }
+    }
