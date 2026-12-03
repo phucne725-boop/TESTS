@@ -5,15 +5,11 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 
 public final class RtpService {
 
@@ -36,97 +32,158 @@ public final class RtpService {
         this.countdownService = Objects.requireNonNull(countdownService);
     }
 
+    public boolean startTeleport(
+            Player player,
+            World.Environment environment
+    ) {
+        Objects.requireNonNull(player);
+        Objects.requireNonNull(environment);
+
+        if (isInCombat(player)) {
+            player.sendMessage(
+                    "§cBạn không thể dùng RTP khi đang trong combat."
+            );
+            return false;
+        }
+
+        if (!checkCooldown(player)) {
+            return false;
+        }
+
+        Optional<World> selectedWorld =
+                worldResolver.resolve(environment);
+
+        if (selectedWorld.isEmpty()) {
+            player.sendMessage(
+                    "§cThế giới bạn chọn chưa được tải hoặc cấu hình sai."
+            );
+            return false;
+        }
+
+        World world = selectedWorld.get();
+
+        Optional<Location> destination =
+                locationFinder.findSafeLocation(
+                        world,
+                        worldResolver.getSearchRadius(world)
+                );
+
+        if (destination.isEmpty()) {
+            player.sendMessage(
+                    "§cKhông tìm được vị trí an toàn trong thế giới đã chọn."
+            );
+            return false;
+        }
+
+        return startCountdown(
+                player,
+                destination.get(),
+                world.getName()
+        );
+    }
+
+    /**
+     * Kept for compatibility with any existing internal caller.
+     */
     public boolean startRandomTeleport(Player player) {
         Objects.requireNonNull(player);
 
-        UUID playerId = player.getUniqueId();
-        long now = System.currentTimeMillis();
-
-        Long expiry = cooldownUntil.get(playerId);
-
-        if (expiry != null && expiry > now) {
-            long remainingSeconds = (expiry - now + 999L) / 1000L;
-
-            player.sendMessage(
-                    "§cBạn cần chờ thêm §f"
-                            + remainingSeconds
-                            + " giây §ctrước khi dùng RTP."
-            );
+        if (isInCombat(player) || !checkCooldown(player)) {
             return false;
         }
 
-        cooldownUntil.remove(playerId);
-
-        List<World> worlds = new ArrayList<>(
-                worldResolver.resolve()
-        );
-
-        if (worlds.isEmpty()) {
-            player.sendMessage(
-                    "§cKhông tìm thấy thế giới RTP nào đang được tải."
-            );
-            player.sendMessage(
-                    "§7Hãy kiểm tra cấu hình teleport.rtp-worlds."
-            );
-            return false;
-        }
-
-        Collections.shuffle(
-                worlds,
-                ThreadLocalRandom.current()
-        );
-
-        for (World world : worlds) {
+        for (World world : worldResolver.resolve()) {
             Optional<Location> destination =
-                    locationFinder.findSafeLocation(world);
+                    locationFinder.findSafeLocation(
+                            world,
+                            worldResolver.getSearchRadius(world)
+                    );
 
-            if (destination.isEmpty()) {
-                continue;
-            }
-
-            boolean started = countdownService.start(
-                    player,
-                    destination.get(),
-                    "khu vực ngẫu nhiên tại " + world.getName()
-            );
-
-            if (!started) {
-                return false;
-            }
-
-            int cooldownSeconds = Math.max(
-                    0,
-                    plugin.getConfigManager().getRtpCooldownSeconds()
-            );
-
-            if (cooldownSeconds > 0) {
-                cooldownUntil.put(
-                        playerId,
-                        System.currentTimeMillis()
-                                + cooldownSeconds * 1000L
+            if (destination.isPresent()) {
+                return startCountdown(
+                        player,
+                        destination.get(),
+                        world.getName()
                 );
             }
+        }
 
+        player.sendMessage(
+                "§cKhông tìm được vị trí RTP an toàn."
+        );
+        return false;
+    }
+
+    private boolean startCountdown(
+            Player player,
+            Location destination,
+            String worldName
+    ) {
+        boolean started = countdownService.start(
+                player,
+                destination,
+                "khu vực ngẫu nhiên tại " + worldName
+        );
+
+        if (!started) {
+            return false;
+        }
+
+        int cooldownSeconds = Math.max(
+                0,
+                plugin.getConfigManager().getRtpCooldownSeconds()
+        );
+
+        if (cooldownSeconds > 0) {
+            cooldownUntil.put(
+                    player.getUniqueId(),
+                    System.currentTimeMillis()
+                            + cooldownSeconds * 1000L
+            );
+        }
+
+        return true;
+    }
+
+    private boolean checkCooldown(Player player) {
+        long remaining = getRemainingCooldownSeconds(
+                player.getUniqueId()
+        );
+
+        if (remaining <= 0L) {
             return true;
         }
 
         player.sendMessage(
-                "§cKhông tìm được vị trí an toàn. "
-                        + "Vui lòng thử lại sau."
+                "§cBạn cần chờ thêm §f"
+                        + remaining
+                        + " giây §ctrước khi dùng RTP."
         );
+
         return false;
+    }
+
+    private boolean isInCombat(Player player) {
+        CombatTagListener combat = plugin.getFeature(
+                CombatTagListener.class
+        );
+
+        return combat != null
+                && combat.getCombatTagService().isTagged(
+                        player.getUniqueId()
+                );
     }
 
     public long getRemainingCooldownSeconds(UUID playerId) {
         Objects.requireNonNull(playerId);
 
         Long expiry = cooldownUntil.get(playerId);
-
         if (expiry == null) {
             return 0L;
         }
 
-        long remainingMillis = expiry - System.currentTimeMillis();
+        long remainingMillis =
+                expiry - System.currentTimeMillis();
 
         if (remainingMillis <= 0L) {
             cooldownUntil.remove(playerId);
@@ -145,4 +202,4 @@ public final class RtpService {
     public void shutdown() {
         cooldownUntil.clear();
     }
-                                        }
+                    }
