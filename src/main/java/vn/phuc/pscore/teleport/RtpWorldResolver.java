@@ -7,6 +7,7 @@ import vn.phuc.pscore.PSCore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 public final class RtpWorldResolver {
 
@@ -17,49 +18,128 @@ public final class RtpWorldResolver {
     }
 
     /**
-     * Returns configured RTP worlds that are currently loaded.
-     *
-     * Default world names:
-     * - world
-     * - world_nether
-     * - world_the_end
+     * Resolves all configured and currently loaded RTP worlds.
      */
     public List<World> resolve() {
         List<World> worlds = new ArrayList<>();
 
         addWorld(
                 worlds,
-                "teleport.rtp-worlds.overworld",
-                "world",
-                World.Environment.NORMAL
+                "overworld",
+                World.Environment.NORMAL,
+                "world"
         );
 
         addWorld(
                 worlds,
-                "teleport.rtp-worlds.nether",
-                "world_nether",
-                World.Environment.NETHER
+                "nether",
+                World.Environment.NETHER,
+                "world_nether"
         );
 
         addWorld(
                 worlds,
-                "teleport.rtp-worlds.end",
-                "world_the_end",
-                World.Environment.THE_END
+                "end",
+                World.Environment.THE_END,
+                "world_the_end"
         );
 
         return List.copyOf(worlds);
     }
 
+    /**
+     * Resolves one world selected by the player in the RTP menu.
+     */
+    public Optional<World> resolve(
+            World.Environment environment
+    ) {
+        Objects.requireNonNull(environment);
+
+        String key;
+        String defaultName;
+
+        switch (environment) {
+            case NORMAL -> {
+                key = "overworld";
+                defaultName = "world";
+            }
+            case NETHER -> {
+                key = "nether";
+                defaultName = "world_nether";
+            }
+            case THE_END -> {
+                key = "end";
+                defaultName = "world_the_end";
+            }
+            default -> {
+                return Optional.empty();
+            }
+        }
+
+        List<World> matches = new ArrayList<>();
+        addWorld(
+                matches,
+                key,
+                environment,
+                defaultName
+        );
+
+        return matches.stream().findFirst();
+    }
+
+    public double getSearchRadius(World world) {
+        Objects.requireNonNull(world);
+
+        String key = switch (world.getEnvironment()) {
+            case NORMAL -> "overworld";
+            case NETHER -> "nether";
+            case THE_END -> "end";
+            default -> "";
+        };
+
+        double borderRadius = Math.max(
+                1.0,
+                world.getWorldBorder().getSize() / 2.0 - 16.0
+        );
+
+        if (key.isEmpty()) {
+            return borderRadius;
+        }
+
+        double configured = plugin.getConfig().getDouble(
+                "teleport.rtp-worlds." + key + ".search-radius",
+                borderRadius
+        );
+
+        if (!Double.isFinite(configured) || configured <= 0.0) {
+            plugin.getLogger().warning(
+                    "Invalid RTP search radius for " + key
+                            + "; using the world border radius."
+            );
+            return borderRadius;
+        }
+
+        return Math.min(configured, borderRadius);
+    }
+
     private void addWorld(
             List<World> result,
-            String configPath,
-            String defaultName,
-            World.Environment expectedEnvironment
+            String key,
+            World.Environment expectedEnvironment,
+            String defaultName
     ) {
+        String configPath =
+                "teleport.rtp-worlds." + key + ".world";
+
+        String legacyPath =
+                "teleport.rtp-worlds." + key;
+
         String worldName = plugin.getConfig().getString(
                 configPath,
-                defaultName
+                plugin.getConfig().getString(
+                        legacyPath,
+                        defaultName
+                )
         );
 
         if (worldName == null || worldName.isBlank()) {
@@ -80,8 +160,7 @@ public final class RtpWorldResolver {
 
         if (world.getEnvironment() != expectedEnvironment) {
             plugin.getLogger().warning(
-                    "RTP world has the wrong environment: "
-                            + worldName
+                    "RTP world has the wrong environment: " + worldName
             );
             return;
         }
