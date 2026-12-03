@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auth;
 
 import org.bukkit.Bukkit;
@@ -17,7 +16,6 @@ public final class AuthFormCoordinator {
     private final AuthRepository authRepository;
     private final AuthFormProviderRegistry providers;
     private final AuthFormSessionManager sessions;
-
     private final Consumer<AuthFormResult> resultLogger;
 
     public AuthFormCoordinator(
@@ -111,11 +109,11 @@ public final class AuthFormCoordinator {
             provider.open(
                     player,
                     definition,
-                    submission -> runOnMainThread(() ->
-                            handleSubmission(player, submission)
+                    submission -> runOnMainThread(
+                            () -> handleSubmission(player, submission)
                     ),
-                    () -> runOnMainThread(() ->
-                            handleCancellation(player, provider)
+                    () -> runOnMainThread(
+                            () -> handleCancellation(player, provider)
                     )
             );
 
@@ -188,7 +186,11 @@ public final class AuthFormCoordinator {
             submission.close();
         }
 
-        sendResult(player, result);
+        publishResult(
+                player,
+                submission.getType(),
+                result
+        );
     }
 
     private AuthFormResult executeSubmission(
@@ -274,15 +276,39 @@ public final class AuthFormCoordinator {
             Player player,
             AuthFormProvider provider
     ) {
-        sessions.cancel(player.getUniqueId());
+        UUID playerId = player.getUniqueId();
+
+        AuthFormType activeType = sessions.getType(playerId)
+                .orElse(null);
+
+        sessions.cancel(playerId);
         provider.close(player);
 
-        sendResult(
-                player,
-                AuthFormResult.cancelled(
-                        "Bạn đã đóng giao diện xác thực."
+        AuthFormResult result = AuthFormResult.cancelled(
+                "Bạn đã đóng giao diện xác thực."
+        );
+
+        if (activeType != null) {
+            publishResult(player, activeType, result);
+        } else {
+            sendResult(player, result);
+        }
+    }
+
+    private void publishResult(
+            Player player,
+            AuthFormType type,
+            AuthFormResult result
+    ) {
+        Bukkit.getPluginManager().callEvent(
+                new AuthFormCompletedEvent(
+                        player,
+                        type,
+                        result
                 )
         );
+
+        sendResult(player, result);
     }
 
     private void sendResult(
@@ -311,4 +337,4 @@ public final class AuthFormCoordinator {
     public void shutdown() {
         sessions.clear();
     }
-}
+                        }
