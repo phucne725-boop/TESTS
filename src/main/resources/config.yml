@@ -67,7 +67,7 @@ features:
     - vn.phuc.pscore.chat.PrivateMessageService
     - vn.phuc.pscore.history.HistoryTrackingListener
     - vn.phuc.pscore.help.HelpMenuController
-    - vn.phuc.pscore.auction.AuctionMenuController
+    - vn.phuc.pscore.auction.AuctionFeatureModule
     - vn.phuc.pscore.auction.order.OrderMenuController
     - vn.phuc.pscore.tool.SpecialToolFeatureModule
     - vn.phuc.pscore.auth.AuthFeatureModule
