@@ -1,6 +1,7 @@
 package vn.phuc.pscore.teleport;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -10,11 +11,16 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.projectiles.ProjectileSource;
 import vn.phuc.pscore.PSCore;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 public final class CombatTagListener
         implements PSCore.FeatureModule, Listener {
@@ -128,7 +134,6 @@ public final class CombatTagListener
         }
 
         String commandName = parts[0].toLowerCase(Locale.ROOT);
-
         int namespaceSeparator = commandName.lastIndexOf(':');
 
         if (namespaceSeparator >= 0) {
@@ -156,9 +161,105 @@ public final class CombatTagListener
         );
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onQuit(PlayerQuitEvent event) {
-        combatTagService.handleQuit(event.getPlayer());
+        Player player = event.getPlayer();
+
+        combatTagService.handleQuit(player).ifPresent(penalty -> {
+            try {
+                dropInventory(player);
+            } catch (RuntimeException exception) {
+                plugin.getLogger().warning(
+                        "Could not drop all items for combat-logging player "
+                                + penalty.playerName()
+                                + ": " + exception.getMessage()
+                );
+            }
+
+            boolean statisticsUpdated = recordCombatLog(penalty);
+            UUID killerId = penalty.lastAttackerId();
+
+            if (killerId != null) {
+                Player killer = Bukkit.getPlayer(killerId);
+                if (killer != null) {
+                    killer.sendMessage(
+                            statisticsUpdated
+                                    ? "§aĐối thủ đã thoát khi đang chiến đấu. "
+                                            + "Bạn được tính §e+1 Kill§a."
+                                    : "§eĐối thủ đã thoát khi đang chiến đấu, "
+                                            + "nhưng thống kê Kill chưa lưu được."
+                    );
+                }
+            }
+        });
+    }
+
+    private void dropInventory(Player player) {
+        PlayerInventory inventory = player.getInventory();
+        List<ItemStack> drops = new ArrayList<>();
+
+        collect(inventory.getStorageContents(), drops);
+        collect(inventory.getArmorContents(), drops);
+        collect(inventory.getExtraContents(), drops);
+
+        Location location = player.getLocation().clone();
+
+        inventory.clear();
+        inventory.setArmorContents(new ItemStack[4]);
+        inventory.setExtraContents(new ItemStack[1]);
+
+        for (ItemStack item : drops) {
+            player.getWorld().dropItemNaturally(location, item);
+        }
+    }
+
+    private void collect(ItemStack[] contents, List<ItemStack> drops) {
+        if (contents == null) {
+            return;
+        }
+
+        for (ItemStack item : contents) {
+            if (item == null
+                    || item.getType().isAir()
+                    || item.getAmount() <= 0) {
+                continue;
+            }
+
+            drops.add(item.clone());
+        }
+    }
+
+    private boolean recordCombatLog(
+            CombatTagService.CombatLogQuit penalty
+    ) {
+        boolean statisticsUpdated;
+
+        try {
+            plugin.getStatisticsManager().recordCombatLogDeath(
+                    penalty.playerId(),
+                    penalty.lastAttackerId()
+            );
+            statisticsUpdated = true;
+        } catch (RuntimeException exception) {
+            statisticsUpdated = false;
+            plugin.getLogger().warning(
+                    "Could not update combat-log statistics for "
+                            + penalty.playerName()
+                            + ": " + exception.getMessage()
+            );
+        }
+
+        Bukkit.getPluginManager().callEvent(
+                new CombatLogDeathEvent(
+                        penalty.playerId(),
+                        penalty.playerName(),
+                        penalty.lastAttackerId(),
+                        penalty.lastAttackerName(),
+                        penalty.occurredAtMillis()
+                )
+        );
+
+        return statisticsUpdated;
     }
 
     public CombatTagService getCombatTagService() {
@@ -179,5 +280,6 @@ public final class CombatTagListener
         }
 
         countdownService = null;
+        plugin = null;
     }
-        }
+    }
