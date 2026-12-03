@@ -18,8 +18,33 @@ public final class RtpLocationFinder {
     public Optional<Location> findSafeLocation(World world) {
         Objects.requireNonNull(world);
 
-        for (int attempt = 0; attempt < MAX_ATTEMPTS_PER_WORLD; attempt++) {
-            Vector coordinates = randomCoordinates(world);
+        double defaultRadius = Math.max(
+                1.0,
+                world.getWorldBorder().getSize() / 2.0
+                        - BORDER_MARGIN
+        );
+
+        return findSafeLocation(world, defaultRadius);
+    }
+
+    public Optional<Location> findSafeLocation(
+            World world,
+            double searchRadius
+    ) {
+        Objects.requireNonNull(world);
+
+        if (!Double.isFinite(searchRadius) || searchRadius <= 0.0) {
+            return Optional.empty();
+        }
+
+        for (int attempt = 0;
+             attempt < MAX_ATTEMPTS_PER_WORLD;
+             attempt++) {
+
+            Vector coordinates = randomCoordinates(
+                    world,
+                    searchRadius
+            );
 
             if (coordinates == null) {
                 continue;
@@ -28,10 +53,10 @@ public final class RtpLocationFinder {
             int x = coordinates.getBlockX();
             int z = coordinates.getBlockZ();
 
-            Optional<Integer> safeY = world.getEnvironment()
-                    == World.Environment.NETHER
-                    ? findNetherY(world, x, z)
-                    : findSurfaceY(world, x, z);
+            Optional<Integer> safeY =
+                    world.getEnvironment() == World.Environment.NETHER
+                            ? findNetherY(world, x, z)
+                            : findSurfaceY(world, x, z);
 
             if (safeY.isEmpty()) {
                 continue;
@@ -44,31 +69,45 @@ public final class RtpLocationFinder {
                     z + 0.5
             );
 
-            if (!world.getWorldBorder().isInside(location)) {
-                continue;
+            if (world.getWorldBorder().isInside(location)) {
+                return Optional.of(location);
             }
-
-            return Optional.of(location);
         }
 
         return Optional.empty();
     }
 
-    private Vector randomCoordinates(World world) {
+    private Vector randomCoordinates(
+            World world,
+            double searchRadius
+    ) {
         var border = world.getWorldBorder();
 
-        double halfSize = border.getSize() / 2.0
-                - BORDER_MARGIN;
+        double borderRadius =
+                border.getSize() / 2.0 - BORDER_MARGIN;
 
-        if (halfSize <= 0) {
-            halfSize = Math.max(1.0, border.getSize() / 4.0);
+        if (borderRadius <= 0.0) {
+            return null;
         }
 
-        double offsetX = ThreadLocalRandom.current()
-                .nextDouble(-halfSize, halfSize);
+        double radius = Math.min(
+                searchRadius,
+                borderRadius
+        );
 
-        double offsetZ = ThreadLocalRandom.current()
-                .nextDouble(-halfSize, halfSize);
+        if (radius <= 0.0) {
+            return null;
+        }
+
+        double offsetX = ThreadLocalRandom.current().nextDouble(
+                -radius,
+                radius
+        );
+
+        double offsetZ = ThreadLocalRandom.current().nextDouble(
+                -radius,
+                radius
+        );
 
         double x = border.getCenter().getX() + offsetX;
         double z = border.getCenter().getZ() + offsetZ;
@@ -143,11 +182,8 @@ public final class RtpLocationFinder {
         Block feet = world.getBlockAt(x, y, z);
         Block head = world.getBlockAt(x, y + 1, z);
 
-        if (!ground.getType().isSolid()) {
-            return false;
-        }
-
-        if (isUnsafeMaterial(ground.getType())
+        if (!ground.getType().isSolid()
+                || isUnsafeMaterial(ground.getType())
                 || isUnsafeMaterial(feet.getType())
                 || isUnsafeMaterial(head.getType())) {
             return false;
@@ -182,4 +218,4 @@ public final class RtpLocationFinder {
             default -> false;
         };
     }
-    }
+                    }
