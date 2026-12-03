@@ -9,7 +9,9 @@ public final class TpAcceptCommand implements CommandExecutor {
 
     private final TeleportRequestManager requestManager;
 
-    public TpAcceptCommand(TeleportRequestManager requestManager) {
+    public TpAcceptCommand(
+            TeleportRequestManager requestManager
+    ) {
         this.requestManager = requestManager;
     }
 
@@ -27,12 +29,18 @@ public final class TpAcceptCommand implements CommandExecutor {
             return true;
         }
 
-        if (args.length != 0) {
-            player.sendMessage("§eSử dụng: /tpaccept");
+        if (args.length > 1) {
+            player.sendMessage(
+                    "§eSử dụng: /tpaccept [người chơi]"
+            );
             return true;
         }
 
-        requestManager.accept(player);
+        requestManager.accept(
+                player,
+                args.length == 1 ? args[0] : null
+        );
+
         return true;
     }
 }
