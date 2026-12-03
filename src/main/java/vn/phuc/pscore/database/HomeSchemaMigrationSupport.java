@@ -13,6 +13,7 @@ public final class HomeSchemaMigrationSupport {
 
     private static final String LEGACY_SOURCE_TABLE =
             "player_homes_legacy_source_v11";
+
     private static final String UNKNOWN_WORLD_UUID =
             "00000000-0000-0000-0000-000000000000";
 
@@ -21,7 +22,10 @@ public final class HomeSchemaMigrationSupport {
 
     public static void ensureCurrentSchema(Connection connection)
             throws SQLException {
-        Set<String> columns = readColumns(connection, "player_homes");
+        Set<String> columns = readColumns(
+                connection,
+                "player_homes"
+        );
 
         if (columns.isEmpty()) {
             createCurrentTable(connection, "player_homes");
@@ -41,7 +45,8 @@ public final class HomeSchemaMigrationSupport {
         }
 
         throw new SQLException(
-                "Unsupported player_homes schema. Found columns: " + columns
+                "Unsupported player_homes schema. Found columns: "
+                        + columns
         );
     }
 
@@ -51,13 +56,17 @@ public final class HomeSchemaMigrationSupport {
     ) throws SQLException {
         Set<String> columns = new HashSet<>();
 
-        try (Statement statement = connection.createStatement();
-             ResultSet result = statement.executeQuery(
-                     "PRAGMA table_info(" + tableName + ")"
-             )) {
+        try (
+                Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery(
+                        "PRAGMA table_info(" + tableName + ")"
+                )
+        ) {
             while (result.next()) {
-                columns.add(result.getString("name")
-                        .toLowerCase(Locale.ROOT));
+                columns.add(
+                        result.getString("name")
+                                .toLowerCase(Locale.ROOT)
+                );
             }
         }
 
@@ -98,8 +107,8 @@ public final class HomeSchemaMigrationSupport {
             throws SQLException {
         if (tableExists(connection, LEGACY_SOURCE_TABLE)) {
             throw new SQLException(
-                    "A previous player homes migration source table already exists. "
-                            + "Refusing to overwrite it."
+                    "A previous player homes migration source table "
+                            + "already exists. Refusing to overwrite it."
             );
         }
 
@@ -159,7 +168,9 @@ public final class HomeSchemaMigrationSupport {
             String tableName
     ) throws SQLException {
         if (!"player_homes".equals(tableName)) {
-            throw new IllegalArgumentException("Unexpected table name.");
+            throw new IllegalArgumentException(
+                    "Unexpected table name."
+            );
         }
 
         try (Statement statement = connection.createStatement()) {
@@ -210,11 +221,13 @@ public final class HomeSchemaMigrationSupport {
                        world_name,
                        x, y, z, yaw, pitch, created_at
                 FROM ranked_homes
-                WHERE home_slot <= 3
+                WHERE home_slot <= 4
                 """;
 
-        try (PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement(sql)
+        ) {
             statement.setString(1, UNKNOWN_WORLD_UUID);
             statement.executeUpdate();
         }
@@ -234,15 +247,19 @@ public final class HomeSchemaMigrationSupport {
             Connection connection,
             String tableName
     ) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT 1
-                FROM sqlite_master
-                WHERE type = 'table' AND name = ?
-                """)) {
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement("""
+                                SELECT 1
+                                FROM sqlite_master
+                                WHERE type = 'table' AND name = ?
+                                """)
+        ) {
             statement.setString(1, tableName);
+
             try (ResultSet result = statement.executeQuery()) {
                 return result.next();
             }
         }
     }
-  }
+}
