@@ -14,13 +14,17 @@ public final class AuctionMenuSession {
     private int pageIndex;
 
     public AuctionMenuSession(UUID playerUuid) {
-        this.playerUuid = Objects.requireNonNull(playerUuid);
+        this(playerUuid, "");
+    }
 
+    public AuctionMenuSession(UUID playerUuid, String initialSearchQuery) {
+        this.playerUuid = Objects.requireNonNull(playerUuid);
         this.menuType = AuctionMenuType.PUBLIC_LISTINGS;
         this.filter = AuctionListingFilter.ALL;
         this.sortOrder = AuctionSortOrder.CHEAPEST;
         this.searchQuery = "";
         this.pageIndex = 0;
+        setSearchQuery(initialSearchQuery);
     }
 
     public UUID getPlayerUuid() {
@@ -61,7 +65,6 @@ public final class AuctionMenuSession {
     public void setSearchQuery(String searchQuery) {
         this.searchQuery =
                 searchQuery == null ? "" : searchQuery.trim();
-
         pageIndex = 0;
     }
 
