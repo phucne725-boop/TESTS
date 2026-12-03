@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.stats;
 
 import vn.phuc.pscore.database.DatabaseManager;
@@ -51,6 +50,10 @@ public final class StatisticsManager {
 
     public void recordDeath(UUID playerId) {
         statisticsService.recordDeath(playerId);
+    }
+
+    public void recordCombatLogDeath(UUID victimId, UUID killerId) {
+        statisticsService.recordCombatLogDeath(victimId, killerId);
     }
 
     public StatisticsService getStatisticsService() {
