@@ -1,0 +1,134 @@
+package vn.phuc.pscore.teleport;
+
+import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.PluginManager;
+import vn.phuc.pscore.PSCore;
+
+public final class RtpCommand
+        implements PSCore.FeatureModule, CommandExecutor {
+
+    private PSCore plugin;
+    private TeleportRequestManager requestManager;
+    private RtpService rtpService;
+
+    public RtpCommand() {
+    }
+
+    @Override
+    public void enable(PSCore plugin) {
+        this.plugin = plugin;
+
+        TeleportListener teleportListener =
+                plugin.requireFeature(TeleportListener.class);
+
+        TeleportCountdownService countdownService =
+                teleportListener.getCountdownService();
+
+        requestManager = new TeleportRequestManager(
+                plugin,
+                countdownService
+        );
+
+        requestManager.start();
+
+        PluginManager pluginManager = Bukkit.getPluginManager();
+        pluginManager.registerEvents(requestManager, plugin);
+
+        rtpService = new RtpService(
+                plugin,
+                new RtpWorldResolver(plugin),
+                new RtpLocationFinder(),
+                countdownService
+        );
+
+        registerCommand(
+                "tpa",
+                new TpaCommand(requestManager)
+        );
+
+        registerCommand(
+                "tpaccept",
+                new TpAcceptCommand(requestManager)
+        );
+
+        registerCommand(
+                "tpdeny",
+                new TpDenyCommand(requestManager)
+        );
+
+        registerCommand(
+                "tpauto",
+                new TpAutoCommand(requestManager)
+        );
+
+        registerCommand("rtp", this);
+    }
+
+    private void registerCommand(
+            String name,
+            CommandExecutor executor
+    ) {
+        PluginCommand command = plugin.getCommand(name);
+
+        if (command == null) {
+            throw new IllegalStateException(
+                    "Command '" + name
+                            + "' is missing from plugin.yml."
+            );
+        }
+
+        command.setExecutor(executor);
+
+        if (executor instanceof org.bukkit.command.TabCompleter tabCompleter) {
+            command.setTabCompleter(tabCompleter);
+        }
+    }
+
+    @Override
+    public boolean onCommand(
+            CommandSender sender,
+            Command command,
+            String label,
+            String[] args
+    ) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(
+                    "Lệnh này chỉ dành cho người chơi."
+            );
+            return true;
+        }
+
+        if (args.length != 0) {
+            player.sendMessage("§eSử dụng: /rtp");
+            return true;
+        }
+
+        if (rtpService == null) {
+            player.sendMessage(
+                    "§cHệ thống RTP hiện chưa sẵn sàng."
+            );
+            return true;
+        }
+
+        rtpService.startRandomTeleport(player);
+        return true;
+    }
+
+    @Override
+    public void disable() {
+        if (requestManager != null) {
+            requestManager.shutdown();
+            requestManager = null;
+        }
+
+        if (rtpService != null) {
+            rtpService.shutdown();
+            rtpService = null;
+        }
+    }
+        }
