@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.stats;
 
 import vn.phuc.pscore.database.DatabaseManager;
@@ -6,6 +5,7 @@ import vn.phuc.pscore.database.DatabaseManager;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 public final class StatisticsService {
@@ -44,6 +44,30 @@ public final class StatisticsService {
         database.getTransactions().execute(connection -> {
             repository.createIfAbsent(connection, playerId);
             repository.addDeath(connection, playerId);
+            return null;
+        });
+    }
+
+    /**
+     * Records a combat-log death and its killer in one database transaction.
+     * A missing killer still records the victim's death.
+     */
+    public void recordCombatLogDeath(UUID victimId, UUID killerId) {
+        Objects.requireNonNull(victimId, "victimId");
+
+        UUID creditedKillerId = victimId.equals(killerId)
+                ? null
+                : killerId;
+
+        database.getTransactions().execute(connection -> {
+            repository.createIfAbsent(connection, victimId);
+            repository.addDeath(connection, victimId);
+
+            if (creditedKillerId != null) {
+                repository.createIfAbsent(connection, creditedKillerId);
+                repository.addKill(connection, creditedKillerId);
+            }
+
             return null;
         });
     }
