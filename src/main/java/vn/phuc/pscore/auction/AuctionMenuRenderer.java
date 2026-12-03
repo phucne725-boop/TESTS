@@ -41,8 +41,7 @@ public final class AuctionMenuRenderer {
 
         holder.bindInventory(inventory);
 
-        if (session.getMenuType()
-                == AuctionMenuType.PUBLIC_LISTINGS) {
+        if (session.getMenuType() == AuctionMenuType.PUBLIC_LISTINGS) {
             renderPublicListings(inventory, holder, session);
         } else {
             renderOwnListings(inventory, holder, player);
@@ -79,7 +78,6 @@ public final class AuctionMenuRenderer {
                     slot,
                     AuctionMenuItemFactory.listing(listing)
             );
-
             holder.setListing(slot, listing.getListingId());
         }
 
@@ -93,7 +91,11 @@ public final class AuctionMenuRenderer {
                                         + (page.getPageIndex() + 1)
                                         + "§7/§f"
                                         + page.getTotalPages(),
-                                "§7Tin đăng: §f" + page.getTotalItems()
+                                "§7Tin đăng: §f" + page.getTotalItems(),
+                                session.getSearchQuery().isBlank()
+                                        ? "§7Tìm kiếm: §fKhông có"
+                                        : "§7Tìm kiếm: §f"
+                                                + session.getSearchQuery()
                         )
                 )
         );
@@ -122,7 +124,6 @@ public final class AuctionMenuRenderer {
                     slot,
                     AuctionMenuItemFactory.listing(listing)
             );
-
             holder.setListing(slot, listing.getListingId());
         }
 
@@ -133,7 +134,8 @@ public final class AuctionMenuRenderer {
                         "§6Tin đăng của tôi",
                         List.of(
                                 "§7Đang bán: §f" + listings.size(),
-                                "§7Chọn tin để xem thông tin"
+                                "§eNhấn cùng một tin 2 lần trong 5 giây",
+                                "§eđể hủy đăng và nhận lại vật phẩm"
                         )
                 )
         );
@@ -204,16 +206,20 @@ public final class AuctionMenuRenderer {
                 AuctionMenuAction.OWN_LISTINGS,
                 Material.CHEST,
                 "§6Tin đăng của tôi",
-                List.of("§7Quản lý tin đăng cá nhân")
+                List.of("§7Mở phần quản lý tin đăng")
         );
 
         setButton(
                 inventory, holder,
-                AuctionMenuSettings.REFRESH_SLOT,
-                AuctionMenuAction.REFRESH,
+                AuctionMenuSettings.SELL_SLOT,
+                AuctionMenuAction.SELL_LISTING,
                 Material.EMERALD,
-                "§aLàm mới",
-                List.of("§7Cập nhật danh sách tin đăng")
+                "§aĐăng bán vật phẩm",
+                List.of(
+                        "§7Cầm vật phẩm muốn bán ở tay chính",
+                        "§eNhấn rồi nhập giá vào chat",
+                        "§7Hỗ trợ: 1k, 1m, 1b"
+                )
         );
 
         setButton(
@@ -248,7 +254,6 @@ public final class AuctionMenuRenderer {
                 slot,
                 AuctionMenuItemFactory.button(material, name, lore)
         );
-
         holder.setAction(slot, action);
     }
-            }
+                            }
