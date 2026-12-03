@@ -2,15 +2,16 @@ package vn.phuc.pscore.scoreboard;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.entity.Player;
 import org.bukkit.scoreboard.DisplaySlot;
+import org.bukkit.scoreboard.Objective;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.ScoreboardManager;
-import org.bukkit.entity.Player;
-import org.bukkit.scoreboard.Objective;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.economy.MoneyFormatter;
 import vn.phuc.pscore.role.RoleDefinition;
 import vn.phuc.pscore.role.RoleDisplayService;
+import vn.phuc.pscore.settings.SettingsMenuController;
 import vn.phuc.pscore.stats.PlayerStatistics;
 
 import java.util.HashMap;
@@ -28,9 +29,14 @@ public final class ScoreboardRenderer {
 
     private final PSCore plugin;
     private final RoleDisplayService roleDisplay;
-    private final Map<UUID, Set<String>> previousEntries = new HashMap<>();
 
-    public ScoreboardRenderer(PSCore plugin, RoleDisplayService roleDisplay) {
+    private final Map<UUID, Set<String>> previousEntries =
+            new HashMap<>();
+
+    public ScoreboardRenderer(
+            PSCore plugin,
+            RoleDisplayService roleDisplay
+    ) {
         this.plugin = plugin;
         this.roleDisplay = roleDisplay;
     }
@@ -40,32 +46,47 @@ public final class ScoreboardRenderer {
             return;
         }
 
-        boolean enabled = plugin.getConfig().getBoolean(
+        boolean globallyEnabled = plugin.getConfig().getBoolean(
                 "scoreboard.enabled",
                 true
         );
-        boolean showAddressWhenDisabled = plugin.getConfig().getBoolean(
-                "scoreboard.show-server-address-when-disabled",
-                true
-        );
+
+        boolean personallyEnabled =
+                isPersonalScoreboardEnabled(player);
+
+        boolean enabled = globallyEnabled && personallyEnabled;
+
+        boolean showAddressWhenDisabled =
+                plugin.getConfig().getBoolean(
+                        "scoreboard.show-server-address-when-disabled",
+                        true
+                );
 
         if (!enabled && !showAddressWhenDisabled) {
-            ScoreboardManager manager = Bukkit.getScoreboardManager();
+            ScoreboardManager manager =
+                    Bukkit.getScoreboardManager();
+
             if (manager != null) {
-                player.setScoreboard(manager.getMainScoreboard());
+                player.setScoreboard(
+                        manager.getMainScoreboard()
+                );
+
                 roleDisplay.refreshBoard(player);
             }
+
             previousEntries.remove(player.getUniqueId());
             return;
         }
 
         Scoreboard currentScoreboard = player.getScoreboard();
         Scoreboard board = ensurePrivateScoreboard(player);
+
         if (board != currentScoreboard) {
             roleDisplay.refreshBoard(player);
         }
 
         Objective objective = board.getObjective(OBJECTIVE_NAME);
+
         if (objective == null) {
             objective = board.registerNewObjective(
                     OBJECTIVE_NAME,
@@ -74,7 +95,9 @@ public final class ScoreboardRenderer {
             );
         }
 
-        objective.setDisplayName(ChatColor.GOLD + "PS-Smp");
+        objective.setDisplayName(
+                ChatColor.GOLD + "PS-Smp"
+        );
         objective.setDisplaySlot(DisplaySlot.SIDEBAR);
 
         List<ScoreboardLine> lines = buildLines(
@@ -93,6 +116,7 @@ public final class ScoreboardRenderer {
         }
 
         Set<String> newEntries = new HashSet<>();
+
         for (ScoreboardLine line : lines) {
             String entry = ScoreboardText.fitLine(
                     ScoreboardText.color(line.text()),
@@ -107,18 +131,47 @@ public final class ScoreboardRenderer {
             newEntries.add(entry);
         }
 
-        previousEntries.put(player.getUniqueId(), newEntries);
+        previousEntries.put(
+                player.getUniqueId(),
+                newEntries
+        );
+    }
+
+    private boolean isPersonalScoreboardEnabled(Player player) {
+        SettingsMenuController settingsController =
+                plugin.getFeature(SettingsMenuController.class);
+
+        if (settingsController == null) {
+            return true;
+        }
+
+        try {
+            return settingsController.getSettingsService()
+                    .isScoreboardEnabled(player.getUniqueId());
+
+        } catch (RuntimeException exception) {
+            plugin.getLogger().warning(
+                    "Could not read scoreboard preference for "
+                            + player.getName()
+                            + ": "
+                            + exception.getMessage()
+            );
+
+            return true;
+        }
     }
 
     private Scoreboard ensurePrivateScoreboard(Player player) {
         Scoreboard current = player.getScoreboard();
-        ScoreboardManager manager = Bukkit.getScoreboardManager();
+        ScoreboardManager manager =
+                Bukkit.getScoreboardManager();
 
         if (manager == null) {
             return current;
         }
 
-        if (current == null || current == manager.getMainScoreboard()) {
+        if (current == null
+                || current == manager.getMainScoreboard()) {
             Scoreboard personal = manager.getNewScoreboard();
             player.setScoreboard(personal);
             return personal;
@@ -141,25 +194,33 @@ public final class ScoreboardRenderer {
 
         try {
             balance = MoneyFormatter.format(
-                    plugin.getEconomyService().getBalance(player.getUniqueId())
+                    plugin.getEconomyService().getBalance(
+                            player.getUniqueId()
+                    )
             );
         } catch (RuntimeException ignored) {
             // Keep the sidebar available if a balance read temporarily fails.
         }
 
         try {
-            PlayerStatistics statistics = plugin.getStatisticsManager()
-                    .getStatistics(player.getUniqueId());
+            PlayerStatistics statistics =
+                    plugin.getStatisticsManager().getStatistics(
+                            player.getUniqueId()
+                    );
 
             playtimeSeconds = statistics.getPlaytimeSeconds()
                     + plugin.getStatisticsManager()
                     .getPlaytimeTracker()
-                    .getCurrentSessionSeconds(player.getUniqueId());
+                    .getCurrentSessionSeconds(
+                            player.getUniqueId()
+                    );
+
         } catch (RuntimeException ignored) {
             // A failed statistics read is displayed as 0m until the next refresh.
         }
 
-        String address = plugin.getConfigManager().getServerAddress();
+        String address =
+                plugin.getConfigManager().getServerAddress();
 
         return ScoreboardLayout.build(
                 enabled,
@@ -176,6 +237,7 @@ public final class ScoreboardRenderer {
         if (player == null) {
             return;
         }
+
         previousEntries.remove(player.getUniqueId());
     }
 
