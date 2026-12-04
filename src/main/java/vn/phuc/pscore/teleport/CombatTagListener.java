@@ -15,6 +15,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.projectiles.ProjectileSource;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,15 +33,15 @@ public final class CombatTagListener
             "tpahere",
             "rtp",
             "tp",
+            "tphere",
+            "stafftp",
+            "stafftphere",
             "teleport"
     );
 
     private PSCore plugin;
     private CombatTagService combatTagService;
     private TeleportCountdownService countdownService;
-
-    public CombatTagListener() {
-    }
 
     @Override
     public void enable(PSCore plugin) {
@@ -55,7 +56,10 @@ public final class CombatTagListener
         combatTagService = new CombatTagService(plugin);
         combatTagService.start();
 
-        Bukkit.getPluginManager().registerEvents(this, plugin);
+        Bukkit.getPluginManager().registerEvents(
+                this,
+                plugin
+        );
     }
 
     @EventHandler(
@@ -71,24 +75,43 @@ public final class CombatTagListener
             return;
         }
 
-        Player attacker = findPlayerAttacker(event.getDamager());
+        Player attacker = findPlayerAttacker(
+                event.getDamager()
+        );
 
         if (attacker == null
-                || attacker.getUniqueId().equals(victim.getUniqueId())) {
+                || attacker.getUniqueId().equals(
+                        victim.getUniqueId()
+                )) {
             return;
         }
 
-        countdownService.cancel(
-                attacker,
-                "Bạn đã tham gia chiến đấu."
-        );
+        if (plugin.getConfig().getBoolean(
+                "teleport.cancel-in-combat",
+                true
+        )) {
+            countdownService.cancel(
+                    attacker,
+                    "Bạn đã tham gia chiến đấu."
+            );
 
-        countdownService.cancel(
-                victim,
-                "Bạn đã bị tấn công."
-        );
+            countdownService.cancel(
+                    victim,
+                    "Bạn đã bị tấn công."
+            );
+        }
 
         combatTagService.tag(attacker, victim);
+
+        plugin.getSoundService().play(
+                attacker,
+                SoundCue.COMBAT_START
+        );
+
+        plugin.getSoundService().play(
+                victim,
+                SoundCue.COMBAT_START
+        );
     }
 
     private Player findPlayerAttacker(Entity damager) {
@@ -116,7 +139,9 @@ public final class CombatTagListener
     public void onCommand(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
 
-        if (!combatTagService.isTagged(player.getUniqueId())) {
+        if (!combatTagService.isTagged(
+                player.getUniqueId()
+        )) {
             return;
         }
 
@@ -134,7 +159,10 @@ public final class CombatTagListener
             return;
         }
 
-        String commandName = parts[0].toLowerCase(Locale.ROOT);
+        String commandName = parts[0].toLowerCase(
+                Locale.ROOT
+        );
+
         int namespaceSeparator = commandName.lastIndexOf(':');
 
         if (namespaceSeparator >= 0) {
@@ -160,7 +188,13 @@ public final class CombatTagListener
 
         player.sendMessage(
                 "§7Thời gian còn lại: §f"
-                        + remaining + " giây."
+                        + remaining
+                        + " giây."
+        );
+
+        plugin.getSoundService().play(
+                player,
+                SoundCue.FAILURE
         );
     }
 
@@ -173,8 +207,8 @@ public final class CombatTagListener
                 dropInventory(player);
             } catch (RuntimeException exception) {
                 plugin.getLogger().warning(
-                        "Could not drop all items for combat-logging player "
-                                + penalty.playerName()
+                        "Could not drop all items for combat-logging "
+                                + "player " + penalty.playerName()
                                 + ": " + exception.getMessage()
                 );
             }
@@ -182,19 +216,30 @@ public final class CombatTagListener
             boolean statisticsUpdated = recordCombatLog(penalty);
             UUID killerId = penalty.lastAttackerId();
 
-            if (killerId != null) {
-                Player killer = Bukkit.getPlayer(killerId);
-
-                if (killer != null) {
-                    killer.sendMessage(
-                            statisticsUpdated
-                                    ? "§aĐối thủ đã thoát khi đang chiến đấu. "
-                                            + "Bạn được tính §e+1 Kill§a."
-                                    : "§eĐối thủ đã thoát khi đang chiến đấu, "
-                                            + "nhưng thống kê Kill chưa lưu được."
-                    );
-                }
+            if (killerId == null) {
+                return;
             }
+
+            Player killer = Bukkit.getPlayer(killerId);
+
+            if (killer == null) {
+                return;
+            }
+
+            killer.sendMessage(
+                    statisticsUpdated
+                            ? "§aĐối thủ đã thoát khi đang chiến đấu. "
+                                    + "Bạn được tính §e+1 Kill§a."
+                            : "§eĐối thủ đã thoát khi đang chiến đấu, "
+                                    + "nhưng thống kê Kill chưa lưu được."
+            );
+
+            plugin.getSoundService().play(
+                    killer,
+                    statisticsUpdated
+                            ? SoundCue.SUCCESS
+                            : SoundCue.FAILURE
+            );
         });
     }
 
@@ -213,7 +258,10 @@ public final class CombatTagListener
         inventory.setExtraContents(new ItemStack[1]);
 
         for (ItemStack item : drops) {
-            player.getWorld().dropItemNaturally(location, item);
+            player.getWorld().dropItemNaturally(
+                    location,
+                    item
+            );
         }
     }
 
@@ -246,6 +294,7 @@ public final class CombatTagListener
                     penalty.playerId(),
                     penalty.lastAttackerId()
             );
+
             statisticsUpdated = true;
 
         } catch (RuntimeException exception) {
@@ -291,4 +340,4 @@ public final class CombatTagListener
         countdownService = null;
         plugin = null;
     }
-                                                }
+                }
