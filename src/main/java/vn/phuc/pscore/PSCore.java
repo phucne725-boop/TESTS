@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore;
 
 import org.bukkit.Bukkit;
@@ -30,6 +29,7 @@ import vn.phuc.pscore.shop.ShopHistoryRepository;
 import vn.phuc.pscore.shop.ShopProductCatalog;
 import vn.phuc.pscore.shop.command.ShopCommand;
 import vn.phuc.pscore.shop.menu.ShopMenuController;
+import vn.phuc.pscore.sound.SoundService;
 import vn.phuc.pscore.stats.PlayerStatisticsListener;
 import vn.phuc.pscore.stats.StatisticsManager;
 
@@ -41,11 +41,6 @@ import java.util.logging.Level;
 
 public final class PSCore extends JavaPlugin {
 
-    /**
-     * Contract used by later batches.
-     * Each feature is loaded from config.yml and registers its commands
-     * and listeners without requiring another replacement of PSCore.java.
-     */
     public interface FeatureModule {
 
         void enable(PSCore plugin);
@@ -68,6 +63,7 @@ public final class PSCore extends JavaPlugin {
     private SellPriceAdminService sellPriceAdminService;
     private SellMenuController sellMenuController;
     private ShopMenuController shopMenuController;
+    private SoundService soundService;
 
     @Override
     public void onEnable() {
@@ -81,6 +77,8 @@ public final class PSCore extends JavaPlugin {
 
             configManager = new ConfigManager(this);
             configManager.load();
+
+            soundService = new SoundService(this);
 
             databaseManager = new DatabaseManager(this);
             databaseManager.initialize();
@@ -253,7 +251,6 @@ public final class PSCore extends JavaPlugin {
                 this
         );
 
-        // Cover plugin reloads where players are already online.
         for (org.bukkit.entity.Player player : Bukkit.getOnlinePlayers()) {
             playerStatisticsListener.startSession(player);
         }
@@ -278,7 +275,6 @@ public final class PSCore extends JavaPlugin {
                         getClass().getClassLoader()
                 );
             } catch (ClassNotFoundException exception) {
-                // A later batch may add this module.
                 getLogger().fine(
                         "Feature module is not present yet: " + className
                 );
@@ -491,6 +487,15 @@ public final class PSCore extends JavaPlugin {
         return shopMenuController;
     }
 
+    public SoundService getSoundService() {
+        if (soundService == null) {
+            throw new IllegalStateException(
+                    "SoundService is not initialized."
+            );
+        }
+        return soundService;
+    }
+
     public <T extends FeatureModule> T getFeature(Class<T> featureType) {
         if (featureType == null) {
             throw new IllegalArgumentException(
@@ -521,4 +526,4 @@ public final class PSCore extends JavaPlugin {
 
         return feature;
     }
-}
+            }
