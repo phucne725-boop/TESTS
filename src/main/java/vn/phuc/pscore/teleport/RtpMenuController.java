@@ -12,15 +12,23 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.List;
+import java.util.Objects;
 
 public final class RtpMenuController implements Listener {
 
+    private final PSCore plugin;
     private final RtpService rtpService;
 
-    public RtpMenuController(RtpService rtpService) {
-        this.rtpService = rtpService;
+    public RtpMenuController(
+            PSCore plugin,
+            RtpService rtpService
+    ) {
+        this.plugin = Objects.requireNonNull(plugin);
+        this.rtpService = Objects.requireNonNull(rtpService);
     }
 
     public void open(Player player) {
@@ -31,6 +39,7 @@ public final class RtpMenuController implements Listener {
                 27,
                 ChatColor.DARK_GREEN + "Chọn thế giới RTP"
         );
+
         holder.setInventory(inventory);
 
         ItemStack filler = item(
@@ -50,6 +59,7 @@ public final class RtpMenuController implements Listener {
                         "§a§lOverworld",
                         List.of(
                                 "§7Tìm vị trí an toàn ở thế giới chính.",
+                                "§7Tránh dung nham, nước và vực sâu.",
                                 "",
                                 "§eNhấn để chọn."
                         )
@@ -63,6 +73,7 @@ public final class RtpMenuController implements Listener {
                         "§c§lNether",
                         List.of(
                                 "§7Tìm vị trí an toàn trong Nether.",
+                                "§7Tìm mặt đất và khoảng trống phù hợp.",
                                 "",
                                 "§eNhấn để chọn."
                         )
@@ -76,6 +87,7 @@ public final class RtpMenuController implements Listener {
                         "§d§lThe End",
                         List.of(
                                 "§7Tìm vị trí an toàn ở The End.",
+                                "§7Không chọn khu vực không có mặt đất.",
                                 "",
                                 "§eNhấn để chọn."
                         )
@@ -92,6 +104,11 @@ public final class RtpMenuController implements Listener {
         );
 
         player.openInventory(inventory);
+
+        plugin.getSoundService().play(
+                player,
+                SoundCue.GUI_OPEN
+        );
     }
 
     @EventHandler
@@ -108,10 +125,18 @@ public final class RtpMenuController implements Listener {
         }
 
         int slot = event.getRawSlot();
-        if (slot < 0 || slot >= event.getView()
-                .getTopInventory().getSize()) {
+
+        if (slot < 0
+                || slot >= event.getView()
+                        .getTopInventory()
+                        .getSize()) {
             return;
         }
+
+        plugin.getSoundService().play(
+                player,
+                SoundCue.GUI_CLICK
+        );
 
         if (slot == 22) {
             player.closeInventory();
@@ -164,4 +189,4 @@ public final class RtpMenuController implements Listener {
             return inventory;
         }
     }
-          }
+    }
