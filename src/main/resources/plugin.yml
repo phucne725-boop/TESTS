@@ -67,27 +67,39 @@ commands:
     usage: "/resetacc <người chơi> | /resetacc confirm <người chơi>"
 
   home:
-    description: Mở menu nhà.
-    usage: "/home"
+    description: Mở menu nhà hoặc dịch chuyển về nhà.
+    usage: "/home [tên]"
+
+  sethome:
+    description: Lưu vị trí hiện tại thành nhà.
+    usage: "/sethome <tên>"
+
+  delhome:
+    description: Mở xác nhận xóa nhà.
+    usage: "/delhome <tên>"
 
   tpa:
     description: Gửi yêu cầu dịch chuyển đến người chơi.
     usage: "/tpa <người chơi>"
 
+  tpahere:
+    description: Mời người chơi dịch chuyển đến bạn.
+    usage: "/tpahere <người chơi>"
+
   tpaccept:
     description: Chấp nhận yêu cầu dịch chuyển.
-    usage: "/tpaccept"
+    usage: "/tpaccept [người chơi]"
 
   tpdeny:
     description: Từ chối yêu cầu dịch chuyển.
-    usage: "/tpdeny"
+    usage: "/tpdeny [người chơi]"
 
   tpauto:
     description: Bật hoặc tắt tự động chấp nhận TPA.
     usage: "/tpauto"
 
   rtp:
-    description: Dịch chuyển ngẫu nhiên.
+    description: Mở menu dịch chuyển ngẫu nhiên.
     usage: "/rtp"
 
   setting:
@@ -95,7 +107,7 @@ commands:
     usage: "/setting"
 
   nv:
-    description: Bật Night Vision.
+    description: Bật hoặc tắt Night Vision.
     usage: "/nv"
 
   nr:
@@ -125,10 +137,6 @@ commands:
   doimatkhau:
     description: Đổi mật khẩu tài khoản.
     usage: "/doimatkhau <mật khẩu hiện tại> <mật khẩu mới>"
-
-  specialtools:
-    description: Mở menu mua công cụ đặc biệt.
-    usage: "/specialtools"
 
 permissions:
   pscore.admin:
