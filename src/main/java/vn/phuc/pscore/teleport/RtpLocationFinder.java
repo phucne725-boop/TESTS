@@ -4,7 +4,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.util.Vector;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -12,19 +11,20 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public final class RtpLocationFinder {
 
-    private static final int MAX_ATTEMPTS_PER_WORLD = 40;
+    private static final int MAX_ATTEMPTS = 48;
     private static final int BORDER_MARGIN = 16;
+    private static final int NETHER_VERTICAL_MARGIN = 8;
 
     public Optional<Location> findSafeLocation(World world) {
         Objects.requireNonNull(world);
 
-        double defaultRadius = Math.max(
-                1.0,
+        double radius = Math.max(
+                0.0,
                 world.getWorldBorder().getSize() / 2.0
                         - BORDER_MARGIN
         );
 
-        return findSafeLocation(world, defaultRadius);
+        return findSafeLocation(world, radius);
     }
 
     public Optional<Location> findSafeLocation(
@@ -33,15 +33,13 @@ public final class RtpLocationFinder {
     ) {
         Objects.requireNonNull(world);
 
-        if (!Double.isFinite(searchRadius) || searchRadius <= 0.0) {
+        if (!Double.isFinite(searchRadius)
+                || searchRadius <= 0.0) {
             return Optional.empty();
         }
 
-        for (int attempt = 0;
-             attempt < MAX_ATTEMPTS_PER_WORLD;
-             attempt++) {
-
-            Vector coordinates = randomCoordinates(
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            int[] coordinates = randomCoordinates(
                     world,
                     searchRadius
             );
@@ -50,84 +48,80 @@ public final class RtpLocationFinder {
                 continue;
             }
 
-            int x = coordinates.getBlockX();
-            int z = coordinates.getBlockZ();
+            int x = coordinates[0];
+            int z = coordinates[1];
 
-            Optional<Integer> safeY =
-                    world.getEnvironment() == World.Environment.NETHER
-                            ? findNetherY(world, x, z)
-                            : findSurfaceY(world, x, z);
+            Optional<Integer> safeY = switch (
+                    world.getEnvironment()
+            ) {
+                case NORMAL, THE_END -> findSurfaceY(world, x, z);
+                case NETHER -> findNetherY(world, x, z);
+                default -> Optional.empty();
+            };
 
             if (safeY.isEmpty()) {
                 continue;
             }
 
-            Location location = new Location(
+            Location candidate = new Location(
                     world,
                     x + 0.5,
                     safeY.get(),
                     z + 0.5
             );
 
-            if (world.getWorldBorder().isInside(location)) {
-                return Optional.of(location);
+            if (isSafeLocation(world, candidate)) {
+                return Optional.of(candidate);
             }
         }
 
         return Optional.empty();
     }
 
-    private Vector randomCoordinates(
+    private int[] randomCoordinates(
             World world,
             double searchRadius
     ) {
         var border = world.getWorldBorder();
 
-        double borderRadius =
-                border.getSize() / 2.0 - BORDER_MARGIN;
-
-        if (borderRadius <= 0.0) {
-            return null;
-        }
-
-        double radius = Math.min(
+        double usableRadius = Math.min(
                 searchRadius,
-                borderRadius
+                border.getSize() / 2.0 - BORDER_MARGIN
         );
 
-        if (radius <= 0.0) {
+        if (!Double.isFinite(usableRadius)
+                || usableRadius <= 0.0) {
             return null;
         }
 
-        double offsetX = ThreadLocalRandom.current().nextDouble(
-                -radius,
-                radius
+        double centerX = border.getCenter().getX();
+        double centerZ = border.getCenter().getZ();
+
+        double x = centerX + ThreadLocalRandom.current().nextDouble(
+                -usableRadius,
+                usableRadius
         );
 
-        double offsetZ = ThreadLocalRandom.current().nextDouble(
-                -radius,
-                radius
+        double z = centerZ + ThreadLocalRandom.current().nextDouble(
+                -usableRadius,
+                usableRadius
         );
-
-        double x = border.getCenter().getX() + offsetX;
-        double z = border.getCenter().getZ() + offsetZ;
 
         Location probe = new Location(
                 world,
-                x,
-                world.getMinHeight(),
-                z
+                x + 0.5,
+                world.getMinHeight() + 1,
+                z + 0.5
         );
 
         if (!border.isInside(probe)) {
             return null;
         }
 
-        return new Vector(
-                Math.floor(x),
-                0,
-                Math.floor(z)
-        );
+        return new int[]{
+                (int) Math.floor(x),
+                (int) Math.floor(z)
+        };
     }
 
     private Optional<Integer> findSurfaceY(
@@ -135,14 +129,15 @@ public final class RtpLocationFinder {
             int x,
             int z
     ) {
-        int highest = world.getHighestBlockYAt(x, z);
-
         int startY = Math.min(
-                highest + 1,
+                world.getHighestBlockYAt(x, z) + 1,
                 world.getMaxHeight() - 2
         );
 
-        for (int y = startY; y > world.getMinHeight(); y--) {
+        for (int y = startY;
+             y > world.getMinHeight();
+             y--) {
+
             if (isSafeStandingPosition(world, x, y, z)) {
                 return Optional.of(y);
             }
@@ -156,15 +151,35 @@ public final class RtpLocationFinder {
             int x,
             int z
     ) {
-        int startY = world.getMaxHeight() - 2;
+        int startY = world.getMaxHeight()
+                - NETHER_VERTICAL_MARGIN;
 
-        for (int y = startY; y > world.getMinHeight(); y--) {
+        int minimumY = world.getMinHeight()
+                + NETHER_VERTICAL_MARGIN;
+
+        for (int y = startY; y > minimumY; y--) {
             if (isSafeStandingPosition(world, x, y, z)) {
                 return Optional.of(y);
             }
         }
 
         return Optional.empty();
+    }
+
+    private boolean isSafeLocation(
+            World world,
+            Location location
+    ) {
+        if (location.getWorld() != world
+                || !world.getWorldBorder().isInside(location)) {
+            return false;
+        }
+
+        int x = location.getBlockX();
+        int y = location.getBlockY();
+        int z = location.getBlockZ();
+
+        return isSafeStandingPosition(world, x, y, z);
     }
 
     private boolean isSafeStandingPosition(
@@ -182,20 +197,32 @@ public final class RtpLocationFinder {
         Block feet = world.getBlockAt(x, y, z);
         Block head = world.getBlockAt(x, y + 1, z);
 
-        if (!ground.getType().isSolid()
-                || isUnsafeMaterial(ground.getType())
-                || isUnsafeMaterial(feet.getType())
-                || isUnsafeMaterial(head.getType())) {
-            return false;
-        }
+        Material groundType = ground.getType();
+        Material feetType = feet.getType();
+        Material headType = head.getType();
 
-        if (ground.isLiquid()
+        if (!groundType.isSolid()
+                || ground.isLiquid()
                 || feet.isLiquid()
                 || head.isLiquid()) {
             return false;
         }
 
+        if (isUnsafeMaterial(groundType)
+                || isUnsafeMaterial(feetType)
+                || isUnsafeMaterial(headType)) {
+            return false;
+        }
+
+        if (isLeafBlock(groundType)) {
+            return false;
+        }
+
         return feet.isPassable() && head.isPassable();
+    }
+
+    private boolean isLeafBlock(Material material) {
+        return material.name().endsWith("_LEAVES");
     }
 
     private boolean isUnsafeMaterial(Material material) {
@@ -213,9 +240,11 @@ public final class RtpLocationFinder {
                  SWEET_BERRY_BUSH,
                  WITHER_ROSE,
                  POINTED_DRIPSTONE,
-                 COBWEB -> true;
+                 COBWEB,
+                 SOUL_SAND,
+                 SOUL_SOIL -> true;
 
             default -> false;
         };
     }
-                    }
+}
