@@ -29,11 +29,6 @@ teleport:
   cancel-in-combat: true
   rtp-cooldown-seconds: 60
 
-  rtp-worlds:
-    overworld: "world"
-    nether: "world_nether"
-    end: "world_the_end"
-    
 combat:
   duration-seconds: 20
 
@@ -63,6 +58,7 @@ features:
     - vn.phuc.pscore.role.RoleService
     - vn.phuc.pscore.role.RoleConfigLoader
     - vn.phuc.pscore.role.RoleDisplayService
+    - vn.phuc.pscore.staff.StaffFeatureModule
     - vn.phuc.pscore.scoreboard.ScoreboardListener
     - vn.phuc.pscore.home.HomeMenuController
     - vn.phuc.pscore.teleport.TeleportListener
