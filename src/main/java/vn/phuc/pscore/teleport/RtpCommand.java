@@ -17,9 +17,6 @@ public final class RtpCommand
     private RtpService rtpService;
     private RtpMenuController menuController;
 
-    public RtpCommand() {
-    }
-
     @Override
     public void enable(PSCore plugin) {
         this.plugin = plugin;
@@ -47,8 +44,15 @@ public final class RtpCommand
                 countdownService
         );
 
-        menuController = new RtpMenuController(rtpService);
-        pluginManager.registerEvents(menuController, plugin);
+        menuController = new RtpMenuController(
+                plugin,
+                rtpService
+        );
+
+        pluginManager.registerEvents(
+                menuController,
+                plugin
+        );
 
         registerCommand(
                 "tpa",
@@ -93,8 +97,8 @@ public final class RtpCommand
 
         command.setExecutor(executor);
 
-        if (executor instanceof org.bukkit.command.TabCompleter tabCompleter) {
-            command.setTabCompleter(tabCompleter);
+        if (executor instanceof org.bukkit.command.TabCompleter completer) {
+            command.setTabCompleter(completer);
         }
     }
 
@@ -114,6 +118,10 @@ public final class RtpCommand
 
         if (args.length != 0) {
             player.sendMessage("§eSử dụng: /rtp");
+            plugin.getSoundService().play(
+                    player,
+                    vn.phuc.pscore.sound.SoundCue.FAILURE
+            );
             return true;
         }
 
@@ -151,5 +159,6 @@ public final class RtpCommand
         }
 
         menuController = null;
+        plugin = null;
     }
         }
