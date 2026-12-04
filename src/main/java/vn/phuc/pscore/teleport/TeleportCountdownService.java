@@ -7,8 +7,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -17,18 +19,16 @@ public final class TeleportCountdownService {
 
     private final PSCore plugin;
 
-    private final Map<UUID, PendingTeleport> pending = new HashMap<>();
-    private final Map<UUID, BukkitTask> tasks = new HashMap<>();
+    private final Map<UUID, PendingTeleport> pending =
+            new HashMap<>();
+
+    private final Map<UUID, BukkitTask> tasks =
+            new HashMap<>();
 
     public TeleportCountdownService(PSCore plugin) {
         this.plugin = Objects.requireNonNull(plugin);
     }
 
-    /**
-     * Starts a configurable delayed teleport.
-     *
-     * @return false when the player already has a pending teleport.
-     */
     public boolean start(
             Player player,
             Location destination,
@@ -38,19 +38,44 @@ public final class TeleportCountdownService {
         Objects.requireNonNull(destination);
         Objects.requireNonNull(destinationName);
 
+        if (!player.isOnline() || player.isDead()) {
+            return false;
+        }
+
         UUID playerId = player.getUniqueId();
 
         if (pending.containsKey(playerId)) {
             player.sendMessage(
                     "§cBạn đã có một lượt dịch chuyển đang chờ."
             );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
             return false;
         }
 
         World world = destination.getWorld();
-        if (world == null) {
+
+        if (world == null
+                || Bukkit.getWorld(world.getUID()) == null) {
             player.sendMessage(
                     "§cKhông tìm thấy thế giới đích."
+            );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+            return false;
+        }
+
+        if (isInCombat(player)) {
+            player.sendMessage(
+                    "§cBạn không thể bắt đầu dịch chuyển khi đang combat."
+            );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
             );
             return false;
         }
@@ -64,13 +89,16 @@ public final class TeleportCountdownService {
         );
 
         if (seconds == 0) {
-            performTeleport(player, destination);
-            return true;
+            return performTeleport(
+                    player,
+                    destination.clone(),
+                    destinationName
+            );
         }
 
         PendingTeleport state = new PendingTeleport(
                 playerId,
-                destination,
+                destination.clone(),
                 destinationName,
                 seconds
         );
@@ -83,6 +111,11 @@ public final class TeleportCountdownService {
                         + " trong §f"
                         + seconds
                         + " giây§e. Đừng di chuyển!"
+        );
+
+        plugin.getSoundService().play(
+                player,
+                SoundCue.GUI_CLICK
         );
 
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(
@@ -111,15 +144,28 @@ public final class TeleportCountdownService {
             return;
         }
 
+        if (isInCombat(player)) {
+            cancel(
+                    player,
+                    "Bạn đã vào trạng thái chiến đấu."
+            );
+            return;
+        }
+
         int remaining = state.tick();
 
         if (remaining <= 0) {
             Location destination = state.destination();
+            String destinationName = state.destinationName();
 
             pending.remove(playerId);
             cancelTask(playerId);
 
-            performTeleport(player, destination);
+            performTeleport(
+                    player,
+                    destination,
+                    destinationName
+            );
             return;
         }
 
@@ -130,19 +176,38 @@ public final class TeleportCountdownService {
         );
     }
 
-    private void performTeleport(
+    private boolean performTeleport(
             Player player,
-            Location destination
+            Location destination,
+            String destinationName
     ) {
-        if (!player.isOnline()) {
-            return;
+        if (!player.isOnline() || player.isDead()) {
+            return false;
         }
 
-        if (destination.getWorld() == null) {
+        World destinationWorld = destination.getWorld();
+
+        if (destinationWorld == null
+                || Bukkit.getWorld(destinationWorld.getUID()) == null) {
             player.sendMessage(
                     "§cKhông thể dịch chuyển: thế giới đích không tồn tại."
             );
-            return;
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+            return false;
+        }
+
+        if (isInCombat(player)) {
+            player.sendMessage(
+                    "§cDịch chuyển đã bị hủy vì bạn đang combat."
+            );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+            return false;
         }
 
         boolean success = player.teleport(
@@ -150,24 +215,73 @@ public final class TeleportCountdownService {
                 PlayerTeleportEvent.TeleportCause.PLUGIN
         );
 
-        if (success) {
-            player.sendMessage(
-                    "§aDịch chuyển thành công!"
-            );
-        } else {
+        if (!success) {
             player.sendMessage(
                     "§cDịch chuyển thất bại."
             );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+            return false;
         }
+
+        player.sendMessage(
+                "§aDịch chuyển thành công!"
+        );
+
+        plugin.getSoundService().play(
+                player,
+                resolveSuccessCue(destinationName)
+        );
+
+        return true;
     }
 
-    public boolean cancel(Player player, String reason) {
+    private SoundCue resolveSuccessCue(String destinationName) {
+        String normalized = destinationName.toLowerCase(
+                Locale.ROOT
+        );
+
+        if (normalized.contains("ngẫu nhiên")) {
+            return SoundCue.RTP;
+        }
+
+        if (normalized.contains("nhà")) {
+            return SoundCue.HOME;
+        }
+
+        return SoundCue.TELEPORT;
+    }
+
+    private boolean isInCombat(Player player) {
+        CombatTagListener combat = plugin.getFeature(
+                CombatTagListener.class
+        );
+
+        return combat != null
+                && combat.getCombatTagService().isTagged(
+                        player.getUniqueId()
+                );
+    }
+
+    public boolean cancel(
+            Player player,
+            String reason
+    ) {
         Objects.requireNonNull(player);
 
         boolean cancelled = cancel(player.getUniqueId());
 
         if (cancelled && reason != null && !reason.isBlank()) {
-            player.sendMessage("§cĐã hủy dịch chuyển. " + reason);
+            player.sendMessage(
+                    "§cĐã hủy dịch chuyển. " + reason
+            );
+
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
         }
 
         return cancelled;
@@ -208,4 +322,4 @@ public final class TeleportCountdownService {
     public void shutdown() {
         cancelAll();
     }
-          }
+            }
