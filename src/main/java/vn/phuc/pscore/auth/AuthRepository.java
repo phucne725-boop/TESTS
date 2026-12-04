@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auth;
 
 import java.util.Optional;
@@ -12,8 +11,8 @@ public interface AuthRepository {
 
     void create(AuthAccount account);
 
-    void updatePasswordHash(
-            UUID playerId,
-            PasswordHash passwordHash
-    );
+    void updatePasswordHash(UUID playerId, PasswordHash passwordHash);
+
+    /** Deletes the registration record; returns false when no account existed. */
+    boolean delete(UUID playerId);
 }
