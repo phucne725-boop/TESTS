@@ -4,6 +4,7 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -39,14 +40,28 @@ public final class RtpService {
         Objects.requireNonNull(player);
         Objects.requireNonNull(environment);
 
+        if (!player.isOnline() || player.isDead()) {
+            return false;
+        }
+
         if (isInCombat(player)) {
             player.sendMessage(
                     "§cBạn không thể dùng RTP khi đang trong combat."
             );
+            playFailure(player);
             return false;
         }
 
         if (!checkCooldown(player)) {
+            playFailure(player);
+            return false;
+        }
+
+        if (countdownService.isPending(player.getUniqueId())) {
+            player.sendMessage(
+                    "§cBạn đã có một lượt dịch chuyển đang chờ."
+            );
+            playFailure(player);
             return false;
         }
 
@@ -55,8 +70,10 @@ public final class RtpService {
 
         if (selectedWorld.isEmpty()) {
             player.sendMessage(
-                    "§cThế giới bạn chọn chưa được tải hoặc cấu hình sai."
+                    "§cThế giới bạn chọn chưa được tải "
+                            + "hoặc cấu hình sai."
             );
+            playFailure(player);
             return false;
         }
 
@@ -72,6 +89,7 @@ public final class RtpService {
             player.sendMessage(
                     "§cKhông tìm được vị trí an toàn trong thế giới đã chọn."
             );
+            playFailure(player);
             return false;
         }
 
@@ -83,12 +101,21 @@ public final class RtpService {
     }
 
     /**
-     * Kept for compatibility with any existing internal caller.
+     * Compatibility method for internal callers.
+     * The public /rtp command always opens the world-selection menu.
      */
     public boolean startRandomTeleport(Player player) {
         Objects.requireNonNull(player);
 
         if (isInCombat(player) || !checkCooldown(player)) {
+            playFailure(player);
+            return false;
+        }
+
+        if (countdownService.isPending(player.getUniqueId())) {
+            player.sendMessage(
+                    "§cBạn đã có một lượt dịch chuyển đang chờ."
+            );
             return false;
         }
 
@@ -111,6 +138,7 @@ public final class RtpService {
         player.sendMessage(
                 "§cKhông tìm được vị trí RTP an toàn."
         );
+        playFailure(player);
         return false;
     }
 
@@ -174,10 +202,18 @@ public final class RtpService {
                 );
     }
 
+    private void playFailure(Player player) {
+        plugin.getSoundService().play(
+                player,
+                SoundCue.FAILURE
+        );
+    }
+
     public long getRemainingCooldownSeconds(UUID playerId) {
         Objects.requireNonNull(playerId);
 
         Long expiry = cooldownUntil.get(playerId);
+
         if (expiry == null) {
             return 0L;
         }
@@ -202,4 +238,4 @@ public final class RtpService {
     public void shutdown() {
         cooldownUntil.clear();
     }
-                    }
+            }
