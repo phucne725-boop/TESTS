@@ -49,12 +49,22 @@ commands:
   staffrole:
     description: Cấp role cho người chơi.
     usage: "/staffrole <người chơi> <role> [thời hạn]"
-    permission: pscore.role.manage
 
   staffunrole:
     description: Thu hồi role của người chơi.
     usage: "/staffunrole <người chơi>"
-    permission: pscore.role.manage
+
+  announce:
+    description: Gửi thông báo toàn máy chủ.
+    usage: "/announce <nội dung>"
+
+  invsee:
+    description: Xem túi đồ người chơi trực tuyến.
+    usage: "/invsee <người chơi>"
+
+  resetacc:
+    description: Đặt lại tài khoản để người chơi đăng ký lại.
+    usage: "/resetacc <người chơi> | /resetacc confirm <người chơi>"
 
   home:
     description: Mở menu nhà.
@@ -87,10 +97,6 @@ commands:
   nv:
     description: Bật Night Vision.
     usage: "/nv"
-
-  mv:
-    description: Tắt Night Vision.
-    usage: "/mv"
 
   nr:
     description: Gửi tin nhắn riêng.
@@ -132,3 +138,15 @@ permissions:
   pscore.role.manage:
     description: Quyền cấp và thu hồi role.
     default: op
+
+  pscore.staff.announce:
+    description: Quyền gửi thông báo máy chủ.
+    default: false
+
+  pscore.staff.invsee:
+    description: Quyền xem túi đồ người chơi.
+    default: false
+
+  pscore.staff.reset-account:
+    description: Quyền đặt lại tài khoản người chơi.
+    default: false
