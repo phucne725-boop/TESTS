@@ -9,8 +9,11 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
 import vn.phuc.pscore.teleport.CombatTagListener;
 import vn.phuc.pscore.teleport.TeleportListener;
+
+import java.util.Optional;
 
 public final class HomeCommand implements PSCore.FeatureModule {
 
@@ -18,27 +21,32 @@ public final class HomeCommand implements PSCore.FeatureModule {
     private HomeMenuController menuController;
     private HomeService homeService;
 
-    public HomeCommand() {
-    }
-
     @Override
     public void enable(PSCore plugin) {
         this.plugin = plugin;
-        menuController = plugin.requireFeature(HomeMenuController.class);
-        homeService = menuController.getHomeService();
+        this.menuController = plugin.requireFeature(
+                HomeMenuController.class
+        );
+        this.homeService = menuController.getHomeService();
 
         register("home", this::home);
         register("sethome", this::setHome);
         register("delhome", this::deleteHome);
     }
 
-    private void register(String name, CommandExecutor executor) {
+    private void register(
+            String name,
+            CommandExecutor executor
+    ) {
         PluginCommand command = plugin.getCommand(name);
+
         if (command == null) {
             throw new IllegalStateException(
-                    "Command '" + name + "' is missing from plugin.yml."
+                    "Command '" + name
+                            + "' is missing from plugin.yml."
             );
         }
+
         command.setExecutor(executor);
     }
 
@@ -58,24 +66,9 @@ public final class HomeCommand implements PSCore.FeatureModule {
             return true;
         }
 
-        if (args.length == 3 && args[0].equalsIgnoreCase("rename")) {
-            try {
-                boolean renamed = homeService.renameHome(
-                        player.getUniqueId(),
-                        args[1],
-                        args[2]
-                );
-                player.sendMessage(
-                        renamed
-                                ? "§aĐã đổi tên nhà thành §f" + args[2] + "§a."
-                                : "§cKhông tìm thấy nhà §f" + args[1] + "§c."
-                );
-                menuController.open(player);
-            } catch (RuntimeException exception) {
-                player.sendMessage(
-                        "§cKhông thể đổi tên nhà: " + exception.getMessage()
-                );
-            }
+        if (args.length == 3
+                && args[0].equalsIgnoreCase("rename")) {
+            renameHome(player, args[1], args[2]);
             return true;
         }
 
@@ -91,19 +84,26 @@ public final class HomeCommand implements PSCore.FeatureModule {
             player.sendMessage(
                     "§cBạn không thể về nhà khi đang trong combat."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return true;
         }
 
-        var home = homeService.find(player.getUniqueId(), args[0]);
-        if (home.isEmpty()) {
+        Optional<HomeLocation> selected = homeService.find(
+                player.getUniqueId(),
+                args[0]
+        );
+
+        if (selected.isEmpty()) {
             player.sendMessage(
                     "§cBạn chưa có nhà tên §f" + args[0] + "§c."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return true;
         }
 
-        HomeLocation saved = home.get();
+        HomeLocation saved = selected.get();
         World world = Bukkit.getWorld(saved.worldId());
+
         if (world == null) {
             world = Bukkit.getWorld(saved.worldName());
         }
@@ -112,16 +112,19 @@ public final class HomeCommand implements PSCore.FeatureModule {
             player.sendMessage(
                     "§cThế giới chứa nhà này hiện không được tải."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return true;
         }
 
         TeleportListener teleport = plugin.getFeature(
                 TeleportListener.class
         );
+
         if (teleport == null) {
             player.sendMessage(
                     "§cHệ thống dịch chuyển hiện chưa sẵn sàng."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return true;
         }
 
@@ -131,7 +134,54 @@ public final class HomeCommand implements PSCore.FeatureModule {
                 destination,
                 "nhà " + saved.homeKey()
         );
+
         return true;
+    }
+
+    private void renameHome(
+            Player player,
+            String oldName,
+            String newName
+    ) {
+        try {
+            boolean renamed = homeService.renameHome(
+                    player.getUniqueId(),
+                    oldName,
+                    newName
+            );
+
+            if (renamed) {
+                player.sendMessage(
+                        "§aĐã đổi tên nhà thành §f"
+                                + homeService.validateKey(newName)
+                                + "§a."
+                );
+                plugin.getSoundService().play(
+                        player,
+                        SoundCue.SUCCESS
+                );
+            } else {
+                player.sendMessage(
+                        "§cKhông tìm thấy nhà §f" + oldName + "§c."
+                );
+                plugin.getSoundService().play(
+                        player,
+                        SoundCue.FAILURE
+                );
+            }
+
+            menuController.open(player);
+
+        } catch (RuntimeException exception) {
+            player.sendMessage(
+                    "§cKhông thể đổi tên nhà: "
+                            + exception.getMessage()
+            );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+        }
     }
 
     private boolean setHome(
@@ -156,14 +206,25 @@ public final class HomeCommand implements PSCore.FeatureModule {
                     args[0],
                     player.getLocation()
             );
+
             player.sendMessage(
                     "§aĐã lưu nhà §f" + home.homeKey() + "§a."
             );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.SUCCESS
+            );
+
         } catch (RuntimeException exception) {
             player.sendMessage(
                     "§cKhông thể đặt nhà: " + exception.getMessage()
             );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
         }
+
         return true;
     }
 
@@ -184,13 +245,21 @@ public final class HomeCommand implements PSCore.FeatureModule {
         }
 
         try {
-            menuController.openDeleteConfirmation(player, args[0]);
+            menuController.openDeleteConfirmation(
+                    player,
+                    args[0]
+            );
         } catch (RuntimeException exception) {
             player.sendMessage(
                     "§cKhông thể mở xác nhận xóa nhà: "
                             + exception.getMessage()
             );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
         }
+
         return true;
     }
 
@@ -198,9 +267,17 @@ public final class HomeCommand implements PSCore.FeatureModule {
         CombatTagListener combat = plugin.getFeature(
                 CombatTagListener.class
         );
+
         return combat != null
                 && combat.getCombatTagService().isTagged(
                         player.getUniqueId()
                 );
     }
-            }
+
+    @Override
+    public void disable() {
+        plugin = null;
+        menuController = null;
+        homeService = null;
+    }
+    }
