@@ -2,6 +2,7 @@ package vn.phuc.pscore.teleport;
 
 import org.bukkit.Bukkit;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
 import vn.phuc.pscore.PSCore;
 
 import java.util.ArrayList;
@@ -11,15 +12,14 @@ import java.util.Optional;
 
 public final class RtpWorldResolver {
 
+    private static final double BORDER_MARGIN = 16.0;
+
     private final PSCore plugin;
 
     public RtpWorldResolver(PSCore plugin) {
         this.plugin = Objects.requireNonNull(plugin);
     }
 
-    /**
-     * Resolves all configured and currently loaded RTP worlds.
-     */
     public List<World> resolve() {
         List<World> worlds = new ArrayList<>();
 
@@ -47,9 +47,6 @@ public final class RtpWorldResolver {
         return List.copyOf(worlds);
     }
 
-    /**
-     * Resolves one world selected by the player in the RTP menu.
-     */
     public Optional<World> resolve(
             World.Environment environment
     ) {
@@ -77,6 +74,7 @@ public final class RtpWorldResolver {
         }
 
         List<World> matches = new ArrayList<>();
+
         addWorld(
                 matches,
                 key,
@@ -87,39 +85,59 @@ public final class RtpWorldResolver {
         return matches.stream().findFirst();
     }
 
+    /**
+     * A configured value of 0 means the complete usable world-border area.
+     * A positive value limits the search radius for that world only.
+     */
     public double getSearchRadius(World world) {
         Objects.requireNonNull(world);
 
-        String key = switch (world.getEnvironment()) {
-            case NORMAL -> "overworld";
-            case NETHER -> "nether";
-            case THE_END -> "end";
-            default -> "";
-        };
+        String key = getEnvironmentKey(world.getEnvironment());
 
-        double borderRadius = Math.max(
-                1.0,
-                world.getWorldBorder().getSize() / 2.0 - 16.0
-        );
-
-        if (key.isEmpty()) {
-            return borderRadius;
+        if (key == null) {
+            return 0.0;
         }
+
+        double borderRadius = getUsableBorderRadius(world);
 
         double configured = plugin.getConfig().getDouble(
                 "teleport.rtp-worlds." + key + ".search-radius",
-                borderRadius
+                0.0
         );
 
-        if (!Double.isFinite(configured) || configured <= 0.0) {
+        if (!Double.isFinite(configured) || configured < 0.0) {
             plugin.getLogger().warning(
                     "Invalid RTP search radius for " + key
-                            + "; using the world border radius."
+                            + "; using the World Border."
             );
             return borderRadius;
         }
 
+        if (configured == 0.0) {
+            return borderRadius;
+        }
+
         return Math.min(configured, borderRadius);
+    }
+
+    private double getUsableBorderRadius(World world) {
+        WorldBorder border = world.getWorldBorder();
+
+        return Math.max(
+                0.0,
+                border.getSize() / 2.0 - BORDER_MARGIN
+        );
+    }
+
+    private String getEnvironmentKey(
+            World.Environment environment
+    ) {
+        return switch (environment) {
+            case NORMAL -> "overworld";
+            case NETHER -> "nether";
+            case THE_END -> "end";
+            default -> null;
+        };
     }
 
     private void addWorld(
@@ -131,15 +149,9 @@ public final class RtpWorldResolver {
         String configPath =
                 "teleport.rtp-worlds." + key + ".world";
 
-        String legacyPath =
-                "teleport.rtp-worlds." + key;
-
         String worldName = plugin.getConfig().getString(
                 configPath,
-                plugin.getConfig().getString(
-                        legacyPath,
-                        defaultName
-                )
+                defaultName
         );
 
         if (worldName == null || worldName.isBlank()) {
@@ -153,21 +165,27 @@ public final class RtpWorldResolver {
 
         if (world == null) {
             plugin.getLogger().warning(
-                    "Configured RTP world is not loaded: " + worldName
+                    "Configured RTP world is not loaded: "
+                            + worldName
             );
             return;
         }
 
         if (world.getEnvironment() != expectedEnvironment) {
             plugin.getLogger().warning(
-                    "RTP world has the wrong environment: " + worldName
+                    "RTP world has the wrong environment: "
+                            + worldName
             );
             return;
         }
 
-        if (result.stream().noneMatch(
-                existing -> existing.getUID().equals(world.getUID())
-        )) {
+        boolean alreadyAdded = result.stream().anyMatch(
+                existing -> existing.getUID().equals(
+                        world.getUID()
+                )
+        );
+
+        if (!alreadyAdded) {
             result.add(world);
         }
     }
