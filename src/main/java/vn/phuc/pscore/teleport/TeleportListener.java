@@ -6,7 +6,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import vn.phuc.pscore.PSCore;
@@ -17,15 +17,15 @@ public final class TeleportListener
     private PSCore plugin;
     private TeleportCountdownService countdownService;
 
-    public TeleportListener() {
-    }
-
     @Override
     public void enable(PSCore plugin) {
         this.plugin = plugin;
         this.countdownService = new TeleportCountdownService(plugin);
 
-        Bukkit.getPluginManager().registerEvents(this, plugin);
+        Bukkit.getPluginManager().registerEvents(
+                this,
+                plugin
+        );
     }
 
     public TeleportCountdownService getCountdownService() {
@@ -52,7 +52,9 @@ public final class TeleportListener
 
         Player player = event.getPlayer();
 
-        if (!countdownService.isPending(player.getUniqueId())) {
+        if (!countdownService.isPending(
+                player.getUniqueId()
+        )) {
             return;
         }
 
@@ -63,13 +65,13 @@ public final class TeleportListener
             return;
         }
 
-        boolean changedBlock =
-                from.getWorld() != to.getWorld()
-                        || from.getBlockX() != to.getBlockX()
-                        || from.getBlockY() != to.getBlockY()
-                        || from.getBlockZ() != to.getBlockZ();
+        boolean changedWorld =
+                from.getWorld() != to.getWorld();
 
-        if (changedBlock) {
+        boolean changedPosition = !changedWorld
+                && from.distanceSquared(to) > 0.0001;
+
+        if (changedWorld || changedPosition) {
             countdownService.cancel(
                     player,
                     "Bạn đã di chuyển khỏi vị trí ban đầu."
@@ -78,24 +80,11 @@ public final class TeleportListener
     }
 
     @EventHandler(
-            priority = EventPriority.MONITOR,
-            ignoreCancelled = true
+            priority = EventPriority.MONITOR
     )
-    public void onDamage(EntityDamageEvent event) {
-        if (!plugin.getConfig().getBoolean(
-                "teleport.cancel-in-combat",
-                true
-        )) {
-            return;
-        }
-
-        if (!(event.getEntity() instanceof Player player)) {
-            return;
-        }
-
+    public void onDeath(PlayerDeathEvent event) {
         countdownService.cancel(
-                player,
-                "Bạn đã nhận sát thương."
+                event.getEntity().getUniqueId()
         );
     }
 
@@ -112,5 +101,7 @@ public final class TeleportListener
             countdownService.shutdown();
             countdownService = null;
         }
+
+        plugin = null;
     }
-          }
+                }
