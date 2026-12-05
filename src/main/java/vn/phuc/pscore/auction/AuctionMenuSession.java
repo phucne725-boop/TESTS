@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auction;
 
 import java.util.Objects;
@@ -12,18 +13,27 @@ public final class AuctionMenuSession {
     private AuctionSortOrder sortOrder;
     private String searchQuery;
     private int pageIndex;
+    private boolean quickBuyEnabled;
 
     public AuctionMenuSession(UUID playerUuid) {
         this(playerUuid, "");
     }
 
-    public AuctionMenuSession(UUID playerUuid, String initialSearchQuery) {
-        this.playerUuid = Objects.requireNonNull(playerUuid);
+    public AuctionMenuSession(
+            UUID playerUuid,
+            String initialSearchQuery
+    ) {
+        this.playerUuid = Objects.requireNonNull(
+                playerUuid,
+                "playerUuid"
+        );
         this.menuType = AuctionMenuType.PUBLIC_LISTINGS;
         this.filter = AuctionListingFilter.ALL;
         this.sortOrder = AuctionSortOrder.CHEAPEST;
         this.searchQuery = "";
         this.pageIndex = 0;
+        this.quickBuyEnabled = false;
+
         setSearchQuery(initialSearchQuery);
     }
 
@@ -36,7 +46,10 @@ public final class AuctionMenuSession {
     }
 
     public void setMenuType(AuctionMenuType menuType) {
-        this.menuType = Objects.requireNonNull(menuType);
+        this.menuType = Objects.requireNonNull(
+                menuType,
+                "menuType"
+        );
         this.pageIndex = 0;
     }
 
@@ -63,9 +76,22 @@ public final class AuctionMenuSession {
     }
 
     public void setSearchQuery(String searchQuery) {
-        this.searchQuery =
-                searchQuery == null ? "" : searchQuery.trim();
+        this.searchQuery = searchQuery == null
+                ? ""
+                : searchQuery.trim();
         pageIndex = 0;
+    }
+
+    public boolean isQuickBuyEnabled() {
+        return quickBuyEnabled;
+    }
+
+    public void setQuickBuyEnabled(boolean enabled) {
+        this.quickBuyEnabled = enabled;
+    }
+
+    public void toggleQuickBuy() {
+        this.quickBuyEnabled = !this.quickBuyEnabled;
     }
 
     public int getPageIndex() {
