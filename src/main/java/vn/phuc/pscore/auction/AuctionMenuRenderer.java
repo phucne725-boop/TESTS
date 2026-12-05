@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auction;
 
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -41,13 +42,27 @@ public final class AuctionMenuRenderer {
 
         holder.bindInventory(inventory);
 
-        if (session.getMenuType() == AuctionMenuType.PUBLIC_LISTINGS) {
-            renderPublicListings(inventory, holder, session);
+        if (session.getMenuType()
+                == AuctionMenuType.PUBLIC_LISTINGS) {
+            renderPublicListings(
+                    inventory,
+                    holder,
+                    session
+            );
         } else {
-            renderOwnListings(inventory, holder, player);
+            renderOwnListings(
+                    inventory,
+                    holder,
+                    player
+            );
         }
 
-        renderControls(inventory, holder, session);
+        renderControls(
+                inventory,
+                holder,
+                session
+        );
+
         return inventory;
     }
 
@@ -59,7 +74,9 @@ public final class AuctionMenuRenderer {
         AuctionListingPage page = listingService.getActivePage(
                 session.getFilter(),
                 session.getSortOrder(),
-                new AuctionListingSearch(session.getSearchQuery()),
+                new AuctionListingSearch(
+                        session.getSearchQuery()
+                ),
                 session.getPageIndex(),
                 AuctionMenuSettings.PAGE_SIZE
         );
@@ -76,9 +93,16 @@ public final class AuctionMenuRenderer {
 
             inventory.setItem(
                     slot,
-                    AuctionMenuItemFactory.listing(listing)
+                    AuctionMenuItemFactory.listing(
+                            listing,
+                            session.isQuickBuyEnabled()
+                    )
             );
-            holder.setListing(slot, listing.getListingId());
+
+            holder.setListing(
+                    slot,
+                    listing.getListingId()
+            );
         }
 
         inventory.setItem(
@@ -91,11 +115,20 @@ public final class AuctionMenuRenderer {
                                         + (page.getPageIndex() + 1)
                                         + "§7/§f"
                                         + page.getTotalPages(),
-                                "§7Tin đăng: §f" + page.getTotalItems(),
+                                "§7Tin đăng: §f"
+                                        + page.getTotalItems(),
                                 session.getSearchQuery().isBlank()
                                         ? "§7Tìm kiếm: §fKhông có"
                                         : "§7Tìm kiếm: §f"
-                                                + session.getSearchQuery()
+                                                + session.getSearchQuery(),
+                                "§7Bộ lọc: §f"
+                                        + AuctionMenuText.filterName(
+                                                session.getFilter()
+                                        ),
+                                "§7Sắp xếp: §f"
+                                        + AuctionMenuText.sortName(
+                                                session.getSortOrder()
+                                        )
                         )
                 )
         );
@@ -122,9 +155,16 @@ public final class AuctionMenuRenderer {
 
             inventory.setItem(
                     slot,
-                    AuctionMenuItemFactory.listing(listing)
+                    AuctionMenuItemFactory.listing(
+                            listing,
+                            false
+                    )
             );
-            holder.setListing(slot, listing.getListingId());
+
+            holder.setListing(
+                    slot,
+                    listing.getListingId()
+            );
         }
 
         inventory.setItem(
@@ -135,7 +175,7 @@ public final class AuctionMenuRenderer {
                         List.of(
                                 "§7Đang bán: §f" + listings.size(),
                                 "§eNhấn cùng một tin 2 lần trong 5 giây",
-                                "§eđể hủy đăng và nhận lại vật phẩm"
+                                "§eđể hủy đăng và chuyển vật phẩm vào kho claim"
                         )
                 )
         );
@@ -147,7 +187,8 @@ public final class AuctionMenuRenderer {
             AuctionMenuSession session
     ) {
         setButton(
-                inventory, holder,
+                inventory,
+                holder,
                 AuctionMenuSettings.PREVIOUS_PAGE_SLOT,
                 AuctionMenuAction.PREVIOUS_PAGE,
                 Material.ARROW,
@@ -156,7 +197,28 @@ public final class AuctionMenuRenderer {
         );
 
         setButton(
-                inventory, holder,
+                inventory,
+                holder,
+                AuctionMenuSettings.QUICK_BUY_SLOT,
+                AuctionMenuAction.TOGGLE_QUICK_BUY,
+                session.isQuickBuyEnabled()
+                        ? Material.LIME_DYE
+                        : Material.GRAY_DYE,
+                session.isQuickBuyEnabled()
+                        ? "§a☑ Quick Buy"
+                        : "§c☐ Quick Buy",
+                List.of(
+                        "§7Khi bật: nhấn tin đăng để mua ngay",
+                        "§7Khi tắt: nhấn 2 lần để xác nhận",
+                        session.isQuickBuyEnabled()
+                                ? "§aTrạng thái: Đang bật"
+                                : "§cTrạng thái: Đang tắt"
+                )
+        );
+
+        setButton(
+                inventory,
+                holder,
                 AuctionMenuSettings.FILTER_SLOT,
                 AuctionMenuAction.CHANGE_FILTER,
                 Material.COMPARATOR,
@@ -171,7 +233,8 @@ public final class AuctionMenuRenderer {
         );
 
         setButton(
-                inventory, holder,
+                inventory,
+                holder,
                 AuctionMenuSettings.SORT_SLOT,
                 AuctionMenuAction.CHANGE_SORT,
                 Material.HOPPER,
@@ -186,7 +249,8 @@ public final class AuctionMenuRenderer {
         );
 
         setButton(
-                inventory, holder,
+                inventory,
+                holder,
                 AuctionMenuSettings.SEARCH_SLOT,
                 AuctionMenuAction.SEARCH,
                 Material.OAK_SIGN,
@@ -201,7 +265,8 @@ public final class AuctionMenuRenderer {
         );
 
         setButton(
-                inventory, holder,
+                inventory,
+                holder,
                 AuctionMenuSettings.OWN_LISTINGS_SLOT,
                 AuctionMenuAction.OWN_LISTINGS,
                 Material.CHEST,
@@ -210,7 +275,8 @@ public final class AuctionMenuRenderer {
         );
 
         setButton(
-                inventory, holder,
+                inventory,
+                holder,
                 AuctionMenuSettings.SELL_SLOT,
                 AuctionMenuAction.SELL_LISTING,
                 Material.EMERALD,
@@ -223,7 +289,8 @@ public final class AuctionMenuRenderer {
         );
 
         setButton(
-                inventory, holder,
+                inventory,
+                holder,
                 AuctionMenuSettings.CLOSE_SLOT,
                 AuctionMenuAction.CLOSE,
                 Material.BARRIER,
@@ -232,7 +299,8 @@ public final class AuctionMenuRenderer {
         );
 
         setButton(
-                inventory, holder,
+                inventory,
+                holder,
                 AuctionMenuSettings.NEXT_PAGE_SLOT,
                 AuctionMenuAction.NEXT_PAGE,
                 Material.ARROW,
@@ -252,8 +320,13 @@ public final class AuctionMenuRenderer {
     ) {
         inventory.setItem(
                 slot,
-                AuctionMenuItemFactory.button(material, name, lore)
+                AuctionMenuItemFactory.button(
+                        material,
+                        name,
+                        lore
+                )
         );
+
         holder.setAction(slot, action);
     }
-                            }
+}
