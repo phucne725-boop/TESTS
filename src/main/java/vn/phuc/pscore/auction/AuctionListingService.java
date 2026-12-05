@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auction;
 
 import vn.phuc.pscore.economy.Money;
@@ -54,7 +53,7 @@ public final class AuctionListingService {
         );
     }
 
-    public AuctionListing createListing(
+    private AuctionListing createListing(
             UUID sellerUuid,
             AuctionItemData itemData,
             Money price,
@@ -121,7 +120,7 @@ public final class AuctionListingService {
                 sellerUuid,
                 itemData,
                 price,
-                ROLE_LISTING_LIMIT
+                getListingLimit(sellerUuid)
         );
     }
 
@@ -185,6 +184,10 @@ public final class AuctionListingService {
         );
     }
 
+    public List<AuctionListing> getAllActiveListings() {
+        return repository.findActiveListings();
+    }
+
     public boolean markSold(UUID listingId) {
         long now = System.currentTimeMillis();
 
@@ -235,4 +238,4 @@ public final class AuctionListingService {
                 System.currentTimeMillis()
         );
     }
-}
+            }
