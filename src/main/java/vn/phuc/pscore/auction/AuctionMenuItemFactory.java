@@ -30,7 +30,9 @@ public final class AuctionMenuItemFactory {
             return item;
         }
 
-        meta.displayName(LEGACY.deserialize(name));
+        meta.displayName(
+                LEGACY.deserialize(name)
+        );
 
         if (lore != null && !lore.isEmpty()) {
             List<Component> lines = new ArrayList<>();
@@ -47,35 +49,58 @@ public final class AuctionMenuItemFactory {
     }
 
     public static ItemStack listing(AuctionListing listing) {
+        return listing(listing, false);
+    }
+
+    public static ItemStack listing(
+            AuctionListing listing,
+            boolean quickBuyEnabled
+    ) {
         ItemStack item = listing.getItemData().toItemStack();
         ItemMeta meta = item.getItemMeta();
 
-        if (meta != null) {
-            meta.displayName(LEGACY.deserialize(
-                    "§f" + AuctionMenuText.materialName(
-                            listing.getItemData().getMaterialKey()
-                    )
-            ));
-
-            List<Component> lore = new ArrayList<>();
-
-            lore.add(LEGACY.deserialize(
-                    "§7Số lượng: §f" + listing.getQuantity()
-            ));
-
-            lore.add(LEGACY.deserialize(
-                    "§7Giá: §a" + AuctionMenuText.formatMoney(
-                            listing.getPrice().getAmount()
-                    )
-            ));
-
-            lore.add(LEGACY.deserialize(
-                    "§eNhấn để xem tin đăng"
-            ));
-
-            meta.lore(lore);
-            item.setItemMeta(meta);
+        if (meta == null) {
+            return item;
         }
+
+        meta.displayName(
+                LEGACY.deserialize(
+                        "§f" + AuctionMenuText.materialName(
+                                listing.getItemData().getMaterialKey()
+                        )
+                )
+        );
+
+        List<Component> lore = new ArrayList<>();
+
+        lore.add(LEGACY.deserialize(
+                "§7Số lượng: §f" + listing.getQuantity()
+        ));
+
+        lore.add(LEGACY.deserialize(
+                "§7Giá: §a" + AuctionMenuText.formatMoney(
+                        listing.getPrice().getAmount()
+                )
+        ));
+
+        lore.add(LEGACY.deserialize(
+                "§7Người bán: §f" + listing.getSellerUuid()
+                        .toString().substring(0, 8)
+        ));
+
+        if (quickBuyEnabled) {
+            lore.add(LEGACY.deserialize(
+                    "§aNhấn để mua ngay"
+            ));
+        } else {
+            lore.add(LEGACY.deserialize(
+                    "§eNhấn 2 lần để mua"
+            ));
+        }
+
+        item.setItemMeta(meta);
+        meta.lore(lore);
+        item.setItemMeta(meta);
 
         return item;
     }
