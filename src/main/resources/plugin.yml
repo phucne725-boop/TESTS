@@ -138,6 +138,10 @@ commands:
     description: Đổi mật khẩu tài khoản.
     usage: "/doimatkhau <mật khẩu hiện tại> <mật khẩu mới>"
 
+  specialtools:
+    description: Mở menu công cụ đặc biệt.
+    usage: "/specialtools"
+
 permissions:
   pscore.admin:
     description: Quyền quản trị PSCore.
