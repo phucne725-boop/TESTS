@@ -1,13 +1,12 @@
 package vn.phuc.pscore.role;
 
+import org.bukkit.Bukkit;
+
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Central role-based limits shared by Home, Auction House and Order.
- */
 public final class RoleLimitService {
 
     private static final Set<String> SPECIAL_ROLES = Set.of(
@@ -21,11 +20,20 @@ public final class RoleLimitService {
     private final RoleService roleService;
 
     public RoleLimitService(RoleService roleService) {
-        this.roleService = Objects.requireNonNull(roleService);
+        this.roleService = Objects.requireNonNull(
+                roleService,
+                "roleService"
+        );
     }
 
     public String getRoleId(UUID playerId) {
-        return roleService.find(Objects.requireNonNull(playerId))
+        Objects.requireNonNull(playerId, "playerId");
+
+        if (Bukkit.getOfflinePlayer(playerId).isOp()) {
+            return "admin";
+        }
+
+        return roleService.find(playerId)
                 .map(RoleAssignment::roleId)
                 .map(value -> value.toLowerCase(Locale.ROOT))
                 .orElse("");
