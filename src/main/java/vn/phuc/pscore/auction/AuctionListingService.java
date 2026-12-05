@@ -1,6 +1,8 @@
+
 package vn.phuc.pscore.auction;
 
 import vn.phuc.pscore.economy.Money;
+import vn.phuc.pscore.role.RoleLimitService;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,9 +16,42 @@ public final class AuctionListingService {
     public static final int ROLE_LISTING_LIMIT = 25;
 
     private final AuctionListingRepository repository;
+    private final RoleLimitService roleLimits;
 
     public AuctionListingService(AuctionListingRepository repository) {
-        this.repository = Objects.requireNonNull(repository);
+        this(repository, null);
+    }
+
+    public AuctionListingService(
+            AuctionListingRepository repository,
+            RoleLimitService roleLimits
+    ) {
+        this.repository = Objects.requireNonNull(
+                repository,
+                "repository"
+        );
+        this.roleLimits = roleLimits;
+    }
+
+    public int getListingLimit(UUID playerId) {
+        Objects.requireNonNull(playerId, "playerId");
+
+        return roleLimits == null
+                ? NORMAL_LISTING_LIMIT
+                : roleLimits.getAuctionListingLimit(playerId);
+    }
+
+    public AuctionListing createListing(
+            UUID sellerUuid,
+            AuctionItemData itemData,
+            Money price
+    ) {
+        return createListing(
+                sellerUuid,
+                itemData,
+                price,
+                getListingLimit(sellerUuid)
+        );
     }
 
     public AuctionListing createListing(
@@ -25,9 +60,9 @@ public final class AuctionListingService {
             Money price,
             int activeLimit
     ) {
-        Objects.requireNonNull(sellerUuid);
-        Objects.requireNonNull(itemData);
-        Objects.requireNonNull(price);
+        Objects.requireNonNull(sellerUuid, "sellerUuid");
+        Objects.requireNonNull(itemData, "itemData");
+        Objects.requireNonNull(price, "price");
 
         if (activeLimit <= 0) {
             throw new IllegalArgumentException(
@@ -73,7 +108,7 @@ public final class AuctionListingService {
                 sellerUuid,
                 itemData,
                 price,
-                NORMAL_LISTING_LIMIT
+                getListingLimit(sellerUuid)
         );
     }
 
@@ -92,7 +127,7 @@ public final class AuctionListingService {
 
     public Optional<AuctionListing> findListing(UUID listingId) {
         return repository.findById(
-                Objects.requireNonNull(listingId)
+                Objects.requireNonNull(listingId, "listingId")
         );
     }
 
@@ -103,9 +138,9 @@ public final class AuctionListingService {
             int pageIndex,
             int pageSize
     ) {
-        Objects.requireNonNull(filter);
-        Objects.requireNonNull(sortOrder);
-        Objects.requireNonNull(search);
+        Objects.requireNonNull(filter, "filter");
+        Objects.requireNonNull(sortOrder, "sortOrder");
+        Objects.requireNonNull(search, "search");
 
         if (pageIndex < 0 || pageSize <= 0) {
             throw new IllegalArgumentException(
@@ -130,7 +165,8 @@ public final class AuctionListingService {
         matching.sort(sortOrder.comparator());
 
         int total = matching.size();
-        int start = Math.min(total, pageIndex * pageSize);
+        long requestedStart = (long) pageIndex * pageSize;
+        int start = (int) Math.min(total, requestedStart);
         int end = Math.min(total, start + pageSize);
 
         return new AuctionListingPage(
@@ -144,20 +180,31 @@ public final class AuctionListingService {
     public List<AuctionListing> getActiveListingsBySeller(
             UUID sellerUuid
     ) {
-        Objects.requireNonNull(sellerUuid);
-        return repository.findActiveListingsBySeller(sellerUuid);
+        return repository.findActiveListingsBySeller(
+                Objects.requireNonNull(sellerUuid, "sellerUuid")
+        );
     }
 
     public boolean markSold(UUID listingId) {
-        return changeStatus(
+        long now = System.currentTimeMillis();
+
+        return repository.updateStatus(
                 listingId,
-                AuctionListingStatus.SOLD
+                AuctionListingStatus.ACTIVE,
+                AuctionListingStatus.SOLD,
+                now
+        ) || repository.updateStatus(
+                listingId,
+                AuctionListingStatus.RESERVED,
+                AuctionListingStatus.SOLD,
+                now
         );
     }
 
     public boolean cancel(UUID listingId) {
         return changeStatus(
                 listingId,
+                AuctionListingStatus.ACTIVE,
                 AuctionListingStatus.CANCELLED
         );
     }
@@ -165,23 +212,25 @@ public final class AuctionListingService {
     public boolean expire(UUID listingId) {
         return changeStatus(
                 listingId,
+                AuctionListingStatus.ACTIVE,
                 AuctionListingStatus.EXPIRED
         );
     }
 
     public int countActive(UUID sellerUuid) {
         return repository.countActiveBySeller(
-                Objects.requireNonNull(sellerUuid)
+                Objects.requireNonNull(sellerUuid, "sellerUuid")
         );
     }
 
     private boolean changeStatus(
             UUID listingId,
+            AuctionListingStatus expectedStatus,
             AuctionListingStatus newStatus
     ) {
         return repository.updateStatus(
-                Objects.requireNonNull(listingId),
-                AuctionListingStatus.ACTIVE,
+                Objects.requireNonNull(listingId, "listingId"),
+                expectedStatus,
                 newStatus,
                 System.currentTimeMillis()
         );
