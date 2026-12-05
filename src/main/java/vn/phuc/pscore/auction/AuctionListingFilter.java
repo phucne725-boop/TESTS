@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auction;
 
 public enum AuctionListingFilter {
@@ -18,16 +19,17 @@ public enum AuctionListingFilter {
 
             case SINGLE_ITEM ->
                     item.getAmount() == 1
-                    && !item.isNonStackable()
-                    && !item.isShulker();
+                            && !item.isNonStackable()
+                            && !item.isShulker();
 
             case STACK ->
-                    (item.getAmount() == 16 || item.getAmount() == 64)
-                    && !item.isNonStackable()
-                    && !item.isShulker();
+                    item.getAmount() > 1
+                            && !item.isNonStackable()
+                            && !item.isShulker();
 
             case NON_STACKABLE ->
-                    item.isNonStackable() && !item.isShulker();
+                    item.isNonStackable()
+                            && !item.isShulker();
 
             case SHULKER -> item.isShulker();
         };
@@ -35,6 +37,9 @@ public enum AuctionListingFilter {
 
     public AuctionListingFilter next() {
         AuctionListingFilter[] values = values();
-        return values[(ordinal() + 1) % values.length];
+
+        return values[
+                (ordinal() + 1) % values.length
+        ];
     }
 }
