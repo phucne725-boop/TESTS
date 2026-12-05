@@ -526,4 +526,4 @@ public final class PSCore extends JavaPlugin {
 
         return feature;
     }
-            }
+                                   }
