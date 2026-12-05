@@ -176,4 +176,4 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
         }
         plugin = null;
     }
-}
+    }
