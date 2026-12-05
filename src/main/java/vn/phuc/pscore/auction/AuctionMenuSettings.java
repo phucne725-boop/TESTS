@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auction;
 
 public final class AuctionMenuSettings {
@@ -8,6 +9,7 @@ public final class AuctionMenuSettings {
     public static final String MENU_TITLE = "§8Đấu giá";
 
     public static final int PREVIOUS_PAGE_SLOT = 45;
+    public static final int QUICK_BUY_SLOT = 46;
     public static final int FILTER_SLOT = 47;
     public static final int SORT_SLOT = 48;
     public static final int SEARCH_SLOT = 49;
