@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auction;
 
 import vn.phuc.pscore.database.DatabaseManager;
@@ -9,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,11 +20,22 @@ public final class SqliteAuctionListingRepository
     private final DatabaseManager database;
 
     public SqliteAuctionListingRepository(DatabaseManager database) {
-        this.database = database;
+        this.database = Objects.requireNonNull(
+                database,
+                "database"
+        );
     }
 
     @Override
     public void save(AuctionListing listing) {
+        Objects.requireNonNull(listing, "listing");
+
+        if (listing.getStatus() != AuctionListingStatus.ACTIVE) {
+            throw new IllegalArgumentException(
+                    "New auction listings must start as ACTIVE."
+            );
+        }
+
         database.getTransactions().execute(connection -> {
             String sql = """
                     INSERT INTO auction_listings (
@@ -40,17 +53,38 @@ public final class SqliteAuctionListingRepository
             try (PreparedStatement statement =
                          connection.prepareStatement(sql)) {
 
-                statement.setString(1, listing.getListingId().toString());
-                statement.setString(2, listing.getSellerUuid().toString());
+                statement.setString(
+                        1,
+                        listing.getListingId().toString()
+                );
+                statement.setString(
+                        2,
+                        listing.getSellerUuid().toString()
+                );
                 statement.setBytes(
                         3,
                         listing.getItemData().getSerializedItem()
                 );
-                statement.setInt(4, listing.getQuantity());
-                statement.setLong(5, listing.getPrice().getAmount());
-                statement.setString(6, listing.getStatus().name());
-                statement.setLong(7, listing.getCreatedAt());
-                statement.setLong(8, listing.getUpdatedAt());
+                statement.setInt(
+                        4,
+                        listing.getQuantity()
+                );
+                statement.setLong(
+                        5,
+                        listing.getPrice().getAmount()
+                );
+                statement.setString(
+                        6,
+                        listing.getStatus().name()
+                );
+                statement.setLong(
+                        7,
+                        listing.getCreatedAt()
+                );
+                statement.setLong(
+                        8,
+                        listing.getUpdatedAt()
+                );
 
                 statement.executeUpdate();
             }
@@ -61,6 +95,8 @@ public final class SqliteAuctionListingRepository
 
     @Override
     public Optional<AuctionListing> findById(UUID listingId) {
+        Objects.requireNonNull(listingId, "listingId");
+
         String sql = """
                 SELECT *
                 FROM auction_listings
@@ -71,7 +107,10 @@ public final class SqliteAuctionListingRepository
              PreparedStatement statement =
                      connection.prepareStatement(sql)) {
 
-            statement.setString(1, listingId.toString());
+            statement.setString(
+                    1,
+                    listingId.toString()
+            );
 
             try (ResultSet result = statement.executeQuery()) {
                 if (!result.next()) {
@@ -80,6 +119,7 @@ public final class SqliteAuctionListingRepository
 
                 return Optional.of(mapListing(result));
             }
+
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not load auction listing.",
@@ -94,7 +134,7 @@ public final class SqliteAuctionListingRepository
                 SELECT *
                 FROM auction_listings
                 WHERE status = ?
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, listing_id ASC
                 """;
 
         return queryListings(
@@ -107,12 +147,14 @@ public final class SqliteAuctionListingRepository
     public List<AuctionListing> findActiveListingsBySeller(
             UUID sellerUuid
     ) {
+        Objects.requireNonNull(sellerUuid, "sellerUuid");
+
         String sql = """
                 SELECT *
                 FROM auction_listings
                 WHERE seller_uuid = ?
                   AND status = ?
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, listing_id ASC
                 """;
 
         return queryListings(
@@ -124,6 +166,8 @@ public final class SqliteAuctionListingRepository
 
     @Override
     public int countActiveBySeller(UUID sellerUuid) {
+        Objects.requireNonNull(sellerUuid, "sellerUuid");
+
         String sql = """
                 SELECT COUNT(*)
                 FROM auction_listings
@@ -135,15 +179,21 @@ public final class SqliteAuctionListingRepository
              PreparedStatement statement =
                      connection.prepareStatement(sql)) {
 
-            statement.setString(1, sellerUuid.toString());
+            statement.setString(
+                    1,
+                    sellerUuid.toString()
+            );
             statement.setString(
                     2,
                     AuctionListingStatus.ACTIVE.name()
             );
 
             try (ResultSet result = statement.executeQuery()) {
-                return result.next() ? result.getInt(1) : 0;
+                return result.next()
+                        ? result.getInt(1)
+                        : 0;
             }
+
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not count seller auction listings.",
@@ -159,6 +209,17 @@ public final class SqliteAuctionListingRepository
             AuctionListingStatus newStatus,
             long updatedAt
     ) {
+        Objects.requireNonNull(listingId, "listingId");
+        Objects.requireNonNull(expectedStatus, "expectedStatus");
+        Objects.requireNonNull(newStatus, "newStatus");
+
+        if (updatedAt < 0 || !isAllowedTransition(
+                expectedStatus,
+                newStatus
+        )) {
+            return false;
+        }
+
         String sql = """
                 UPDATE auction_listings
                 SET status = ?,
@@ -181,6 +242,25 @@ public final class SqliteAuctionListingRepository
         });
     }
 
+    private boolean isAllowedTransition(
+            AuctionListingStatus from,
+            AuctionListingStatus to
+    ) {
+        return switch (from) {
+            case ACTIVE ->
+                    to == AuctionListingStatus.RESERVED
+                            || to == AuctionListingStatus.SOLD
+                            || to == AuctionListingStatus.CANCELLED
+                            || to == AuctionListingStatus.EXPIRED;
+
+            case RESERVED ->
+                    to == AuctionListingStatus.ACTIVE
+                            || to == AuctionListingStatus.SOLD;
+
+            case SOLD, CANCELLED, EXPIRED -> false;
+        };
+    }
+
     private List<AuctionListing> queryListings(
             String sql,
             String... parameters
@@ -191,8 +271,13 @@ public final class SqliteAuctionListingRepository
              PreparedStatement statement =
                      connection.prepareStatement(sql)) {
 
-            for (int index = 0; index < parameters.length; index++) {
-                statement.setString(index + 1, parameters[index]);
+            for (int index = 0;
+                 index < parameters.length;
+                 index++) {
+                statement.setString(
+                        index + 1,
+                        parameters[index]
+                );
             }
 
             try (ResultSet result = statement.executeQuery()) {
@@ -202,6 +287,7 @@ public final class SqliteAuctionListingRepository
             }
 
             return List.copyOf(listings);
+
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not load auction listings.",
@@ -241,4 +327,4 @@ public final class SqliteAuctionListingRepository
                 result.getLong("updated_at")
         );
     }
-                                 }
+}
