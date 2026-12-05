@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auction;
 
 import org.bukkit.Bukkit;
@@ -15,8 +16,13 @@ import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.auction.escrow.AuctionEscrowRecord;
 import vn.phuc.pscore.auction.escrow.AuctionEscrowState;
 import vn.phuc.pscore.auction.escrow.AuctionListingEscrowStore;
+import vn.phuc.pscore.auction.purchase.AuctionPurchaseRequest;
+import vn.phuc.pscore.auction.purchase.AuctionPurchaseResult;
+import vn.phuc.pscore.auction.purchase.AuctionPurchaseService;
+import vn.phuc.pscore.auction.purchase.AuctionPurchaseStatus;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.economy.MoneyParser;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.Map;
 import java.util.UUID;
@@ -27,6 +33,7 @@ public final class AuctionMenuController implements Listener {
     private final PSCore plugin;
     private final AuctionListingService listingService;
     private final AuctionListingEscrowStore escrowStore;
+    private final AuctionPurchaseService purchaseService;
     private final AuctionMenuRenderer renderer;
 
     private final Map<UUID, AuctionMenuSession> sessions =
@@ -41,14 +48,19 @@ public final class AuctionMenuController implements Listener {
     private final Map<UUID, UUID> pendingCancellation =
             new ConcurrentHashMap<>();
 
+    private final Map<UUID, UUID> pendingPurchases =
+            new ConcurrentHashMap<>();
+
     public AuctionMenuController(
             PSCore plugin,
             AuctionListingService listingService,
-            AuctionListingEscrowStore escrowStore
+            AuctionListingEscrowStore escrowStore,
+            AuctionPurchaseService purchaseService
     ) {
         this.plugin = plugin;
         this.listingService = listingService;
         this.escrowStore = escrowStore;
+        this.purchaseService = purchaseService;
         this.renderer = new AuctionMenuRenderer(listingService);
     }
 
@@ -69,12 +81,23 @@ public final class AuctionMenuController implements Listener {
         }
 
         sessions.put(player.getUniqueId(), session);
+
+        plugin.getSoundService().play(
+                player,
+                SoundCue.GUI_OPEN
+        );
+
         show(player, session);
     }
 
     private ParsedSearch parseSearch(String rawQuery) {
-        String query = rawQuery == null ? "" : rawQuery.trim();
-        String normalized = query.toLowerCase(java.util.Locale.ROOT);
+        String query = rawQuery == null
+                ? ""
+                : rawQuery.trim();
+
+        String normalized = query.toLowerCase(
+                java.util.Locale.ROOT
+        );
 
         String[] prefixes = {
                 "single item",
@@ -115,7 +138,10 @@ public final class AuctionMenuController implements Listener {
             }
         }
 
-        return new ParsedSearch(AuctionListingFilter.ALL, query);
+        return new ParsedSearch(
+                AuctionListingFilter.ALL,
+                query
+        );
     }
 
     public void refresh(Player player) {
@@ -132,13 +158,16 @@ public final class AuctionMenuController implements Listener {
         pendingSells.clear();
         awaitingSearch.clear();
         pendingCancellation.clear();
+        pendingPurchases.clear();
     }
 
     private void show(
             Player player,
             AuctionMenuSession session
     ) {
-        player.openInventory(renderer.render(player, session));
+        player.openInventory(
+                renderer.render(player, session)
+        );
     }
 
     @EventHandler
@@ -155,8 +184,10 @@ public final class AuctionMenuController implements Listener {
             return;
         }
 
-        if (!holder.getPlayerUuid().equals(player.getUniqueId())
-                || event.getClickedInventory() != top) {
+        if (event.getClickedInventory() != top
+                || !holder.getPlayerUuid().equals(
+                        player.getUniqueId()
+                )) {
             return;
         }
 
@@ -169,9 +200,20 @@ public final class AuctionMenuController implements Listener {
 
         int slot = event.getRawSlot();
 
-        holder.getAction(slot).ifPresent(action ->
-                handleAction(player, session, holder, slot, action)
-        );
+        holder.getAction(slot).ifPresent(action -> {
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.GUI_CLICK
+            );
+
+            handleAction(
+                    player,
+                    session,
+                    holder,
+                    slot,
+                    action
+            );
+        });
     }
 
     @EventHandler
@@ -218,6 +260,7 @@ public final class AuctionMenuController implements Listener {
         pendingSells.remove(playerId);
         awaitingSearch.remove(playerId);
         pendingCancellation.remove(playerId);
+        pendingPurchases.remove(playerId);
     }
 
     private void handleAction(
@@ -289,13 +332,23 @@ public final class AuctionMenuController implements Listener {
                 return;
             }
 
+            case TOGGLE_QUICK_BUY -> {
+                session.toggleQuickBuy();
+
+                player.sendMessage(
+                        session.isQuickBuyEnabled()
+                                ? "§aQuick Buy đã bật."
+                                : "§eQuick Buy đã tắt."
+                );
+            }
+
             case CLOSE -> {
                 player.closeInventory();
                 return;
             }
 
             case REFRESH -> {
-                // Re-render the latest database state.
+                // Render lại dữ liệu mới nhất từ SQLite.
             }
 
             case LISTING -> {
@@ -304,7 +357,11 @@ public final class AuctionMenuController implements Listener {
                             == AuctionMenuType.OWN_LISTINGS) {
                         handleOwnListingClick(player, listingId);
                     } else {
-                        showListingInformation(player, listingId);
+                        showListingInformation(
+                                player,
+                                listingId,
+                                session
+                        );
                     }
                 });
                 return;
@@ -322,14 +379,20 @@ public final class AuctionMenuController implements Listener {
             player.sendMessage(
                     "§cBạn cần cầm vật phẩm muốn bán ở tay chính."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
-        if (listingService.countActive(player.getUniqueId())
-                >= AuctionListingService.NORMAL_LISTING_LIMIT) {
+        int limit = listingService.getListingLimit(
+                player.getUniqueId()
+        );
+
+        if (listingService.countActive(player.getUniqueId()) >= limit) {
             player.sendMessage(
-                    "§cBạn đã đạt giới hạn tin đăng AH."
+                    "§cBạn đã đạt giới hạn "
+                            + limit + " tin đăng AH."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
@@ -368,6 +431,7 @@ public final class AuctionMenuController implements Listener {
             player.sendMessage(
                     "§cGiá không hợp lệ. Mở /ah để thử lại."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
@@ -382,14 +446,19 @@ public final class AuctionMenuController implements Listener {
             player.sendMessage(
                     "§cVật phẩm ở tay đã thay đổi. Chưa tạo tin đăng."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
-        if (listingService.countActive(player.getUniqueId())
-                >= AuctionListingService.NORMAL_LISTING_LIMIT) {
+        int limit = listingService.getListingLimit(
+                player.getUniqueId()
+        );
+
+        if (listingService.countActive(player.getUniqueId()) >= limit) {
             player.sendMessage(
-                    "§cBạn đã đạt giới hạn tin đăng AH."
+                    "§cBạn đã đạt giới hạn " + limit + " tin đăng AH."
             );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
@@ -398,8 +467,6 @@ public final class AuctionMenuController implements Listener {
                     AuctionItemData.fromItemStack(original);
 
             UUID listingId = UUID.randomUUID();
-            UUID escrowId = UUID.randomUUID();
-
             long now = System.currentTimeMillis();
 
             AuctionListing listing = new AuctionListing(
@@ -414,7 +481,7 @@ public final class AuctionMenuController implements Listener {
             );
 
             AuctionEscrowRecord escrow = new AuctionEscrowRecord(
-                    escrowId,
+                    UUID.randomUUID(),
                     listingId,
                     player.getUniqueId(),
                     itemData.getSerializedItem(),
@@ -423,10 +490,8 @@ public final class AuctionMenuController implements Listener {
                     now
             );
 
-            // Listing, journal and item escrow are committed together.
             escrowStore.create(listing, escrow);
 
-            // Remove the stack only after the database transaction succeeds.
             player.getInventory().setItemInMainHand(
                     new ItemStack(Material.AIR)
             );
@@ -442,10 +507,26 @@ public final class AuctionMenuController implements Listener {
                             )
             );
 
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.SUCCESS
+            );
+
+            AuctionMenuSession session =
+                    sessions.get(player.getUniqueId());
+
+            if (session != null) {
+                show(player, session);
+            }
+
         } catch (RuntimeException exception) {
             player.sendMessage(
                     "§cKhông thể tạo tin đăng: "
                             + safeMessage(exception)
+            );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
             );
         }
     }
@@ -468,10 +549,17 @@ public final class AuctionMenuController implements Listener {
             return;
         }
 
+        if (query.length() > 64) {
+            player.sendMessage(
+                    "§cTừ khóa tìm kiếm tối đa 64 ký tự."
+            );
+            show(player, session);
+            return;
+        }
+
         session.setMenuType(
                 AuctionMenuType.PUBLIC_LISTINGS
         );
-
         session.setSearchQuery(query);
         show(player, session);
     }
@@ -484,7 +572,9 @@ public final class AuctionMenuController implements Listener {
                 listingService.findListing(listingId).orElse(null);
 
         if (listing == null
-                || !listing.getSellerUuid().equals(player.getUniqueId())
+                || !listing.getSellerUuid().equals(
+                        player.getUniqueId()
+                )
                 || !listing.isActive()) {
 
             pendingCancellation.remove(player.getUniqueId());
@@ -532,14 +622,19 @@ public final class AuctionMenuController implements Listener {
 
             if (cancelled) {
                 player.sendMessage(
-                        "§aĐã hủy tin. Vật phẩm được chuyển vào kho claim an toàn."
+                        "§aĐã hủy tin. Vật phẩm đã được chuyển vào kho claim."
                 );
-                player.sendMessage(
-                        "§7Giao diện nhận vật phẩm sẽ được nối ở Batch 12."
+                plugin.getSoundService().play(
+                        player,
+                        SoundCue.SUCCESS
                 );
             } else {
                 player.sendMessage(
                         "§cTin đã thay đổi hoặc không còn hoạt động."
+                );
+                plugin.getSoundService().play(
+                        player,
+                        SoundCue.FAILURE
                 );
             }
 
@@ -548,6 +643,10 @@ public final class AuctionMenuController implements Listener {
                     "§cKhông thể hủy tin: "
                             + safeMessage(exception)
             );
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
         }
 
         refresh(player);
@@ -555,43 +654,150 @@ public final class AuctionMenuController implements Listener {
 
     private void showListingInformation(
             Player player,
+            UUID listingId,
+            AuctionMenuSession session
+    ) {
+        AuctionListing listing =
+                listingService.findListing(listingId).orElse(null);
+
+        if (listing == null || !listing.isActive()) {
+            player.sendMessage(
+                    "§cTin đăng không còn khả dụng."
+            );
+            refresh(player);
+            return;
+        }
+
+        if (listing.getSellerUuid().equals(player.getUniqueId())) {
+            player.sendMessage(
+                    "§cBạn không thể mua tin đăng của chính mình."
+            );
+            return;
+        }
+
+        if (session.isQuickBuyEnabled()) {
+            purchaseListing(player, listingId);
+            return;
+        }
+
+        UUID previous = pendingPurchases.put(
+                player.getUniqueId(),
+                listingId
+        );
+
+        if (listingId.equals(previous)) {
+            pendingPurchases.remove(
+                    player.getUniqueId(),
+                    listingId
+            );
+            purchaseListing(player, listingId);
+            return;
+        }
+
+        Bukkit.getScheduler().runTaskLater(
+                plugin,
+                () -> pendingPurchases.remove(
+                        player.getUniqueId(),
+                        listingId
+                ),
+                100L
+        );
+
+        player.sendMessage("§6===== Tin đăng AH =====");
+        player.sendMessage(
+                "§7Vật phẩm: §f"
+                        + AuctionMenuText.materialName(
+                                listing.getItemData().getMaterialKey()
+                        )
+        );
+        player.sendMessage(
+                "§7Số lượng: §f" + listing.getQuantity()
+        );
+        player.sendMessage(
+                "§7Giá: §a"
+                        + AuctionMenuText.formatMoney(
+                                listing.getPrice().getAmount()
+                        )
+        );
+        player.sendMessage(
+                "§eNhấn lại cùng tin đăng trong 5 giây để mua."
+        );
+    }
+
+    private void purchaseListing(
+            Player player,
             UUID listingId
     ) {
-        listingService.findListing(listingId).ifPresentOrElse(
-                listing -> {
-                    player.sendMessage("§6===== Tin đăng AH =====");
+        if (!player.isOnline()) {
+            return;
+        }
 
-                    player.sendMessage(
-                            "§7Vật phẩm: §f"
-                                    + AuctionMenuText.materialName(
-                                            listing.getItemData()
-                                                    .getMaterialKey()
-                                    )
+        try {
+            AuctionPurchaseResult result =
+                    purchaseService.purchase(
+                            AuctionPurchaseRequest.create(
+                                    listingId,
+                                    player.getUniqueId()
+                            )
                     );
 
-                    player.sendMessage(
-                            "§7Số lượng: §f" + listing.getQuantity()
-                    );
+            if (result.successful()) {
+                player.sendMessage(
+                        "§aMua vật phẩm thành công!"
+                );
 
+                if (result.record() != null) {
                     player.sendMessage(
-                            "§7Giá: §a"
+                            "§7Đã thanh toán: §e"
                                     + AuctionMenuText.formatMoney(
-                                            listing.getPrice().getAmount()
+                                            result.record().price()
                                     )
                     );
+                }
 
-                    player.sendMessage(
-                            "§7Mã tin: §f" + listing.getListingId()
-                    );
+                plugin.getSoundService().play(
+                        player,
+                        SoundCue.SUCCESS
+                );
 
-                    player.sendMessage(
-                            "§7Chức năng mua sẽ được nối ở Batch 12."
-                    );
-                },
-                () -> player.sendMessage(
-                        "§cTin đăng không còn tồn tại."
-                )
-        );
+            } else if (result.status()
+                    == AuctionPurchaseStatus.NEEDS_REVIEW
+                    || result.status()
+                    == AuctionPurchaseStatus.PENDING) {
+
+                player.sendMessage(
+                        "§eGiao dịch đang cần đối soát. "
+                                + "Vui lòng không thử mua lại tin này."
+                );
+                player.sendMessage(
+                        "§7Thông tin: " + result.message()
+                );
+
+            } else {
+                player.sendMessage(
+                        "§cKhông thể mua vật phẩm: "
+                                + result.message()
+                );
+
+                plugin.getSoundService().play(
+                        player,
+                        SoundCue.FAILURE
+                );
+            }
+
+        } catch (RuntimeException exception) {
+            player.sendMessage(
+                    "§cGiao dịch gặp lỗi: "
+                            + safeMessage(exception)
+            );
+
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+        }
+
+        refresh(player);
     }
 
     private boolean isCancel(String input) {
@@ -625,4 +831,4 @@ public final class AuctionMenuController implements Listener {
             return item.clone();
         }
     }
-            }
+}
