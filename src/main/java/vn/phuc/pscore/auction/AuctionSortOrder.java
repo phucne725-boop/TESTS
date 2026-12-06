@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auction;
 
 import java.util.Comparator;
@@ -24,7 +23,8 @@ public enum AuctionSortOrder {
         return switch (this) {
             case CHEAPEST ->
                     Comparator.comparingLong(
-                            listing -> listing.getPrice().getAmount()
+                            (AuctionListing listing) ->
+                                    listing.getPrice().getAmount()
                     ).thenComparing(newestFirst);
 
             case HIGHEST ->
