@@ -20,6 +20,7 @@ public record AuctionPurchaseRecord(
         AuctionPurchaseStatus status,
         AuctionPurchaseStage stage,
         boolean rollbackRequested,
+        AuctionPurchaseRollbackStage rollbackStage,
         String lastError,
         long createdAt,
         long updatedAt
@@ -33,6 +34,7 @@ public record AuctionPurchaseRecord(
         Objects.requireNonNull(itemData, "itemData");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(stage, "stage");
+        Objects.requireNonNull(rollbackStage, "rollbackStage");
 
         if (itemType.isBlank()) {
             throw new IllegalArgumentException("itemType cannot be blank");
@@ -58,6 +60,7 @@ public record AuctionPurchaseRecord(
                 status,
                 Objects.requireNonNull(newStage, "newStage"),
                 rollbackRequested,
+                rollbackStage,
                 lastError,
                 timestamp
         );
@@ -71,7 +74,22 @@ public record AuctionPurchaseRecord(
                 AuctionPurchaseStatus.PENDING,
                 stage,
                 true,
+                rollbackStage,
                 Objects.requireNonNullElse(reason, "Rollback requested"),
+                timestamp
+        );
+    }
+
+    public AuctionPurchaseRecord withRollbackStage(
+            AuctionPurchaseRollbackStage newStage,
+            long timestamp
+    ) {
+        return copy(
+                status,
+                stage,
+                rollbackRequested,
+                Objects.requireNonNull(newStage, "newStage"),
+                lastError,
                 timestamp
         );
     }
@@ -84,6 +102,7 @@ public record AuctionPurchaseRecord(
                 status,
                 stage,
                 rollbackRequested,
+                rollbackStage,
                 Objects.requireNonNullElse(error, ""),
                 timestamp
         );
@@ -97,6 +116,7 @@ public record AuctionPurchaseRecord(
                 Objects.requireNonNull(newStatus, "newStatus"),
                 stage,
                 false,
+                rollbackStage,
                 lastError,
                 timestamp
         );
@@ -106,6 +126,7 @@ public record AuctionPurchaseRecord(
             AuctionPurchaseStatus newStatus,
             AuctionPurchaseStage newStage,
             boolean newRollbackRequested,
+            AuctionPurchaseRollbackStage newRollbackStage,
             String newLastError,
             long timestamp
     ) {
@@ -121,6 +142,7 @@ public record AuctionPurchaseRecord(
                 newStatus,
                 newStage,
                 newRollbackRequested,
+                newRollbackStage,
                 newLastError,
                 createdAt,
                 Math.max(timestamp, createdAt)
@@ -140,6 +162,12 @@ public record AuctionPurchaseRecord(
     }
 
     public boolean reached(AuctionPurchaseStage checkpoint) {
+        Objects.requireNonNull(checkpoint, "checkpoint");
         return stage.ordinal() >= checkpoint.ordinal();
+    }
+
+    public boolean reached(AuctionPurchaseRollbackStage checkpoint) {
+        Objects.requireNonNull(checkpoint, "checkpoint");
+        return rollbackStage.ordinal() >= checkpoint.ordinal();
     }
 }
