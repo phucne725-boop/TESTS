@@ -4,36 +4,69 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryMatcher;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryService;
+import vn.phuc.pscore.auction.order.delivery.SqliteOrderDeliveryRepository;
 
 import java.util.Objects;
 
-/**
- * Registers the player order board and its expiration/refund task.
- */
-public final class OrderFeatureModule implements PSCore.FeatureModule {
+public final class OrderFeatureModule
+        implements PSCore.FeatureModule {
 
     private OrderMenuController controller;
-    private BukkitTask expirationTask;
+    private BukkitTask maintenanceTask;
 
     @Override
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
 
-        OrderService service = new OrderService(
-                new SqliteOrderRepository(plugin.getDatabaseManager()),
+        OrderService orderService = new OrderService(
+                new SqliteOrderRepository(
+                        plugin.getDatabaseManager()
+                ),
                 OrderMenuRenderer.PAGE_SIZE
         );
 
-        // Hoàn tiền các đơn đã hết hạn trước khi mở hệ thống.
-        int expired = service.expireDueOrders(System.currentTimeMillis());
+        OrderDeliveryService deliveryService =
+                new OrderDeliveryService(
+                        new SqliteOrderDeliveryRepository(
+                                plugin.getDatabaseManager()
+                        ),
+                        new OrderDeliveryMatcher(),
+                        orderService
+                );
 
-        if (expired > 0) {
-            plugin.getLogger().info(
-                    "Expired and refunded " + expired + " player orders."
+        /*
+         * Khôi phục trạng thái trước khi chạy kiểm tra hết hạn.
+         * Đơn có delivery chưa được xử lý sẽ không bị hoàn escrow tự động.
+         */
+        try {
+            deliveryService.recoverPending();
+
+        } catch (RuntimeException exception) {
+            throw new IllegalStateException(
+                    "Could not recover pending order deliveries.",
+                    exception
             );
         }
 
-        controller = new OrderMenuController(plugin, service);
+        int expired = orderService.expireDueOrders(
+                System.currentTimeMillis()
+        );
+
+        if (expired > 0) {
+            plugin.getLogger().info(
+                    "Expired and refunded "
+                            + expired
+                            + " player orders."
+            );
+        }
+
+        controller = new OrderMenuController(
+                plugin,
+                orderService,
+                deliveryService
+        );
 
         Bukkit.getPluginManager().registerEvents(
                 controller,
@@ -48,35 +81,65 @@ public final class OrderFeatureModule implements PSCore.FeatureModule {
             );
         }
 
-        command.setExecutor(new OrderCommand(controller));
+        command.setExecutor(
+                new OrderCommand(controller)
+        );
 
-        // Kiểm tra đơn hết hạn định kỳ mỗi 5 phút.
-        expirationTask = Bukkit.getScheduler().runTaskTimer(
+        maintenanceTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
-                () -> {
-                    try {
-                        service.expireDueOrders(
-                                System.currentTimeMillis()
-                        );
-                    } catch (RuntimeException exception) {
-                        plugin.getLogger().severe(
-                                "Could not expire player orders: "
-                                        + exception.getMessage()
-                        );
-                    }
-                },
+                () -> runMaintenance(
+                        plugin,
+                        orderService,
+                        deliveryService
+                ),
                 6000L,
                 6000L
         );
 
-        plugin.getLogger().info("Order House module enabled.");
+        plugin.getLogger().info(
+                "Order House module enabled."
+        );
+    }
+
+    private void runMaintenance(
+            PSCore plugin,
+            OrderService orderService,
+            OrderDeliveryService deliveryService
+    ) {
+        try {
+            deliveryService.recoverPending();
+
+            int expired = orderService.expireDueOrders(
+                    System.currentTimeMillis()
+            );
+
+            if (expired > 0) {
+                plugin.getLogger().info(
+                        "Expired and refunded "
+                                + expired
+                                + " player orders."
+                );
+            }
+
+        } catch (RuntimeException exception) {
+            plugin.getLogger().severe(
+                    "Order maintenance failed: "
+                            + exception.getMessage()
+            );
+
+            plugin.getLogger().log(
+                    java.util.logging.Level.SEVERE,
+                    "Order maintenance stack trace",
+                    exception
+            );
+        }
     }
 
     @Override
     public void disable() {
-        if (expirationTask != null) {
-            expirationTask.cancel();
-            expirationTask = null;
+        if (maintenanceTask != null) {
+            maintenanceTask.cancel();
+            maintenanceTask = null;
         }
 
         if (controller != null) {
@@ -84,4 +147,4 @@ public final class OrderFeatureModule implements PSCore.FeatureModule {
             controller = null;
         }
     }
-}
+        }
