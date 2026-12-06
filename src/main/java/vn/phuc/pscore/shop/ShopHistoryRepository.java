@@ -1,7 +1,5 @@
 package vn.phuc.pscore.shop;
 
-import org.bukkit.Material;
-import vn.phuc.pscore.database.DatabaseException;
 import vn.phuc.pscore.database.DatabaseManager;
 
 import java.sql.Connection;
@@ -19,26 +17,88 @@ public final class ShopHistoryRepository {
     private final DatabaseManager database;
 
     public ShopHistoryRepository(DatabaseManager database) {
-        this.database = Objects.requireNonNull(database);
+        this.database = Objects.requireNonNull(
+                database,
+                "database"
+        );
     }
 
     public void record(
             UUID playerId,
             String playerName,
-            Material material,
+            org.bukkit.Material material,
             int amount,
             long unitPrice
     ) {
+        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(material, "material");
+
+        if (playerName == null || playerName.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Player name is required."
+            );
+        }
+
         if (amount <= 0 || unitPrice <= 0) {
             throw new IllegalArgumentException(
                     "Amount and unit price must be positive."
             );
         }
 
-        long total = Math.multiplyExact(unitPrice, amount);
+        long total = Math.multiplyExact(
+                unitPrice,
+                amount
+        );
 
+        UUID purchaseId = UUID.randomUUID();
+
+        long createdAtSeconds = Instant.now().getEpochSecond();
+        long createdAtMillis = createdAtSeconds * 1000L;
+
+        /*
+         * Ghi lịch sử Shop cũ và History chung trong cùng transaction.
+         * Nếu một trong hai câu lệnh lỗi, cả hai đều rollback.
+         */
+        database.getTransactions().execute(connection -> {
+            insertLegacyHistory(
+                    connection,
+                    purchaseId,
+                    playerId,
+                    playerName,
+                    material,
+                    amount,
+                    unitPrice,
+                    total,
+                    createdAtSeconds
+            );
+
+            insertUnifiedHistory(
+                    connection,
+                    purchaseId,
+                    playerId,
+                    material,
+                    amount,
+                    total,
+                    createdAtMillis
+            );
+
+            return null;
+        });
+    }
+
+    private void insertLegacyHistory(
+            Connection connection,
+            UUID purchaseId,
+            UUID playerId,
+            String playerName,
+            org.bukkit.Material material,
+            int amount,
+            long unitPrice,
+            long total,
+            long createdAt
+    ) throws SQLException {
         String sql = """
-                INSERT INTO shop_purchase_history(
+                INSERT INTO shop_purchase_history (
                     purchase_id,
                     player_uuid,
                     player_name,
@@ -48,49 +108,87 @@ public final class ShopHistoryRepository {
                     total_price,
                     created_at
                 )
-                VALUES(?,?,?,?,?,?,?,?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """;
 
-        try (
-                Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)
-        ) {
-            statement.setString(1, UUID.randomUUID().toString());
+        try (PreparedStatement statement =
+                     connection.prepareStatement(sql)) {
+            statement.setString(1, purchaseId.toString());
             statement.setString(2, playerId.toString());
             statement.setString(3, playerName);
             statement.setString(4, material.name());
             statement.setInt(5, amount);
             statement.setLong(6, unitPrice);
             statement.setLong(7, total);
-            statement.setLong(8, Instant.now().getEpochSecond());
-
+            statement.setLong(8, createdAt);
             statement.executeUpdate();
-
-        } catch (SQLException exception) {
-            throw new DatabaseException(
-                    "Could not save shop purchase history.",
-                    exception
-            );
         }
     }
 
-    public List<String> recent(UUID playerId, int limit) {
+    private void insertUnifiedHistory(
+            Connection connection,
+            UUID purchaseId,
+            UUID playerId,
+            org.bukkit.Material material,
+            int amount,
+            long total,
+            long occurredAt
+    ) throws SQLException {
+        String sql = """
+                INSERT OR IGNORE INTO player_history (
+                    history_id,
+                    player_uuid,
+                    category,
+                    title,
+                    details,
+                    amount,
+                    occurred_at
+                )
+                VALUES (?, ?, 'SHOP', ?, ?, ?, ?)
+                """;
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement(sql)) {
+            statement.setString(1, purchaseId.toString());
+            statement.setString(2, playerId.toString());
+            statement.setString(3, "Mua vật phẩm trong Shop");
+            statement.setString(
+                    4,
+                    "Đã mua " + amount + "x "
+                            + material.name()
+                            + " với tổng giá " + total + "$"
+            );
+            statement.setLong(5, total);
+            statement.setLong(6, occurredAt);
+            statement.executeUpdate();
+        }
+    }
+
+    public List<String> recent(
+            UUID playerId,
+            int limit
+    ) {
+        Objects.requireNonNull(playerId, "playerId");
+
         String sql = """
                 SELECT material_key, amount, total_price, created_at
                 FROM shop_purchase_history
                 WHERE player_uuid = ?
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, purchase_id DESC
                 LIMIT ?
                 """;
 
         List<String> rows = new ArrayList<>();
 
-        try (
-                Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)
-        ) {
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(sql)) {
+
             statement.setString(1, playerId.toString());
-            statement.setInt(2, Math.max(1, Math.min(50, limit)));
+            statement.setInt(
+                    2,
+                    Math.max(1, Math.min(50, limit))
+            );
 
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
@@ -111,10 +209,10 @@ public final class ShopHistoryRepository {
             return List.copyOf(rows);
 
         } catch (SQLException exception) {
-            throw new DatabaseException(
+            throw new IllegalStateException(
                     "Could not load shop history.",
                     exception
             );
         }
     }
-}
+            }
