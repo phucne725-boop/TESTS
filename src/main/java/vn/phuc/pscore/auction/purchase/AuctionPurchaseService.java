@@ -9,12 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/**
- * Executes AH purchases as a durable, retryable transaction.
- * Every external side effect is idempotent and followed by a database
- * checkpoint. A crash between the side effect and checkpoint is safe because
- * the same operation is replayed with the same transaction UUID.
- */
+/** Executes AH purchases as a durable, retryable transaction. */
 public final class AuctionPurchaseService {
 
     private static final int RECOVERY_LIMIT = 1000;
@@ -30,10 +25,7 @@ public final class AuctionPurchaseService {
     ) {
         this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.history = Objects.requireNonNull(history, "history");
-        this.lockManager = Objects.requireNonNull(
-                lockManager,
-                "lockManager"
-        );
+        this.lockManager = Objects.requireNonNull(lockManager, "lockManager");
     }
 
     public AuctionPurchaseResult purchase(AuctionPurchaseRequest request) {
@@ -57,6 +49,18 @@ public final class AuctionPurchaseService {
                 return executeNewPurchase(request);
             }
         } catch (Exception exception) {
+            Optional<AuctionPurchaseRecord> saved = findSafely(request.requestId());
+            if (saved.isPresent()
+                    && saved.get().status() == AuctionPurchaseStatus.PENDING) {
+                return AuctionPurchaseResult.pending(
+                        "Purchase was interrupted and will be recovered: "
+                                + safeMessage(exception),
+                        saved.get()
+                );
+            }
+            if (saved.isPresent()) {
+                return resultForExisting(saved.get());
+            }
             return AuctionPurchaseResult.failure(
                     "Could not start purchase: " + safeMessage(exception)
             );
@@ -85,9 +89,7 @@ public final class AuctionPurchaseService {
             return AuctionPurchaseResult.failure("Listing does not exist.");
         }
         if (!listing.listingId().equals(request.listingId())) {
-            return AuctionPurchaseResult.failure(
-                    "Listing identifier mismatch."
-            );
+            return AuctionPurchaseResult.failure("Listing identifier mismatch.");
         }
         if (listing.sellerId().equals(request.buyerId())) {
             return AuctionPurchaseResult.failure(
@@ -109,6 +111,7 @@ public final class AuctionPurchaseService {
                 AuctionPurchaseStatus.PENDING,
                 AuctionPurchaseStage.CREATED,
                 false,
+                AuctionPurchaseRollbackStage.NONE,
                 "",
                 now,
                 now
@@ -129,7 +132,20 @@ public final class AuctionPurchaseService {
             );
         }
 
-        return continuePurchase(record);
+        try {
+            return continuePurchase(record);
+        } catch (Exception exception) {
+            AuctionPurchaseRecord latest = findSafely(request.requestId())
+                    .orElse(record);
+            if (latest.status() == AuctionPurchaseStatus.PENDING) {
+                return keepPending(
+                        latest,
+                        "Purchase was interrupted; recovery will retry: "
+                                + safeMessage(exception)
+                );
+            }
+            return resultForExisting(latest);
+        }
     }
 
     private AuctionPurchaseResult continuePurchase(
@@ -144,15 +160,18 @@ public final class AuctionPurchaseService {
             return completeRollback(record);
         }
 
-        ItemStack item;
-        try {
-            item = deserializeItem(record);
-        } catch (Exception exception) {
-            return markNeedsReview(
-                    record,
-                    "Stored purchase item cannot be decoded: "
-                            + safeMessage(exception)
-            );
+        ItemStack item = null;
+        if (record.stage().ordinal()
+                <= AuctionPurchaseStage.ITEM_DELIVERY_STARTED.ordinal()) {
+            try {
+                item = deserializeItem(record);
+            } catch (Exception exception) {
+                return markNeedsReview(
+                        record,
+                        "Stored purchase item cannot be decoded: "
+                                + safeMessage(exception)
+                );
+            }
         }
 
         while (true) {
@@ -180,12 +199,15 @@ public final class AuctionPurchaseService {
                                 "Listing is no longer available."
                         );
                     }
-                    record = checkpoint(record,
-                            AuctionPurchaseStage.LISTING_RESERVED);
+                    AuctionPurchaseRecord checkpointBase = record;
+                    record = checkpoint(
+                            record,
+                            AuctionPurchaseStage.LISTING_RESERVED
+                    );
                     if (record == null) {
                         return pendingResult(
-                                initialRecord,
-                                "Reservation completed; checkpoint will be retried."
+                                checkpointBase,
+                                "Listing was reserved; its checkpoint will be retried."
                         );
                     }
                 }
@@ -212,17 +234,35 @@ public final class AuctionPurchaseService {
                                 "Buyer payment failed or the balance is insufficient."
                         );
                     }
-                    record = checkpoint(record,
-                            AuctionPurchaseStage.BUYER_DEBITED);
+                    AuctionPurchaseRecord checkpointBase = record;
+                    record = checkpoint(
+                            record,
+                            AuctionPurchaseStage.BUYER_DEBITED
+                    );
                     if (record == null) {
                         return pendingResult(
-                                initialRecord,
-                                "Payment completed; checkpoint will be retried."
+                                checkpointBase,
+                                "Payment completed; its checkpoint will be retried."
                         );
                     }
                 }
 
                 case BUYER_DEBITED -> {
+                    /* Persist intent before touching the player's inventory. */
+                    AuctionPurchaseRecord checkpointBase = record;
+                    record = checkpoint(
+                            record,
+                            AuctionPurchaseStage.ITEM_DELIVERY_STARTED
+                    );
+                    if (record == null) {
+                        return pendingResult(
+                                checkpointBase,
+                                "Payment completed; item delivery has not started yet."
+                        );
+                    }
+                }
+
+                case ITEM_DELIVERY_STARTED -> {
                     boolean delivered;
                     try {
                         delivered = gateway.deliverItem(
@@ -231,9 +271,10 @@ public final class AuctionPurchaseService {
                                 record.requestId()
                         );
                     } catch (Exception exception) {
-                        return keepPending(
+                        /* A thrown delivery operation has an uncertain outcome. */
+                        return markNeedsReview(
                                 record,
-                                "Item delivery result is unknown: "
+                                "Item delivery result is uncertain. No refund was issued: "
                                         + safeMessage(exception)
                         );
                     }
@@ -244,14 +285,46 @@ public final class AuctionPurchaseService {
                                 "Could not deliver the item. The buyer will be refunded."
                         );
                     }
-                    record = checkpoint(record,
-                            AuctionPurchaseStage.ITEM_DELIVERED);
-                    if (record == null) {
+
+                    AuctionPurchaseRecord deliveredCheckpoint = checkpoint(
+                            record,
+                            AuctionPurchaseStage.ITEM_DELIVERED
+                    );
+                    if (deliveredCheckpoint == null) {
+                        /*
+                         * The inventory change succeeded but its database checkpoint
+                         * did not. Remove the tagged delivery before allowing the
+                         * player to continue. If removal cannot be verified, stop for
+                         * manual review rather than risk delivering or refunding twice.
+                         */
+                        try {
+                            boolean reclaimed = gateway.reclaimDeliveredItem(
+                                    record.buyerId(),
+                                    item,
+                                    record.requestId()
+                            );
+                            if (!reclaimed) {
+                                return markNeedsReview(
+                                        record,
+                                        "Item was delivered but its checkpoint failed, "
+                                                + "and the item could not be safely reclaimed."
+                                );
+                            }
+                        } catch (Exception exception) {
+                            return markNeedsReview(
+                                    record,
+                                    "Item delivery checkpoint failed and cleanup is uncertain: "
+                                            + safeMessage(exception)
+                            );
+                        }
+
                         return pendingResult(
-                                initialRecord,
-                                "Item delivered; checkpoint will be retried."
+                                record,
+                                "Item was safely removed after a checkpoint failure; "
+                                        + "delivery will be retried during recovery."
                         );
                     }
+                    record = deliveredCheckpoint;
                 }
 
                 case ITEM_DELIVERED -> {
@@ -276,12 +349,15 @@ public final class AuctionPurchaseService {
                                 "Could not credit the seller. The purchase will be rolled back."
                         );
                     }
-                    record = checkpoint(record,
-                            AuctionPurchaseStage.SELLER_CREDITED);
+                    AuctionPurchaseRecord checkpointBase = record;
+                    record = checkpoint(
+                            record,
+                            AuctionPurchaseStage.SELLER_CREDITED
+                    );
                     if (record == null) {
                         return pendingResult(
-                                initialRecord,
-                                "Seller payment completed; checkpoint will be retried."
+                                checkpointBase,
+                                "Seller payment completed; its checkpoint will be retried."
                         );
                     }
                 }
@@ -307,12 +383,15 @@ public final class AuctionPurchaseService {
                                 "Could not finalize the listing. The purchase will be rolled back."
                         );
                     }
-                    record = checkpoint(record,
-                            AuctionPurchaseStage.LISTING_SOLD);
+                    AuctionPurchaseRecord checkpointBase = record;
+                    record = checkpoint(
+                            record,
+                            AuctionPurchaseStage.LISTING_SOLD
+                    );
                     if (record == null) {
                         return pendingResult(
-                                initialRecord,
-                                "Sale completed; checkpoint will be retried."
+                                checkpointBase,
+                                "Sale completed; its checkpoint will be retried."
                         );
                     }
                 }
@@ -329,6 +408,21 @@ public final class AuctionPurchaseService {
             AuctionPurchaseStage stage
     ) {
         AuctionPurchaseRecord updated = record.withStage(
+                stage,
+                System.currentTimeMillis()
+        );
+        try {
+            return history.update(updated) ? updated : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private AuctionPurchaseRecord checkpointRollback(
+            AuctionPurchaseRecord record,
+            AuctionPurchaseRollbackStage stage
+    ) {
+        AuctionPurchaseRecord updated = record.withRollbackStage(
                 stage,
                 System.currentTimeMillis()
         );
@@ -365,87 +459,160 @@ public final class AuctionPurchaseService {
     }
 
     private AuctionPurchaseResult completeRollback(
-            AuctionPurchaseRecord record
+            AuctionPurchaseRecord initialRecord
     ) {
+        AuctionPurchaseRecord record = initialRecord;
         UUID transactionId = record.requestId();
 
-        if (record.reached(AuctionPurchaseStage.SELLER_CREDITED)) {
-            try {
-                if (!gateway.withdrawSeller(
-                        record.sellerId(),
-                        record.price(),
-                        transactionId
-                )) {
-                    return pendingResult(
+        if (!record.reached(AuctionPurchaseRollbackStage.SELLER_REVERSED)) {
+            if (record.reached(AuctionPurchaseStage.SELLER_CREDITED)) {
+                try {
+                    if (!gateway.withdrawSeller(
+                            record.sellerId(),
+                            record.price(),
+                            transactionId
+                    )) {
+                        return keepPending(
+                                record,
+                                "Seller payment reversal is still pending."
+                        );
+                    }
+                } catch (Exception exception) {
+                    return keepPending(
                             record,
-                            "Seller payment reversal is still pending."
+                            "Seller payment reversal failed: "
+                                    + safeMessage(exception)
                     );
                 }
-            } catch (Exception exception) {
+            }
+
+            AuctionPurchaseRecord checkpointBase = record;
+            record = checkpointRollback(
+                    record,
+                    AuctionPurchaseRollbackStage.SELLER_REVERSED
+            );
+            if (record == null) {
                 return pendingResult(
-                        record,
-                        "Seller payment reversal failed: "
-                                + safeMessage(exception)
+                        checkpointBase,
+                        "Seller reversal checkpoint is pending."
                 );
             }
         }
 
-        if (record.reached(AuctionPurchaseStage.ITEM_DELIVERED)) {
-            try {
-                if (!gateway.reclaimDeliveredItem(
-                        record.buyerId(),
-                        deserializeItem(record),
-                        transactionId
-                )) {
-                    return pendingResult(
+        if (!record.reached(AuctionPurchaseRollbackStage.ITEM_RECLAIMED)) {
+            if (record.reached(AuctionPurchaseStage.ITEM_DELIVERED)) {
+                ItemStack deliveredItem;
+                try {
+                    deliveredItem = deserializeItem(record);
+                } catch (Exception exception) {
+                    return markNeedsReview(
                             record,
-                            "Delivered item must be recovered before refunding."
+                            "Cannot safely identify the delivered item for rollback: "
+                                    + safeMessage(exception)
                     );
                 }
-            } catch (Exception exception) {
+
+                try {
+                    if (!gateway.reclaimDeliveredItem(
+                            record.buyerId(),
+                            deliveredItem,
+                            transactionId
+                    )) {
+                        return markNeedsReview(
+                                record,
+                                "Could not verify and reclaim the complete delivered item. "
+                                        + "No buyer refund was issued. Admin/Helper review is required."
+                        );
+                    }
+                } catch (Exception exception) {
+                    return markNeedsReview(
+                            record,
+                            "Could not safely reclaim the delivered item. "
+                                    + "No buyer refund was issued: "
+                                    + safeMessage(exception)
+                    );
+                }
+            }
+
+            AuctionPurchaseRecord checkpointBase = record;
+            record = checkpointRollback(
+                    record,
+                    AuctionPurchaseRollbackStage.ITEM_RECLAIMED
+            );
+            if (record == null) {
                 return pendingResult(
-                        record,
-                        "Could not recover delivered item: "
-                                + safeMessage(exception)
+                        checkpointBase,
+                        "Item recovery completed or was unnecessary; "
+                                + "its checkpoint is pending. No refund was issued yet."
                 );
             }
         }
 
-        if (record.reached(AuctionPurchaseStage.BUYER_DEBITED)) {
-            try {
-                if (!gateway.refundBuyer(
-                        record.buyerId(),
-                        record.price(),
-                        transactionId
-                )) {
-                    return pendingResult(
+        if (!record.reached(AuctionPurchaseRollbackStage.BUYER_REFUNDED)) {
+            if (record.reached(AuctionPurchaseStage.BUYER_DEBITED)) {
+                try {
+                    if (!gateway.refundBuyer(
+                            record.buyerId(),
+                            record.price(),
+                            transactionId
+                    )) {
+                        return keepPending(
+                                record,
+                                "Buyer refund is still pending."
+                        );
+                    }
+                } catch (Exception exception) {
+                    return keepPending(
                             record,
-                            "Buyer refund is still pending."
+                            "Buyer refund failed: " + safeMessage(exception)
                     );
                 }
-            } catch (Exception exception) {
+            }
+
+            AuctionPurchaseRecord checkpointBase = record;
+            record = checkpointRollback(
+                    record,
+                    AuctionPurchaseRollbackStage.BUYER_REFUNDED
+            );
+            if (record == null) {
                 return pendingResult(
-                        record,
-                        "Buyer refund failed: " + safeMessage(exception)
+                        checkpointBase,
+                        "Buyer refund completed or was unnecessary; "
+                                + "its checkpoint is pending."
                 );
             }
         }
 
-        if (record.reached(AuctionPurchaseStage.LISTING_RESERVED)) {
-            try {
-                if (!gateway.releaseListing(
-                        record.listingId(),
-                        transactionId
-                )) {
-                    return pendingResult(
+        if (!record.reached(AuctionPurchaseRollbackStage.LISTING_RELEASED)) {
+            if (record.reached(AuctionPurchaseStage.LISTING_RESERVED)) {
+                try {
+                    if (!gateway.releaseListing(
+                            record.listingId(),
+                            transactionId
+                    )) {
+                        return keepPending(
+                                record,
+                                "Listing release is still pending."
+                        );
+                    }
+                } catch (Exception exception) {
+                    return keepPending(
                             record,
-                            "Listing release is still pending."
+                            "Could not release listing: " + safeMessage(exception)
                     );
                 }
-            } catch (Exception exception) {
+            }
+
+            AuctionPurchaseRecord checkpointBase = record;
+            record = checkpointRollback(
+                    record,
+                    AuctionPurchaseRollbackStage.LISTING_RELEASED
+            );
+            if (record == null) {
                 return pendingResult(
-                        record,
-                        "Could not release listing: " + safeMessage(exception)
+                        checkpointBase,
+                        "Listing release completed or was unnecessary; "
+                                + "its checkpoint is pending."
                 );
             }
         }
@@ -505,14 +672,13 @@ public final class AuctionPurchaseService {
             );
         }
 
-        // A leftover PDC token is harmless; it is removed after SUCCESS is durable.
         try {
             gateway.finalizeDelivery(
                     completed.buyerId(),
                     completed.requestId()
             );
         } catch (Exception ignored) {
-            // Recovery listener retries token cleanup when the buyer next joins.
+            // Recovery retries token cleanup for successful purchases on next login.
         }
 
         return AuctionPurchaseResult.success(completed);
@@ -556,7 +722,7 @@ public final class AuctionPurchaseService {
                 return AuctionPurchaseResult.pending(message, updated);
             }
         } catch (Exception ignored) {
-            // Keep the original pending record. The gateway operation is replay-safe.
+            // The original durable pending record remains available for recovery.
         }
         return AuctionPurchaseResult.pending(message, record);
     }
@@ -573,17 +739,25 @@ public final class AuctionPurchaseService {
                 System.currentTimeMillis()
         );
         try {
-            history.update(updated);
-        } catch (Exception ignored) {
-            // Logically unresolved; it remains PENDING if the update did not commit.
+            if (!history.update(updated)) {
+                return pendingResult(
+                        record,
+                        message + " The review state could not be saved; "
+                                + "the transaction remains pending and no refund was issued."
+                );
+            }
+        } catch (Exception exception) {
+            return pendingResult(
+                    record,
+                    message + " The review state could not be saved: "
+                            + safeMessage(exception)
+                            + ". No refund was issued."
+            );
         }
         return AuctionPurchaseResult.needsReview(message, updated);
     }
 
-    /**
-     * Retries pending purchases for a buyer on the main thread after login.
-     * Successful records are also used to clean up any leftover delivery token.
-     */
+    /** Retries unresolved purchases after the buyer authenticates. */
     public RecoverySummary recoverFor(UUID buyerId) {
         Objects.requireNonNull(buyerId, "buyerId");
         if (!Bukkit.isPrimaryThread()) {
@@ -596,7 +770,6 @@ public final class AuctionPurchaseService {
         int refunded = 0;
         int failed = 0;
         int pending = 0;
-        int needsReview = 0;
 
         List<AuctionPurchaseRecord> unresolved =
                 history.findPendingByBuyer(buyerId, RECOVERY_LIMIT);
@@ -617,7 +790,9 @@ public final class AuctionPurchaseService {
                     case REFUNDED -> refunded++;
                     case FAILED -> failed++;
                     case PENDING -> pending++;
-                    case NEEDS_REVIEW -> { /* counted from stored history below */ }
+                    case NEEDS_REVIEW -> {
+                        // Count these separately below from the durable history.
+                    }
                 }
             } catch (Exception exception) {
                 pending++;
@@ -632,10 +807,11 @@ public final class AuctionPurchaseService {
                         successful.requestId()
                 );
             } catch (Exception ignored) {
-                // A token cleanup failure cannot change the completed sale.
+                // A token cleanup failure cannot change a completed purchase.
             }
         }
 
+        int needsReview = 0;
         for (AuctionPurchaseRecord recent :
                 history.findByPlayer(buyerId, RECOVERY_LIMIT, 0)) {
             if (buyerId.equals(recent.buyerId())
@@ -651,6 +827,14 @@ public final class AuctionPurchaseService {
                 pending,
                 needsReview
         );
+    }
+
+    private Optional<AuctionPurchaseRecord> findSafely(UUID requestId) {
+        try {
+            return history.findByRequestId(requestId);
+        } catch (Exception ignored) {
+            return Optional.empty();
+        }
     }
 
     private AuctionPurchaseResult pendingResult(
@@ -707,7 +891,8 @@ public final class AuctionPurchaseService {
         }
         byte[] serialized = Base64.getDecoder().decode(record.itemData());
         ItemStack item = ItemStack.deserializeBytes(serialized);
-        if (item == null || item.getType().isAir()
+        if (item == null
+                || item.getType().isAir()
                 || item.getAmount() != record.itemAmount()
                 || !item.getType().getKey().toString().equals(record.itemType())) {
             throw new IllegalStateException(
@@ -732,4 +917,4 @@ public final class AuctionPurchaseService {
             int needsReview
     ) {
     }
-                        }
+                }
