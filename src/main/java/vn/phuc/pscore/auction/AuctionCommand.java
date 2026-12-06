@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auction;
 
 import org.bukkit.command.Command;
@@ -32,6 +31,24 @@ public final class AuctionCommand implements CommandExecutor {
             sender.sendMessage(
                     "Lệnh này chỉ dành cho người chơi."
             );
+            return true;
+        }
+
+        if (args != null
+                && args.length > 0
+                && args[0].equalsIgnoreCase("sell")) {
+
+            if (args.length != 2) {
+                player.sendMessage(
+                        "§eCách dùng: §f/ah sell <giá>"
+                );
+                player.sendMessage(
+                        "§7Ví dụ: §f/ah sell 100k"
+                );
+                return true;
+            }
+
+            menuController.sellHeldItem(player, args[1]);
             return true;
         }
 
