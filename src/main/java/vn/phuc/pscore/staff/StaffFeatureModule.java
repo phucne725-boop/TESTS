@@ -1,6 +1,6 @@
 package vn.phuc.pscore.staff;
 
-import org.bukkit.plugin.PluginCommand;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
