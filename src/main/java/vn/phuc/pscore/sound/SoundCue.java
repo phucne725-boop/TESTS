@@ -30,6 +30,34 @@ public enum SoundCue {
             1.0f
     ),
 
+    MONEY(
+            "money",
+            "ENTITY_EXPERIENCE_ORB_PICKUP",
+            0.8f,
+            1.2f
+    ),
+
+    ORDER_DELIVERY(
+            "order-delivery",
+            "ENTITY_PLAYER_LEVELUP",
+            0.9f,
+            1.1f
+    ),
+
+    AUCTION(
+            "auction",
+            "BLOCK_NOTE_BLOCK_PLING",
+            0.8f,
+            1.1f
+    ),
+
+    ROLE(
+            "role",
+            "BLOCK_BEACON_ACTIVATE",
+            0.8f,
+            1.0f
+    ),
+
     HOME(
             "home",
             "ENTITY_ENDERMAN_TELEPORT",
