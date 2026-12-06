@@ -247,11 +247,6 @@ public final class SellMenuController implements Listener {
                     "Sell menu transaction"
             );
 
-            /*
-             * History là phần ghi nhận sau giao dịch.
-             * Nếu ghi lịch sử thất bại, không hoàn lại vật phẩm
-             * vì tiền bán đã được cộng thành công.
-             */
             HistoryService history = historyService;
 
             if (history != null) {
@@ -272,8 +267,12 @@ public final class SellMenuController implements Listener {
                             details,
                             quote.getTotalPrice().getAmount()
                     );
-                } catch (RuntimeException historyError) {
-                    // Không được rollback một giao dịch đã thanh toán.
+                } catch (RuntimeException ignored) {
+                    /*
+                     * Tiền đã được cộng thành công.
+                     * Không hoàn lại vật phẩm và không chạy lại giao dịch
+                     * chỉ vì thao tác ghi History gặp lỗi.
+                     */
                 }
             }
 
@@ -392,4 +391,4 @@ public final class SellMenuController implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         sessions.remove(event.getPlayer().getUniqueId());
     }
-    }
+                    }
