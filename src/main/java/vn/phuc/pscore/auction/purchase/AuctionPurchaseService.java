@@ -625,7 +625,7 @@ public final class AuctionPurchaseService {
         }
 
         for (AuctionPurchaseRecord successful :
-                history.findSuccessfulByBuyer(buyerId, 100)) {
+                history.findSuccessfulByBuyer(buyerId, RECOVERY_LIMIT)) {
             try {
                 gateway.finalizeDelivery(
                         successful.buyerId(),
@@ -637,7 +637,7 @@ public final class AuctionPurchaseService {
         }
 
         for (AuctionPurchaseRecord recent :
-                history.findByPlayer(buyerId, 100, 0)) {
+                history.findByPlayer(buyerId, RECOVERY_LIMIT, 0)) {
             if (buyerId.equals(recent.buyerId())
                     && recent.status() == AuctionPurchaseStatus.NEEDS_REVIEW) {
                 needsReview++;
@@ -732,4 +732,4 @@ public final class AuctionPurchaseService {
             int needsReview
     ) {
     }
-            }
+                        }
