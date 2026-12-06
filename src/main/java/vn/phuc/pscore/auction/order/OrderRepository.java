@@ -1,5 +1,7 @@
 package vn.phuc.pscore.auction.order;
 
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryRecord;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,9 +10,14 @@ public interface OrderRepository {
 
     void save(OrderListing order);
 
-    void saveWithEscrow(OrderListing order, long totalAmount);
+    void saveWithEscrow(
+            OrderListing order,
+            long totalAmount
+    );
 
     Optional<OrderListing> findById(UUID orderId);
+
+    List<OrderListing> findByOwner(UUID ownerUuid);
 
     List<OrderListing> findActive(
             OrderFilter filter,
@@ -26,6 +33,11 @@ public interface OrderRepository {
             UUID orderId,
             int expectedRemaining,
             int deliveredAmount,
+            long updatedAt
+    );
+
+    boolean settleDelivery(
+            OrderDeliveryRecord delivery,
             long updatedAt
     );
 
