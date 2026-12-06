@@ -6,15 +6,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Adapter kết nối giao dịch mua AH với listing, economy và inventory.
- *
- * Quy ước:
- * - true: thao tác đã hoàn tất.
- * - false: thao tác chắc chắn không tạo ra thay đổi.
- * - exception: kết quả không xác định; service sẽ đưa giao dịch
- *   vào NEEDS_REVIEW và không tự ý hoàn tác thao tác chưa rõ kết quả.
- *
- * Các thao tác có transactionId phải được triển khai idempotent.
+ * Adapter between AH purchase flow, listing storage, economy and inventory.
+ * All methods that can be replayed during recovery must be idempotent for
+ * the supplied transactionId.
  */
 public interface AuctionPurchaseGateway {
 
@@ -26,57 +20,36 @@ public interface AuctionPurchaseGateway {
             UUID transactionId
     );
 
-    boolean releaseListing(
-            UUID listingId,
-            UUID transactionId
-    );
+    boolean releaseListing(UUID listingId, UUID transactionId);
 
-    boolean debitBuyer(
-            UUID buyerId,
-            long amount,
-            UUID transactionId
-    );
+    boolean debitBuyer(UUID buyerId, long amount, UUID transactionId);
 
-    boolean refundBuyer(
-            UUID buyerId,
-            long amount,
-            UUID transactionId
-    );
+    boolean refundBuyer(UUID buyerId, long amount, UUID transactionId);
 
-    /**
-     * Phải giao toàn bộ ItemStack hoặc không giao gì.
-     */
+    /** Must deliver the full stack or leave the inventory unchanged. */
     boolean deliverItem(
             UUID buyerId,
             ItemStack item,
             UUID transactionId
     );
 
-    /**
-     * Phải thu hồi toàn bộ ItemStack hoặc không thu hồi gì.
-     */
+    /** Must remove the full transaction-tagged stack or leave it unchanged. */
     boolean reclaimDeliveredItem(
             UUID buyerId,
             ItemStack item,
             UUID transactionId
     );
 
-    boolean creditSeller(
-            UUID sellerId,
-            long amount,
-            UUID transactionId
-    );
+    boolean creditSeller(UUID sellerId, long amount, UUID transactionId);
 
-    boolean withdrawSeller(
-            UUID sellerId,
-            long amount,
-            UUID transactionId
-    );
+    boolean withdrawSeller(UUID sellerId, long amount, UUID transactionId);
 
-    boolean markListingSold(
-            UUID listingId,
-            UUID transactionId
-    );
+    boolean markListingSold(UUID listingId, UUID transactionId);
+
+    /** Removes the hidden delivery token after SUCCESS has been persisted. */
+    default void finalizeDelivery(UUID buyerId, UUID transactionId) {
+        // Optional for non-Bukkit implementations.
+    }
 
     record ListingSnapshot(
             UUID listingId,
@@ -90,17 +63,11 @@ public interface AuctionPurchaseGateway {
             Objects.requireNonNull(item, "item");
 
             if (item.getType().isAir() || item.getAmount() <= 0) {
-                throw new IllegalArgumentException(
-                        "Invalid listing item"
-                );
+                throw new IllegalArgumentException("Invalid listing item");
             }
-
             if (price <= 0) {
-                throw new IllegalArgumentException(
-                        "Invalid listing price"
-                );
+                throw new IllegalArgumentException("Invalid listing price");
             }
-
             item = item.clone();
         }
 
