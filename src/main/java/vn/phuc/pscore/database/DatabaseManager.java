@@ -19,7 +19,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.HistoryMigrationV10",
             "vn.phuc.pscore.database.HomeMigrationV11",
             "vn.phuc.pscore.database.AuctionPurchaseMigrationV12",
-            "vn.phuc.pscore.database.AuctionPurchaseRecoveryMigrationV13"
+            "vn.phuc.pscore.database.AuctionPurchaseRecoveryMigrationV13",
+            "vn.phuc.pscore.database.OrderDeliveryRecoveryMigrationV14"
     );
 
     private final PSCore plugin;
@@ -38,8 +39,13 @@ public final class DatabaseManager {
         this.connectionFactory = new SqliteConnectionFactory(config);
         this.migrationRunner = new MigrationRunner(loadMigrations());
         this.health = new DatabaseHealth(connectionFactory);
-        this.transactions = new DatabaseTransactionRunner(connectionFactory);
-        this.backups = new DatabaseBackupService(config, connectionFactory);
+        this.transactions = new DatabaseTransactionRunner(
+                connectionFactory
+        );
+        this.backups = new DatabaseBackupService(
+                config,
+                connectionFactory
+        );
     }
 
     private List<Migration> loadMigrations() {
@@ -77,13 +83,13 @@ public final class DatabaseManager {
 
             } catch (ClassNotFoundException exception) {
                 plugin.getLogger().fine(
-                        "Migration is not present yet and will be skipped: "
-                                + className
+                        "Migration is not present yet: " + className
                 );
 
             } catch (ReflectiveOperationException exception) {
                 throw new DatabaseException(
-                        "Could not create database migration: " + className,
+                        "Could not create database migration: "
+                                + className,
                         exception
                 );
             }
@@ -104,7 +110,9 @@ public final class DatabaseManager {
         try {
             createStartupBackupIfConfigured();
 
-            try (Connection connection = connectionFactory.openConnection()) {
+            try (Connection connection =
+                         connectionFactory.openConnection()) {
+
                 connectionFactory.initializeJournalMode(connection);
                 migrationRunner.run(connection);
             }
@@ -142,7 +150,9 @@ public final class DatabaseManager {
         }
     }
 
-    private void createStartupBackupIfConfigured() throws Exception {
+    private void createStartupBackupIfConfigured()
+            throws Exception {
+
         if (!config.isBackupEnabled()
                 || !config.isBackupBeforeStartupEnabled()) {
             return;
@@ -156,7 +166,8 @@ public final class DatabaseManager {
         var backup = backups.createBackup();
 
         plugin.getLogger().info(
-                "Created startup database backup before migrations: " + backup
+                "Created startup database backup before migrations: "
+                        + backup
         );
     }
 
@@ -199,4 +210,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-        }
+}
