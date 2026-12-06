@@ -16,6 +16,7 @@ public final class SqliteHistoryRepository
             Connection connection,
             HistoryEntry entry
     ) throws SQLException {
+
         String sql = """
                 INSERT INTO player_history (
                     history_id,
@@ -25,23 +26,89 @@ public final class SqliteHistoryRepository
                     details,
                     amount,
                     occurred_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """;
 
         try (PreparedStatement statement =
                      connection.prepareStatement(sql)) {
 
-            statement.setString(1, entry.historyId().toString());
-            statement.setString(2, entry.playerId().toString());
-            statement.setString(3, entry.category().name());
-            statement.setString(4, entry.title());
-            statement.setString(5, entry.details());
-            statement.setLong(6, entry.amount());
-            statement.setLong(7, entry.occurredAtMillis());
-
+            bindEntry(statement, entry);
             statement.executeUpdate();
         }
+    }
+
+    @Override
+    public boolean insertIfAbsent(
+            Connection connection,
+            HistoryEntry entry
+    ) throws SQLException {
+
+        String sql = """
+                INSERT OR IGNORE INTO player_history (
+                    history_id,
+                    player_uuid,
+                    category,
+                    title,
+                    details,
+                    amount,
+                    occurred_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """;
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement(sql)) {
+
+            bindEntry(statement, entry);
+
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    private void bindEntry(
+            PreparedStatement statement,
+            HistoryEntry entry
+    ) throws SQLException {
+
+        if (entry == null) {
+            throw new IllegalArgumentException(
+                    "History entry is required."
+            );
+        }
+
+        statement.setString(
+                1,
+                entry.historyId().toString()
+        );
+
+        statement.setString(
+                2,
+                entry.playerId().toString()
+        );
+
+        statement.setString(
+                3,
+                entry.category().name()
+        );
+
+        statement.setString(
+                4,
+                entry.title()
+        );
+
+        statement.setString(
+                5,
+                entry.details()
+        );
+
+        statement.setLong(
+                6,
+                entry.amount()
+        );
+
+        statement.setLong(
+                7,
+                entry.occurredAtMillis()
+        );
     }
 
     @Override
@@ -52,6 +119,13 @@ public final class SqliteHistoryRepository
             int limit,
             int offset
     ) throws SQLException {
+
+        if (playerId == null) {
+            throw new IllegalArgumentException(
+                    "Player UUID is required."
+            );
+        }
+
         if (limit < 1 || limit > 100) {
             throw new IllegalArgumentException(
                     "History page size must be between 1 and 100."
@@ -102,14 +176,27 @@ public final class SqliteHistoryRepository
 
             int index = 1;
 
-            statement.setString(index++, playerId.toString());
+            statement.setString(
+                    index++,
+                    playerId.toString()
+            );
 
             if (filtered) {
-                statement.setString(index++, category.name());
+                statement.setString(
+                        index++,
+                        category.name()
+                );
             }
 
-            statement.setInt(index++, limit);
-            statement.setInt(index, offset);
+            statement.setInt(
+                    index++,
+                    limit
+            );
+
+            statement.setInt(
+                    index,
+                    offset
+            );
 
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
@@ -127,6 +214,13 @@ public final class SqliteHistoryRepository
             UUID playerId,
             HistoryCategory category
     ) throws SQLException {
+
+        if (playerId == null) {
+            throw new IllegalArgumentException(
+                    "Player UUID is required."
+            );
+        }
+
         boolean filtered = category != null;
 
         String sql = filtered
@@ -145,22 +239,36 @@ public final class SqliteHistoryRepository
         try (PreparedStatement statement =
                      connection.prepareStatement(sql)) {
 
-            statement.setString(1, playerId.toString());
+            statement.setString(
+                    1,
+                    playerId.toString()
+            );
 
             if (filtered) {
-                statement.setString(2, category.name());
+                statement.setString(
+                        2,
+                        category.name()
+                );
             }
 
             try (ResultSet result = statement.executeQuery()) {
-                return result.next() ? result.getLong(1) : 0L;
+                return result.next()
+                        ? result.getLong(1)
+                        : 0L;
             }
         }
     }
 
-    private HistoryEntry map(ResultSet result) throws SQLException {
+    private HistoryEntry map(ResultSet result)
+            throws SQLException {
+
         return new HistoryEntry(
-                UUID.fromString(result.getString("history_id")),
-                UUID.fromString(result.getString("player_uuid")),
+                UUID.fromString(
+                        result.getString("history_id")
+                ),
+                UUID.fromString(
+                        result.getString("player_uuid")
+                ),
                 HistoryCategory.valueOf(
                         result.getString("category")
                 ),
@@ -170,4 +278,4 @@ public final class SqliteHistoryRepository
                 result.getLong("occurred_at")
         );
     }
-          }
+        }
