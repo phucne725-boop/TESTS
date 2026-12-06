@@ -24,11 +24,19 @@ public final class HistoryTrackingListener
 
     @Override
     public void enable(PSCore plugin) {
-        this.plugin = Objects.requireNonNull(plugin);
+        this.plugin = Objects.requireNonNull(plugin, "plugin");
 
         historyService = new HistoryService(
                 plugin.getDatabaseManager(),
                 new SqliteHistoryRepository()
+        );
+
+        /*
+         * Sell được khởi tạo trước FeatureModule nên có thể
+         * nhận chung HistoryService tại đây.
+         */
+        plugin.getSellMenuController().setHistoryService(
+                historyService
         );
 
         menuController = new HistoryMenuController(
@@ -106,13 +114,20 @@ public final class HistoryTrackingListener
             String message,
             RuntimeException exception
     ) {
-        plugin.getLogger().warning(
-                message + ": " + exception.getMessage()
-        );
+        if (plugin != null) {
+            plugin.getLogger().warning(
+                    message + ": " + exception.getMessage()
+            );
+        }
     }
 
     @Override
     public void disable() {
+        if (plugin != null
+                && plugin.getSellMenuController() != null) {
+            plugin.getSellMenuController().setHistoryService(null);
+        }
+
         historyService = null;
         menuController = null;
         plugin = null;
