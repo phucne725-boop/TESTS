@@ -20,7 +20,7 @@ public final class OrderDeliveryRecord {
     private final long updatedAt;
 
     /**
-     * Constructor tương thích các bản ghi được tạo trước migration V14.
+     * Constructor tương thích với các bản ghi trước migration V14.
      */
     public OrderDeliveryRecord(
             UUID deliveryId,
@@ -68,18 +68,22 @@ public final class OrderDeliveryRecord {
                 deliveryId,
                 "deliveryId"
         );
+
         this.orderId = Objects.requireNonNull(
                 orderId,
                 "orderId"
         );
+
         this.supplierUuid = Objects.requireNonNull(
                 supplierUuid,
                 "supplierUuid"
         );
+
         this.status = Objects.requireNonNull(
                 status,
                 "status"
         );
+
         this.stage = Objects.requireNonNull(
                 stage,
                 "stage"
@@ -95,7 +99,7 @@ public final class OrderDeliveryRecord {
                 || acceptedAmount < 0
                 || surplusAmount < 0
                 || (long) acceptedAmount + surplusAmount
-                != offeredAmount) {
+                        != offeredAmount) {
             throw new IllegalArgumentException(
                     "Invalid delivery quantities."
             );
@@ -117,12 +121,15 @@ public final class OrderDeliveryRecord {
                 offeredItemData,
                 offeredItemData.length
         );
+
         this.offeredAmount = offeredAmount;
         this.acceptedAmount = acceptedAmount;
         this.surplusAmount = surplusAmount;
+
         this.failureReason = failureReason == null
                 ? ""
                 : failureReason.trim();
+
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -137,8 +144,12 @@ public final class OrderDeliveryRecord {
             case NEEDS_REVIEW ->
                     OrderDeliveryStage.NEEDS_REVIEW;
 
+            /*
+             * Bản cũ không lưu checkpoint lấy vật phẩm.
+             * Không thể biết PREPARED cũ đã lấy item hay chưa.
+             */
             case PREPARED ->
-                    OrderDeliveryStage.PREPARED;
+                    OrderDeliveryStage.NEEDS_REVIEW;
         };
     }
 
@@ -214,4 +225,4 @@ public final class OrderDeliveryRecord {
     public long getUpdatedAt() {
         return updatedAt;
     }
-        }
+    }
