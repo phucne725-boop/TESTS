@@ -15,6 +15,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class OrderMenuItemFactory {
 
@@ -42,13 +43,17 @@ public final class OrderMenuItemFactory {
             return item;
         }
 
-        meta.displayName(LEGACY.deserialize(name));
+        meta.displayName(
+                LEGACY.deserialize(name)
+        );
 
         if (lore != null && !lore.isEmpty()) {
             List<Component> lines = new ArrayList<>();
 
             for (String line : lore) {
-                lines.add(LEGACY.deserialize(line));
+                lines.add(
+                        LEGACY.deserialize(line)
+                );
             }
 
             meta.lore(lines);
@@ -88,38 +93,81 @@ public final class OrderMenuItemFactory {
         );
 
         meta.displayName(
-                LEGACY.deserialize("§e" + itemName)
+                LEGACY.deserialize(
+                        "§e" + itemName
+                )
         );
 
-        meta.lore(List.of(
+        List<Component> lore = new ArrayList<>();
+
+        lore.add(
                 LEGACY.deserialize(
                         "§7Người đặt: §f" + ownerName
-                ),
+                )
+        );
+
+        lore.add(
                 LEGACY.deserialize(
                         "§7Cần mua: §f"
                                 + order.getRemainingQuantity()
                                 + "§7/§f"
                                 + order.getRequestedQuantity()
-                ),
+                )
+        );
+
+        lore.add(
                 LEGACY.deserialize(
                         "§7Giá mỗi món: §a"
                                 + MoneyFormatter.format(
                                         order.getUnitPrice()
                                 )
-                ),
+                )
+        );
+
+        lore.add(
                 LEGACY.deserialize(
                         "§7Đã giao: §f"
                                 + order.getDeliveredQuantity()
-                ),
+                )
+        );
+
+        lore.add(
                 LEGACY.deserialize(
                         "§7Tạo lúc: §f" + created
-                ),
+                )
+        );
+
+        Map<String, Integer> requiredEnchantments =
+                order.getRequiredEnchantments();
+
+        if (!requiredEnchantments.isEmpty()) {
+            lore.add(
+                    LEGACY.deserialize(
+                            "§dYêu cầu enchantment:"
+                    )
+            );
+
+            requiredEnchantments.forEach(
+                    (key, level) -> lore.add(
+                            LEGACY.deserialize(
+                                    "§7• §f"
+                                            + enchantmentName(key)
+                                            + " §7cấp §f"
+                                            + level
+                            )
+                    )
+            );
+        }
+
+        lore.add(
                 LEGACY.deserialize(
                         "§eNhấn để xem thông tin đơn"
                 )
-        ));
+        );
 
+        meta.lore(lore);
         item.setItemMeta(meta);
+
         return item;
     }
 
@@ -132,12 +180,16 @@ public final class OrderMenuItemFactory {
         return button(
                 material,
                 "§f" + name,
-                List.of("§eNhấn để chọn vật phẩm này")
+                List.of(
+                        "§eNhấn để chọn vật phẩm này"
+                )
         );
     }
 
     public static ItemStack resolveItem(String materialKey) {
-        return new ItemStack(resolveMaterial(materialKey));
+        return new ItemStack(
+                resolveMaterial(materialKey)
+        );
     }
 
     public static String displayMaterial(String materialKey) {
@@ -167,12 +219,30 @@ public final class OrderMenuItemFactory {
             case "sand" -> "Cát";
             case "wind_charge" -> "Wind Charge";
             case "water_bucket" -> "Xô nước";
-            default -> titleCase(raw.replace('_', ' '));
+            default -> titleCase(
+                    raw.replace('_', ' ')
+            );
         };
     }
 
+    private static String enchantmentName(String key) {
+        if (key == null || key.isBlank()) {
+            return "Unknown";
+        }
+
+        int separator = key.indexOf(':');
+
+        String raw = separator >= 0
+                ? key.substring(separator + 1)
+                : key;
+
+        return titleCase(
+                raw.replace('_', ' ')
+        );
+    }
+
     private static Material resolveMaterial(String key) {
-        if (key == null) {
+        if (key == null || key.isBlank()) {
             return Material.BARRIER;
         }
 
@@ -204,10 +274,12 @@ public final class OrderMenuItemFactory {
             );
 
             if (word.length() > 1) {
-                output.append(word.substring(1));
+                output.append(
+                        word.substring(1)
+                );
             }
         }
 
         return output.toString();
     }
-    }
+        }
