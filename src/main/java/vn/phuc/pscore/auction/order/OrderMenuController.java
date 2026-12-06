@@ -1,6 +1,9 @@
 package vn.phuc.pscore.auction.order;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.ShulkerBox;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -9,13 +12,25 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.enchantments.Enchantment;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryMatcher;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryRecord;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryStage;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryRequest;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryService;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.economy.MoneyParser;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,7 +42,9 @@ public final class OrderMenuController implements Listener {
 
     private final PSCore plugin;
     private final OrderService service;
-    private final OrderMenuRenderer renderer;
+    private final OrderDeliveryService deliveryService;
+    private final OrderDeliveryMatcher matcher =
+            new OrderDeliveryMatcher();
 
     private final Map<UUID, OrderMenuSession> sessions =
             new ConcurrentHashMap<>();
@@ -40,11 +57,12 @@ public final class OrderMenuController implements Listener {
 
     public OrderMenuController(
             PSCore plugin,
-            OrderService service
+            OrderService service,
+            OrderDeliveryService deliveryService
     ) {
         this.plugin = plugin;
         this.service = service;
-        this.renderer = new OrderMenuRenderer(service);
+        this.deliveryService = deliveryService;
     }
 
     public void open(Player player, String initialQuery) {
@@ -71,16 +89,23 @@ public final class OrderMenuController implements Listener {
 
         if (session.getView()
                 == OrderMenuSession.View.MANAGEMENT) {
-            inventory = renderer.render(
+            inventory = renderer().render(
                     player,
                     session,
-                    getOwnActiveOrders(player.getUniqueId())
+                    getOwnOrders(player.getUniqueId())
             );
         } else {
-            inventory = renderer.render(player, session);
+            inventory = renderer().render(
+                    player,
+                    session
+            );
         }
 
         player.openInventory(inventory);
+    }
+
+    private OrderMenuRenderer renderer() {
+        return new OrderMenuRenderer(service);
     }
 
     @EventHandler
@@ -102,8 +127,9 @@ public final class OrderMenuController implements Listener {
             return;
         }
 
-        OrderMenuSession session =
-                sessions.get(player.getUniqueId());
+        OrderMenuSession session = sessions.get(
+                player.getUniqueId()
+        );
 
         if (session == null) {
             return;
@@ -111,10 +137,10 @@ public final class OrderMenuController implements Listener {
 
         int slot = event.getRawSlot();
 
-        Optional<OrderMenuHolder.Action> optionalAction =
+        Optional<OrderMenuHolder.Action> action =
                 holder.getAction(slot);
 
-        if (optionalAction.isEmpty()) {
+        if (action.isEmpty()) {
             return;
         }
 
@@ -123,7 +149,7 @@ public final class OrderMenuController implements Listener {
                 session,
                 holder,
                 slot,
-                optionalAction.get()
+                action.get()
         );
     }
 
@@ -202,7 +228,7 @@ public final class OrderMenuController implements Listener {
                 } else if (session.getView()
                         == OrderMenuSession.View.MANAGEMENT) {
 
-                    int total = getOwnActiveOrders(
+                    int total = getOwnOrders(
                             player.getUniqueId()
                     ).size();
 
@@ -255,13 +281,10 @@ public final class OrderMenuController implements Listener {
                             + "Có thể dùng tiếng Việt."
             );
 
-            case CREATE_ORDER -> {
-                session.resetCreation();
-                session.setMaterialQuery("");
-                session.setView(
-                        OrderMenuSession.View.MATERIAL_PICKER
-                );
-            }
+            case CREATE_ORDER -> beginCreateOrder(
+                    player,
+                    session
+            );
 
             case OPEN_MANAGEMENT -> {
                 session.setPage(0);
@@ -295,6 +318,7 @@ public final class OrderMenuController implements Listener {
             case SELECT_MATERIAL -> {
                 holder.getMaterialKey(slot).ifPresent(materialKey -> {
                     session.setSelectedMaterialKey(materialKey);
+                    session.setRequiredEnchantments(Map.of());
 
                     beginInput(
                             player,
@@ -321,12 +345,97 @@ public final class OrderMenuController implements Listener {
         show(player, session);
     }
 
+    /**
+     * Nếu người chơi đang cầm vật phẩm, dùng chính vật phẩm đó
+     * làm mẫu cho đơn, bao gồm enchantment.
+     * Nếu tay trống thì mở bộ chọn vật phẩm như trước.
+     */
+    private void beginCreateOrder(
+            Player player,
+            OrderMenuSession session
+    ) {
+        session.resetCreation();
+        session.setMaterialQuery("");
+
+        ItemStack held = player.getInventory().getItemInMainHand();
+
+        if (held != null
+                && !held.getType().isAir()
+                && held.getType().isItem()) {
+
+            session.setSelectedMaterialKey(
+                    held.getType().getKey().toString()
+            );
+
+            session.setRequiredEnchantments(
+                    readEnchantments(held)
+            );
+
+            player.sendMessage(
+                    "§aĐã chọn vật phẩm đang cầm làm mẫu đơn mua."
+            );
+
+            if (!session.getRequiredEnchantments().isEmpty()) {
+                player.sendMessage(
+                        "§dĐơn sẽ yêu cầu đúng các enchantment "
+                                + "đang có trên vật phẩm mẫu."
+                );
+            }
+
+            beginInput(
+                    player,
+                    OrderMenuSession.Input.QUANTITY,
+                    "§eNhập số lượng cần mua."
+            );
+
+            return;
+        }
+
+        session.setView(
+                OrderMenuSession.View.MATERIAL_PICKER
+        );
+    }
+
+    private Map<String, Integer> readEnchantments(
+            ItemStack item
+    ) {
+        Map<String, Integer> result =
+                new LinkedHashMap<>();
+
+        ItemMeta meta = item.getItemMeta();
+
+        if (meta instanceof EnchantmentStorageMeta storageMeta) {
+            for (Map.Entry<Enchantment, Integer> entry
+                    : storageMeta.getStoredEnchants().entrySet()) {
+                result.put(
+                        entry.getKey().getKey().toString(),
+                        entry.getValue()
+                );
+            }
+
+            return Map.copyOf(result);
+        }
+
+        for (Map.Entry<Enchantment, Integer> entry
+                : item.getEnchantments().entrySet()) {
+            result.put(
+                    entry.getKey().getKey().toString(),
+                    entry.getValue()
+            );
+        }
+
+        return Map.copyOf(result);
+    }
+
     private void beginInput(
             Player player,
             OrderMenuSession.Input input,
             String prompt
     ) {
-        pendingInputs.put(player.getUniqueId(), input);
+        pendingInputs.put(
+                player.getUniqueId(),
+                input
+        );
 
         player.closeInventory();
         player.sendMessage(prompt);
@@ -341,8 +450,9 @@ public final class OrderMenuController implements Listener {
             return;
         }
 
-        OrderMenuSession session =
-                sessions.get(player.getUniqueId());
+        OrderMenuSession session = sessions.get(
+                player.getUniqueId()
+        );
 
         if (session == null) {
             return;
@@ -417,7 +527,6 @@ public final class OrderMenuController implements Listener {
                     Money unitPrice =
                             MoneyParser.parsePositive(message);
 
-                    // Kiểm tra tràn số trước khi mở xác nhận.
                     Math.multiplyExact(
                             (long) session.getQuantity(),
                             unitPrice.getAmount()
@@ -482,7 +591,8 @@ public final class OrderMenuController implements Listener {
                     player.getUniqueId(),
                     session.getSelectedMaterialKey(),
                     session.getQuantity(),
-                    session.getUnitPrice()
+                    session.getUnitPrice(),
+                    session.getRequiredEnchantments()
             );
 
             OrderListing created = service.create(
@@ -514,9 +624,19 @@ public final class OrderMenuController implements Listener {
             session.setPage(0);
             session.setView(OrderMenuSession.View.BOARD);
 
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.SUCCESS
+            );
+
             show(player, session);
 
         } catch (RuntimeException exception) {
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+
             player.sendMessage(
                     "§cKhông thể tạo đơn: "
                             + safeMessage(exception)
@@ -531,87 +651,145 @@ public final class OrderMenuController implements Listener {
     ) {
         OrderListing order = service.find(orderId).orElse(null);
 
-        if (order == null || !order.isActive()) {
+        if (order == null) {
             player.sendMessage(
-                    "§cĐơn này không còn hoạt động."
+                    "§cKhông tìm thấy đơn này."
             );
-
             show(player, session);
             return;
         }
 
         if (session.getView()
                 == OrderMenuSession.View.MANAGEMENT) {
-
-            if (!order.getOwnerUuid().equals(player.getUniqueId())) {
-                player.sendMessage(
-                        "§cBạn không sở hữu đơn này."
-                );
-                return;
-            }
-
-            UUID previous = pendingClose.put(
-                    player.getUniqueId(),
-                    orderId
+            handleManagementClick(
+                    player,
+                    session,
+                    order
             );
+            return;
+        }
 
-            if (!orderId.equals(previous)) {
-                Bukkit.getScheduler().runTaskLater(
-                        plugin,
-                        () -> pendingClose.remove(
-                                player.getUniqueId(),
-                                orderId
-                        ),
-                        100L
-                );
-
-                player.sendMessage(
-                        "§eNhấn lại đúng đơn trong 5 giây "
-                                + "để đóng và hoàn tiền chưa sử dụng."
-                );
-
-                return;
-            }
-
-            pendingClose.remove(
-                    player.getUniqueId(),
-                    orderId
+        if (!order.isActive()) {
+            player.sendMessage(
+                    "§cĐơn này không còn hoạt động."
             );
-
-            if (service.close(
-                    player.getUniqueId(),
-                    orderId,
-                    System.currentTimeMillis()
-            )) {
-                player.sendMessage(
-                        "§aĐã đóng đơn. Tiền còn lại trong "
-                                + "escrow đã được hoàn."
-                );
-            } else {
-                player.sendMessage(
-                        "§cKhông thể đóng đơn; "
-                                + "có thể đơn đã được cập nhật."
-                );
-            }
-
-            int remaining = getOwnActiveOrders(
-                    player.getUniqueId()
-            ).size();
-
-            int pages = Math.max(
-                    1,
-                    (remaining + OrderMenuRenderer.PAGE_SIZE - 1)
-                            / OrderMenuRenderer.PAGE_SIZE
-            );
-
-            session.setPage(
-                    Math.min(session.getPage(), pages - 1)
-            );
-
             show(player, session);
             return;
         }
 
+        if (order.getOwnerUuid().equals(player.getUniqueId())) {
+            player.sendMessage(
+                    "§cBạn không thể giao vật phẩm cho đơn của chính mình."
+            );
+            return;
+        }
+
+        ItemStack held = player.getInventory().getItemInMainHand();
+
+        if (held == null || held.getType().isAir()) {
+            sendOrderDetails(player, order);
+            return;
+        }
+
+        /*
+         * Nếu đang cầm Shulker và đơn không yêu cầu chính chiếc Shulker,
+         * lấy vật phẩm phù hợp ở bên trong và trả lại Shulker rỗng.
+         */
+        if (isShulkerBox(held)
+                && !isShulkerBoxRequirement(order)) {
+
+            if (deliverShulkerContents(player, order, held, session)) {
+                return;
+            }
+        }
+
+        deliverHeldStack(player, order, held, session);
+    }
+
+    private void handleManagementClick(
+            Player player,
+            OrderMenuSession session,
+            OrderListing order
+    ) {
+        if (!order.getOwnerUuid().equals(player.getUniqueId())) {
+            player.sendMessage(
+                    "§cBạn không sở hữu đơn này."
+            );
+            return;
+        }
+
+        if (!order.isActive()) {
+            player.sendMessage(
+                    "§7Đơn này hiện ở trạng thái: "
+                            + order.getStatus().name()
+            );
+            return;
+        }
+
+        UUID playerId = player.getUniqueId();
+
+        UUID previous = pendingClose.put(
+                playerId,
+                order.getOrderId()
+        );
+
+        if (!order.getOrderId().equals(previous)) {
+            Bukkit.getScheduler().runTaskLater(
+                    plugin,
+                    () -> pendingClose.remove(
+                            playerId,
+                            order.getOrderId()
+                    ),
+                    100L
+            );
+
+            player.sendMessage(
+                    "§eNhấn lại đúng đơn trong 5 giây "
+                            + "để đóng và hoàn tiền escrow chưa sử dụng."
+            );
+
+            return;
+        }
+
+        pendingClose.remove(
+                playerId,
+                order.getOrderId()
+        );
+
+        if (service.close(
+                playerId,
+                order.getOrderId(),
+                System.currentTimeMillis()
+        )) {
+            player.sendMessage(
+                    "§aĐã đóng đơn. Phần tiền escrow chưa sử dụng "
+                            + "đã được hoàn về tài khoản."
+            );
+        } else {
+            player.sendMessage(
+                    "§cKhông thể đóng đơn; "
+                            + "có thể đơn đã được cập nhật."
+            );
+        }
+
+        int count = getOwnOrders(playerId).size();
+        int pages = Math.max(
+                1,
+                (count + OrderMenuRenderer.PAGE_SIZE - 1)
+                        / OrderMenuRenderer.PAGE_SIZE
+        );
+
+        session.setPage(
+                Math.min(session.getPage(), pages - 1)
+        );
+
+        show(player, session);
+    }
+
+    private void sendOrderDetails(
+            Player player,
+            OrderListing order
+    ) {
         player.sendMessage("§6===== Thông tin đơn mua =====");
 
         player.sendMessage(
@@ -642,49 +820,484 @@ public final class OrderMenuController implements Listener {
                 "§7Thời hạn: §f2 ngày kể từ khi tạo đơn."
         );
 
+        if (!order.getRequiredEnchantments().isEmpty()) {
+            player.sendMessage("§dYêu cầu enchantment:");
+
+            order.getRequiredEnchantments().forEach(
+                    (key, level) -> player.sendMessage(
+                            "§7• §f" + key + " §7cấp §f" + level
+                    )
+            );
+        }
+
         player.sendMessage(
-                "§7Bàn giao vật phẩm sẽ được bật sau khi "
-                        + "hoàn thiện escrow giao hàng ở Batch 12."
+                "§eCầm vật phẩm đúng yêu cầu ở tay chính "
+                        + "rồi nhấn vào đơn để giao."
+        );
+
+        player.sendMessage(
+                "§7Với Shulker: vật phẩm phù hợp bên trong "
+                        + "được giao, Shulker được trả rỗng."
         );
     }
 
-    private List<OrderListing> getOwnActiveOrders(UUID ownerUuid) {
-        OrderFilter filter = new OrderFilter(
-                OrderCategory.ALL,
-                OrderSortOrder.NEWEST,
-                ""
-        );
+    private void deliverHeldStack(
+            Player player,
+            OrderListing order,
+            ItemStack held,
+            OrderMenuSession session
+    ) {
+        ItemStack original = held.clone();
+        OrderDeliveryRecord record = null;
 
-        OrderPage first = service.getPage(filter, 0);
+        boolean removalStarted = false;
+        boolean itemRemoved = false;
 
-        int pages = Math.max(
-                1,
-                (first.getTotalOrders()
-                        + OrderMenuRenderer.PAGE_SIZE - 1)
-                        / OrderMenuRenderer.PAGE_SIZE
-        );
+        try {
+            OrderDeliveryRequest request =
+                    new OrderDeliveryRequest(
+                            order.getOrderId(),
+                            player.getUniqueId(),
+                            order.getRequirement(),
+                            original,
+                            order.getRemainingQuantity(),
+                            System.currentTimeMillis()
+                    );
 
-        List<OrderListing> own = new ArrayList<>();
+            record = deliveryService.prepare(request);
 
-        for (int pageIndex = 0; pageIndex < pages; pageIndex++) {
-            OrderPage page = pageIndex == 0
-                    ? first
-                    : service.getPage(filter, pageIndex);
+            if (!deliveryService.markRemovalStarted(
+                    record.getDeliveryId(),
+                    System.currentTimeMillis()
+            )) {
+                throw new IllegalStateException(
+                        "Không thể khóa giao dịch giao hàng."
+                );
+            }
 
-            for (OrderListing order : page.getOrders()) {
-                if (order.getOwnerUuid().equals(ownerUuid)) {
-                    own.add(order);
+            removalStarted = true;
+
+            int remaining = original.getAmount()
+                    - record.getAcceptedAmount();
+
+            if (remaining <= 0) {
+                player.getInventory().setItemInMainHand(
+                        new ItemStack(Material.AIR)
+                );
+            } else {
+                ItemStack updated = original.clone();
+                updated.setAmount(remaining);
+
+                player.getInventory().setItemInMainHand(updated);
+            }
+
+            if (!deliveryService.markItemRemoved(
+                    record.getDeliveryId(),
+                    System.currentTimeMillis()
+            )) {
+                player.getInventory().setItemInMainHand(
+                        original
+                );
+
+                deliveryService.requireReview(
+                        record.getDeliveryId(),
+                        OrderDeliveryStage.ITEM_REMOVAL_STARTED,
+                        "Could not persist the item removal checkpoint.",
+                        System.currentTimeMillis()
+                );
+
+                throw new IllegalStateException(
+                        "Không thể xác nhận trạng thái lấy vật phẩm."
+                );
+            }
+
+            itemRemoved = true;
+
+            if (!deliveryService.complete(
+                    record.getDeliveryId(),
+                    System.currentTimeMillis()
+            )) {
+                player.getInventory().setItemInMainHand(
+                        original
+                );
+
+                deliveryService.requireReview(
+                        record.getDeliveryId(),
+                        OrderDeliveryStage.ITEM_REMOVED,
+                        "Settlement did not complete.",
+                        System.currentTimeMillis()
+                );
+
+                throw new IllegalStateException(
+                        "Giao dịch cần được đối soát, chưa thanh toán."
+                );
+            }
+
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.ORDER_DELIVERY
+            );
+
+            player.sendMessage(
+                    "§aĐã giao thành công §f"
+                            + record.getAcceptedAmount()
+                            + " §avật phẩm."
+            );
+
+            player.sendMessage(
+                    "§aĐã nhận §e"
+                            + vn.phuc.pscore.economy.MoneyFormatter.format(
+                                    Money.of(
+                                            Math.multiplyExact(
+                                                    order.getUnitPrice()
+                                                            .getAmount(),
+                                                    record.getAcceptedAmount()
+                                            )
+                                    )
+                            )
+                            + "§a."
+            );
+
+            show(player, session);
+
+        } catch (RuntimeException exception) {
+            if (record != null) {
+                OrderDeliveryRecord current =
+                        deliveryService.find(
+                                record.getDeliveryId()
+                        ).orElse(null);
+
+                boolean settled = current != null
+                        && current.getStage()
+                        == OrderDeliveryStage.SETTLED;
+
+                if (!settled) {
+                    player.getInventory().setItemInMainHand(
+                            original
+                    );
+
+                    if (itemRemoved) {
+                        deliveryService.requireReview(
+                                record.getDeliveryId(),
+                                OrderDeliveryStage.ITEM_REMOVED,
+                                exception.getMessage(),
+                                System.currentTimeMillis()
+                        );
+                    } else if (removalStarted) {
+                        deliveryService.requireReview(
+                                record.getDeliveryId(),
+                                OrderDeliveryStage.ITEM_REMOVAL_STARTED,
+                                exception.getMessage(),
+                                System.currentTimeMillis()
+                        );
+                    } else {
+                        deliveryService.cancel(
+                                record.getDeliveryId(),
+                                System.currentTimeMillis()
+                        );
+                    }
                 }
+            }
+
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+
+            player.sendMessage(
+                    "§cKhông thể giao đơn: "
+                            + safeMessage(exception)
+            );
+
+            show(player, session);
+        }
+    }
+
+    private boolean deliverShulkerContents(
+            Player player,
+            OrderListing order,
+            ItemStack held,
+            OrderMenuSession session
+    ) {
+        if (!(held.getItemMeta() instanceof BlockStateMeta blockMeta)) {
+            return false;
+        }
+
+        BlockState state = blockMeta.getBlockState();
+
+        if (!(state instanceof ShulkerBox shulker)) {
+            return false;
+        }
+
+        ItemStack original = held.clone();
+
+        List<ItemStack> returnedContents = new ArrayList<>();
+
+        int offeredAmount = 0;
+        int acceptedAmount = 0;
+        int remainingRequired = order.getRemainingQuantity();
+
+        for (ItemStack content : shulker.getInventory().getContents()) {
+            if (content == null || content.getType().isAir()) {
+                continue;
+            }
+
+            if (!matcher.matches(
+                    order.getRequirement(),
+                    content
+            )) {
+                returnedContents.add(content.clone());
+                continue;
+            }
+
+            int amount = content.getAmount();
+            offeredAmount = Math.addExact(
+                    offeredAmount,
+                    amount
+            );
+
+            int accepted = Math.min(
+                    amount,
+                    remainingRequired
+            );
+
+            acceptedAmount = Math.addExact(
+                    acceptedAmount,
+                    accepted
+            );
+
+            remainingRequired -= accepted;
+
+            int surplus = amount - accepted;
+
+            if (surplus > 0) {
+                ItemStack leftover = content.clone();
+                leftover.setAmount(surplus);
+                returnedContents.add(leftover);
             }
         }
 
-        own.sort(
-                Comparator.comparingLong(
-                        OrderListing::getCreatedAt
-                ).reversed()
-        );
+        if (acceptedAmount <= 0) {
+            return false;
+        }
 
-        return List.copyOf(own);
+        OrderDeliveryRecord record = null;
+        boolean removalStarted = false;
+        boolean itemRemoved = false;
+
+        try {
+            record = deliveryService.prepareCustom(
+                    order.getOrderId(),
+                    player.getUniqueId(),
+                    original,
+                    offeredAmount,
+                    acceptedAmount,
+                    System.currentTimeMillis()
+            );
+
+            if (!deliveryService.markRemovalStarted(
+                    record.getDeliveryId(),
+                    System.currentTimeMillis()
+            )) {
+                throw new IllegalStateException(
+                        "Không thể khóa giao dịch giao Shulker."
+                );
+            }
+
+            removalStarted = true;
+
+            int boxAmount = original.getAmount();
+
+            if (boxAmount <= 1) {
+                player.getInventory().setItemInMainHand(
+                        new ItemStack(Material.AIR)
+                );
+            } else {
+                ItemStack remainingBoxes = original.clone();
+                remainingBoxes.setAmount(boxAmount - 1);
+
+                player.getInventory().setItemInMainHand(
+                        remainingBoxes
+                );
+            }
+
+            if (!deliveryService.markItemRemoved(
+                    record.getDeliveryId(),
+                    System.currentTimeMillis()
+            )) {
+                player.getInventory().setItemInMainHand(original);
+
+                deliveryService.requireReview(
+                        record.getDeliveryId(),
+                        OrderDeliveryStage.ITEM_REMOVAL_STARTED,
+                        "Could not save Shulker removal checkpoint.",
+                        System.currentTimeMillis()
+                );
+
+                throw new IllegalStateException(
+                        "Không thể xác nhận đã lấy Shulker."
+                );
+            }
+
+            itemRemoved = true;
+
+            if (!deliveryService.complete(
+                    record.getDeliveryId(),
+                    System.currentTimeMillis()
+            )) {
+                player.getInventory().setItemInMainHand(original);
+
+                deliveryService.requireReview(
+                        record.getDeliveryId(),
+                        OrderDeliveryStage.ITEM_REMOVED,
+                        "Shulker delivery settlement failed.",
+                        System.currentTimeMillis()
+                );
+
+                throw new IllegalStateException(
+                        "Giao dịch Shulker cần được đối soát."
+                );
+            }
+
+            ItemStack emptyBox = createEmptyShulker(original);
+            giveOrDrop(player, emptyBox);
+
+            for (ItemStack leftover : returnedContents) {
+                giveOrDrop(player, leftover);
+            }
+
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.ORDER_DELIVERY
+            );
+
+            player.sendMessage(
+                    "§aĐã giao §f"
+                            + acceptedAmount
+                            + " §avật phẩm trong Shulker."
+            );
+
+            player.sendMessage(
+                    "§aShulker đã được trả lại dưới dạng rỗng."
+            );
+
+            player.sendMessage(
+                    "§7Vật phẩm không được dùng để giao đơn "
+                            + "đã được trả lại vào túi."
+            );
+
+            show(player, session);
+            return true;
+
+        } catch (RuntimeException exception) {
+            if (record != null) {
+                OrderDeliveryRecord current =
+                        deliveryService.find(
+                                record.getDeliveryId()
+                        ).orElse(null);
+
+                boolean settled = current != null
+                        && current.getStage()
+                        == OrderDeliveryStage.SETTLED;
+
+                if (!settled) {
+                    player.getInventory().setItemInMainHand(
+                            original
+                    );
+
+                    if (itemRemoved) {
+                        deliveryService.requireReview(
+                                record.getDeliveryId(),
+                                OrderDeliveryStage.ITEM_REMOVED,
+                                exception.getMessage(),
+                                System.currentTimeMillis()
+                        );
+                    } else if (removalStarted) {
+                        deliveryService.requireReview(
+                                record.getDeliveryId(),
+                                OrderDeliveryStage.ITEM_REMOVAL_STARTED,
+                                exception.getMessage(),
+                                System.currentTimeMillis()
+                        );
+                    } else {
+                        deliveryService.cancel(
+                                record.getDeliveryId(),
+                                System.currentTimeMillis()
+                        );
+                    }
+                }
+            }
+
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
+
+            player.sendMessage(
+                    "§cKhông thể giao Shulker: "
+                            + safeMessage(exception)
+            );
+
+            show(player, session);
+            return true;
+        }
+    }
+
+    private ItemStack createEmptyShulker(ItemStack original) {
+        ItemStack empty = original.clone();
+
+        if (!(empty.getItemMeta() instanceof BlockStateMeta meta)) {
+            return empty;
+        }
+
+        BlockState state = meta.getBlockState();
+
+        if (!(state instanceof ShulkerBox shulker)) {
+            return empty;
+        }
+
+        shulker.getInventory().clear();
+        meta.setBlockState(shulker);
+        empty.setItemMeta(meta);
+
+        return empty;
+    }
+
+    private void giveOrDrop(
+            Player player,
+            ItemStack item
+    ) {
+        if (item == null || item.getType().isAir()) {
+            return;
+        }
+
+        Map<Integer, ItemStack> leftovers =
+                player.getInventory().addItem(item.clone());
+
+        leftovers.values().forEach(leftover ->
+                player.getWorld().dropItemNaturally(
+                        player.getLocation(),
+                        leftover
+                )
+        );
+    }
+
+    private boolean isShulkerBox(ItemStack item) {
+        return item != null
+                && item.getType().name().endsWith("_SHULKER_BOX");
+    }
+
+    private boolean isShulkerBoxRequirement(OrderListing order) {
+        String key = order.getMaterialKey();
+
+        return key != null
+                && key.substring(key.indexOf(':') + 1)
+                        .toUpperCase(Locale.ROOT)
+                        .endsWith("_SHULKER_BOX");
+    }
+
+    private List<OrderListing> getOwnOrders(UUID ownerUuid) {
+        return service.findByOwner(ownerUuid);
     }
 
     private OrderFilter currentFilter(
@@ -697,19 +1310,15 @@ public final class OrderMenuController implements Listener {
         );
     }
 
-    private List<org.bukkit.Material> getPickerMaterials(
-            String query
-    ) {
+    private List<Material> getPickerMaterials(String query) {
         String normalized = query == null
                 ? ""
                 : query.toLowerCase(Locale.ROOT)
                         .replace(' ', '_');
 
-        List<org.bukkit.Material> result = new ArrayList<>();
+        List<Material> result = new ArrayList<>();
 
-        for (org.bukkit.Material material
-                : org.bukkit.Material.values()) {
-
+        for (Material material : Material.values()) {
             if (!material.isItem() || material.isAir()) {
                 continue;
             }
@@ -723,9 +1332,7 @@ public final class OrderMenuController implements Listener {
         }
 
         result.sort(
-                Comparator.comparing(
-                        org.bukkit.Material::name
-                )
+                Comparator.comparing(Material::name)
         );
 
         return result;
@@ -738,12 +1345,10 @@ public final class OrderMenuController implements Listener {
 
         String normalized = normalizePickerSearch(query);
 
-        org.bukkit.Material exact =
-                org.bukkit.Material.matchMaterial(normalized);
+        Material exact = Material.matchMaterial(normalized);
 
         if (exact != null && exact.isItem()) {
-            return "minecraft:"
-                    + exact.name().toLowerCase(Locale.ROOT);
+            return exact.getKey().toString();
         }
 
         String candidate = normalized.replace(
@@ -751,12 +1356,9 @@ public final class OrderMenuController implements Listener {
                 ""
         );
 
-        // Giữ nguyên tìm kiếm một phần để tìm được nhiều kết quả.
         boolean hasPartialMatch = false;
 
-        for (org.bukkit.Material material
-                : org.bukkit.Material.values()) {
-
+        for (Material material : Material.values()) {
             if (!material.isItem()) {
                 continue;
             }
@@ -777,9 +1379,7 @@ public final class OrderMenuController implements Listener {
         String best = null;
         int bestDistance = Integer.MAX_VALUE;
 
-        for (org.bukkit.Material material
-                : org.bukkit.Material.values()) {
-
+        for (Material material : Material.values()) {
             if (!material.isItem()) {
                 continue;
             }
@@ -842,7 +1442,10 @@ public final class OrderMenuController implements Listener {
         };
     }
 
-    private int levenshtein(String left, String right) {
+    private int levenshtein(
+            String left,
+            String right
+    ) {
         int[] previous = new int[right.length() + 1];
 
         for (int j = 0; j <= right.length(); j++) {
@@ -887,4 +1490,4 @@ public final class OrderMenuController implements Listener {
                 ? "lỗi không xác định"
                 : message;
     }
-        }
+    }
