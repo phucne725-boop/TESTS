@@ -48,6 +48,7 @@ public final class SqliteAuctionPurchaseHistoryRepository
                         item_data TEXT NOT NULL DEFAULT '',
                         stage TEXT NOT NULL DEFAULT 'CREATED',
                         rollback_requested INTEGER NOT NULL DEFAULT 0,
+                        rollback_stage TEXT NOT NULL DEFAULT 'NONE',
                         last_error TEXT NOT NULL DEFAULT ''
                     )
                     """);
@@ -79,8 +80,9 @@ public final class SqliteAuctionPurchaseHistoryRepository
                 INSERT OR IGNORE INTO ps_auction_purchase_history (
                     request_id, listing_id, buyer_uuid, seller_uuid,
                     item_type, item_amount, price, status, created_at,
-                    updated_at, item_data, stage, rollback_requested, last_error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    updated_at, item_data, stage, rollback_requested,
+                    rollback_stage, last_error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
 
         try (Connection connection = openConnection();
@@ -104,6 +106,7 @@ public final class SqliteAuctionPurchaseHistoryRepository
                 SET status = ?,
                     stage = ?,
                     rollback_requested = ?,
+                    rollback_stage = ?,
                     last_error = ?,
                     updated_at = ?
                 WHERE request_id = ?
@@ -114,9 +117,10 @@ public final class SqliteAuctionPurchaseHistoryRepository
             statement.setString(1, record.status().name());
             statement.setString(2, record.stage().name());
             statement.setInt(3, record.rollbackRequested() ? 1 : 0);
-            statement.setString(4, record.lastError());
-            statement.setLong(5, record.updatedAt());
-            statement.setString(6, record.requestId().toString());
+            statement.setString(4, record.rollbackStage().name());
+            statement.setString(5, record.lastError());
+            statement.setLong(6, record.updatedAt());
+            statement.setString(7, record.requestId().toString());
             return statement.executeUpdate() == 1;
         } catch (SQLException exception) {
             throw new IllegalStateException(
@@ -184,9 +188,7 @@ public final class SqliteAuctionPurchaseHistoryRepository
             int limit
     ) {
         Objects.requireNonNull(buyerId, "buyerId");
-        if (limit < 1 || limit > 1000) {
-            throw new IllegalArgumentException("Invalid pending purchase limit");
-        }
+        validateLimit(limit);
 
         String sql = """
                 SELECT * FROM ps_auction_purchase_history
@@ -214,9 +216,7 @@ public final class SqliteAuctionPurchaseHistoryRepository
             int limit
     ) {
         Objects.requireNonNull(buyerId, "buyerId");
-        if (limit < 1 || limit > 1000) {
-            throw new IllegalArgumentException("Invalid successful purchase limit");
-        }
+        validateLimit(limit);
 
         String sql = """
                 SELECT * FROM ps_auction_purchase_history
@@ -266,6 +266,12 @@ public final class SqliteAuctionPurchaseHistoryRepository
         }
     }
 
+    private static void validateLimit(int limit) {
+        if (limit < 1 || limit > 1000) {
+            throw new IllegalArgumentException("Invalid query limit");
+        }
+    }
+
     private static void bindRecord(
             PreparedStatement statement,
             AuctionPurchaseRecord record
@@ -283,7 +289,8 @@ public final class SqliteAuctionPurchaseHistoryRepository
         statement.setString(11, record.itemData());
         statement.setString(12, record.stage().name());
         statement.setInt(13, record.rollbackRequested() ? 1 : 0);
-        statement.setString(14, record.lastError());
+        statement.setString(14, record.rollbackStage().name());
+        statement.setString(15, record.lastError());
     }
 
     private static AuctionPurchaseRecord readRecord(ResultSet result)
@@ -300,9 +307,12 @@ public final class SqliteAuctionPurchaseHistoryRepository
                 AuctionPurchaseStatus.valueOf(result.getString("status")),
                 AuctionPurchaseStage.valueOf(result.getString("stage")),
                 result.getInt("rollback_requested") != 0,
+                AuctionPurchaseRollbackStage.valueOf(
+                        result.getString("rollback_stage")
+                ),
                 result.getString("last_error"),
                 result.getLong("created_at"),
                 result.getLong("updated_at")
         );
     }
-                          }
+                }
