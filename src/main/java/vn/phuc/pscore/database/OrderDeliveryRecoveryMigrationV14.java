@@ -15,7 +15,7 @@ public final class OrderDeliveryRecoveryMigrationV14
 
     @Override
     public String getDescription() {
-        return "Order delivery recovery stages and enchantments";
+        return "Order delivery recovery stages and enchantment requirements";
     }
 
     @Override
@@ -65,19 +65,26 @@ public final class OrderDeliveryRecoveryMigrationV14
     private void migrateLegacyStages(
             Connection connection
     ) throws SQLException {
+
+        /*
+         * Các bản ghi cũ chỉ lưu status, không lưu checkpoint lấy vật phẩm.
+         * Vì vậy PREPARED cũ được chuyển sang NEEDS_REVIEW.
+         */
         try (Statement statement = connection.createStatement()) {
             statement.execute("""
                     UPDATE order_delivery_records
                     SET stage = CASE
-                        WHEN status = 'COMPLETED'
+                        WHEN status IN (
+                            'COMPLETED',
+                            'REJECTED',
+                            'CANCELLED'
+                        )
                             THEN 'SETTLED'
-                        WHEN status = 'REJECTED'
-                            THEN 'SETTLED'
-                        WHEN status = 'CANCELLED'
-                            THEN 'SETTLED'
+
                         WHEN status = 'NEEDS_REVIEW'
                             THEN 'NEEDS_REVIEW'
-                        ELSE 'PREPARED'
+
+                        ELSE 'NEEDS_REVIEW'
                     END
                     """);
         }
@@ -89,12 +96,14 @@ public final class OrderDeliveryRecoveryMigrationV14
             String column,
             String definition
     ) throws SQLException {
+
         if (hasColumn(connection, table, column)) {
             return;
         }
 
         String sql = "ALTER TABLE " + table
-                + " ADD COLUMN " + column + " " + definition;
+                + " ADD COLUMN " + column
+                + " " + definition;
 
         try (Statement statement = connection.createStatement()) {
             statement.execute(sql);
@@ -106,6 +115,7 @@ public final class OrderDeliveryRecoveryMigrationV14
             String table,
             String column
     ) throws SQLException {
+
         try (Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery(
                      "PRAGMA table_info(" + table + ")"
@@ -122,4 +132,4 @@ public final class OrderDeliveryRecoveryMigrationV14
 
         return false;
     }
-                                         }
+                    }
