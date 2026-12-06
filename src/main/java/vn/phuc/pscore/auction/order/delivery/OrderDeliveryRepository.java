@@ -12,6 +12,17 @@ public interface OrderDeliveryRepository {
 
     List<OrderDeliveryRecord> findByOrder(UUID orderId);
 
+    List<OrderDeliveryRecord> findRecoverable();
+
+    boolean updateStage(
+            UUID deliveryId,
+            OrderDeliveryStage expectedStage,
+            OrderDeliveryStage newStage,
+            OrderDeliveryStatus newStatus,
+            String failureReason,
+            long updatedAt
+    );
+
     boolean updateStatus(
             UUID deliveryId,
             OrderDeliveryStatus expectedStatus,
