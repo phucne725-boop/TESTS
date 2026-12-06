@@ -2,6 +2,7 @@ package vn.phuc.pscore.auction.order;
 
 import vn.phuc.pscore.economy.Money;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -24,11 +25,8 @@ public final class OrderMenuSession {
     private final UUID playerUuid;
 
     private View view = View.BOARD;
-
     private OrderCategory category = OrderCategory.ALL;
-
-    private OrderSortOrder sortOrder =
-            OrderSortOrder.NEWEST;
+    private OrderSortOrder sortOrder = OrderSortOrder.NEWEST;
 
     private String searchQuery = "";
     private String materialQuery = "";
@@ -39,6 +37,8 @@ public final class OrderMenuSession {
     private String selectedMaterialKey;
     private int quantity;
     private Money unitPrice;
+
+    private Map<String, Integer> requiredEnchantments = Map.of();
 
     public OrderMenuSession(
             UUID playerUuid,
@@ -61,7 +61,10 @@ public final class OrderMenuSession {
     }
 
     public void setView(View view) {
-        this.view = Objects.requireNonNull(view);
+        this.view = Objects.requireNonNull(
+                view,
+                "view"
+        );
     }
 
     public OrderCategory getCategory() {
@@ -97,7 +100,10 @@ public final class OrderMenuSession {
     }
 
     public void setSearchQuery(String query) {
-        searchQuery = query == null ? "" : query.trim();
+        searchQuery = query == null
+                ? ""
+                : query.trim();
+
         page = 0;
     }
 
@@ -106,7 +112,10 @@ public final class OrderMenuSession {
     }
 
     public void setMaterialQuery(String query) {
-        materialQuery = query == null ? "" : query.trim();
+        materialQuery = query == null
+                ? ""
+                : query.trim();
+
         pickerPage = 0;
     }
 
@@ -166,9 +175,24 @@ public final class OrderMenuSession {
         this.unitPrice = unitPrice;
     }
 
+    public Map<String, Integer> getRequiredEnchantments() {
+        return requiredEnchantments;
+    }
+
+    public void setRequiredEnchantments(
+            Map<String, Integer> enchantments
+    ) {
+        requiredEnchantments = enchantments == null
+                ? Map.of()
+                : Map.copyOf(enchantments);
+    }
+
     public void resetCreation() {
         selectedMaterialKey = null;
         quantity = 0;
         unitPrice = null;
+        requiredEnchantments = Map.of();
+        materialQuery = "";
+        pickerPage = 0;
     }
-      }
+}
