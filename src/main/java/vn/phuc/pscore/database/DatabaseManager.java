@@ -17,7 +17,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.HomeMigrationV8",
             "vn.phuc.pscore.database.SettingsMigrationV9",
             "vn.phuc.pscore.database.HistoryMigrationV10",
-            "vn.phuc.pscore.database.HomeMigrationV11"
+            "vn.phuc.pscore.database.HomeMigrationV11",
+            "vn.phuc.pscore.database.AuctionPurchaseMigrationV12"
     );
 
     private final PSCore plugin;
@@ -197,4 +198,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-}
+        }
