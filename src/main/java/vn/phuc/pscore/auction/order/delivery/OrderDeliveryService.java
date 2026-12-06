@@ -23,10 +23,12 @@ public final class OrderDeliveryService {
                 repository,
                 "repository"
         );
+
         this.matcher = Objects.requireNonNull(
                 matcher,
                 "matcher"
         );
+
         this.orderService = Objects.requireNonNull(
                 orderService,
                 "orderService"
@@ -71,8 +73,8 @@ public final class OrderDeliveryService {
     }
 
     /**
-     * Dùng khi giao vật phẩm nằm bên trong Shulker.
-     * recoveryItem là toàn bộ Shulker ban đầu để có thể đối soát.
+     * Dùng cho giao vật phẩm trong Shulker.
+     * recoveryItem phải là toàn bộ Shulker gốc trước khi thay đổi.
      */
     public OrderDeliveryRecord prepareCustom(
             UUID orderId,
@@ -114,7 +116,12 @@ public final class OrderDeliveryService {
             int acceptedAmount,
             long now
     ) {
-        if (now < 0
+        Objects.requireNonNull(orderId, "orderId");
+        Objects.requireNonNull(supplierUuid, "supplierUuid");
+
+        if (recoveryItem == null
+                || recoveryItem.getType().isAir()
+                || now < 0
                 || offeredAmount <= 0
                 || acceptedAmount <= 0
                 || acceptedAmount > offeredAmount) {
@@ -144,13 +151,19 @@ public final class OrderDeliveryService {
 
     public Optional<OrderDeliveryRecord> find(UUID deliveryId) {
         return repository.findById(
-                Objects.requireNonNull(deliveryId, "deliveryId")
+                Objects.requireNonNull(
+                        deliveryId,
+                        "deliveryId"
+                )
         );
     }
 
     public List<OrderDeliveryRecord> getOrderHistory(UUID orderId) {
         return repository.findByOrder(
-                Objects.requireNonNull(orderId, "orderId")
+                Objects.requireNonNull(
+                        orderId,
+                        "orderId"
+                )
         );
     }
 
@@ -203,14 +216,18 @@ public final class OrderDeliveryService {
         }
 
         if (record.getStage() == OrderDeliveryStage.SETTLED) {
-            return true;
+            return record.getStatus()
+                    == OrderDeliveryStatus.COMPLETED;
         }
 
         if (record.getStage() != OrderDeliveryStage.ITEM_REMOVED) {
             return false;
         }
 
-        return orderService.settleDelivery(record, now);
+        return orderService.settleDelivery(
+                record,
+                now
+        );
     }
 
     public boolean cancel(
@@ -233,6 +250,11 @@ public final class OrderDeliveryService {
             String reason,
             long now
     ) {
+        if (expectedStage == null
+                || !expectedStage.isRecoverable()) {
+            return false;
+        }
+
         return transition(
                 deliveryId,
                 expectedStage,
@@ -244,56 +266,65 @@ public final class OrderDeliveryService {
     }
 
     /**
-     * PREPARED: vật phẩm chưa bắt đầu bị lấy, có thể hủy an toàn.
+     * Chính sách khôi phục:
      *
-     * ITEM_REMOVAL_STARTED: không thể kết luận vật phẩm đã bị lấy hay chưa,
-     * vì vậy chuyển sang NEEDS_REVIEW, không tự trả tiền.
+     * PREPARED:
+     *   Chưa bắt đầu lấy item, hủy được an toàn.
      *
-     * ITEM_REMOVED: vật phẩm đã được ghi nhận đã lấy; tiếp tục quyết toán
-     * trong transaction có kiểm tra delivery_id để tránh trả tiền trùng.
+     * ITEM_REMOVAL_STARTED:
+     *   Không thể biết item đã bị lấy hay chưa, chuyển NEEDS_REVIEW.
+     *
+     * ITEM_REMOVED:
+     *   Cũng chuyển NEEDS_REVIEW sau restart. Không tự trả tiền vì
+     *   controller có thể đã khôi phục stack vào túi trước khi server dừng.
+     *
+     * Giao dịch bình thường vẫn quyết toán ngay trong complete().
      */
     public void recoverPending() {
         for (OrderDeliveryRecord record : repository.findRecoverable()) {
             try {
+                long now = System.currentTimeMillis();
+
                 switch (record.getStage()) {
                     case PREPARED -> cancel(
                             record.getDeliveryId(),
-                            System.currentTimeMillis()
+                            now
                     );
 
-                    case ITEM_REMOVAL_STARTED ->
-                            requireReview(
-                                    record.getDeliveryId(),
-                                    OrderDeliveryStage.ITEM_REMOVAL_STARTED,
-                                    "Server stopped while item removal was in progress.",
-                                    System.currentTimeMillis()
-                            );
+                    case ITEM_REMOVAL_STARTED -> requireReview(
+                            record.getDeliveryId(),
+                            OrderDeliveryStage.ITEM_REMOVAL_STARTED,
+                            "Server stopped while item removal was in progress.",
+                            now
+                    );
 
-                    case ITEM_REMOVED -> {
-                        if (!complete(
-                                record.getDeliveryId(),
-                                System.currentTimeMillis()
-                        )) {
-                            requireReview(
-                                    record.getDeliveryId(),
-                                    OrderDeliveryStage.ITEM_REMOVED,
-                                    "The removed item could not be settled automatically.",
-                                    System.currentTimeMillis()
-                            );
-                        }
-                    }
+                    case ITEM_REMOVED -> requireReview(
+                            record.getDeliveryId(),
+                            OrderDeliveryStage.ITEM_REMOVED,
+                            "Delivery was interrupted after item removal. "
+                                    + "Manual review is required before payout.",
+                            now
+                    );
 
                     case SETTLED, NEEDS_REVIEW -> {
-                        // These stages are terminal.
+                        // Không tự can thiệp bản ghi đã kết thúc.
                     }
                 }
+
             } catch (RuntimeException exception) {
-                requireReview(
-                        record.getDeliveryId(),
-                        record.getStage(),
-                        exception.getMessage(),
-                        System.currentTimeMillis()
-                );
+                OrderDeliveryRecord latest = repository.findById(
+                        record.getDeliveryId()
+                ).orElse(null);
+
+                if (latest != null
+                        && latest.getStage().isRecoverable()) {
+                    requireReview(
+                            latest.getDeliveryId(),
+                            latest.getStage(),
+                            exception.getMessage(),
+                            System.currentTimeMillis()
+                    );
+                }
             }
         }
     }
@@ -307,6 +338,9 @@ public final class OrderDeliveryService {
             long now
     ) {
         Objects.requireNonNull(deliveryId, "deliveryId");
+        Objects.requireNonNull(expected, "expected");
+        Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(status, "status");
 
         if (now < 0) {
             throw new IllegalArgumentException(
