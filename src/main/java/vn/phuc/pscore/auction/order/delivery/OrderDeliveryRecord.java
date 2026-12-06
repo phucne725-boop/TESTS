@@ -14,9 +14,14 @@ public final class OrderDeliveryRecord {
     private final int acceptedAmount;
     private final int surplusAmount;
     private final OrderDeliveryStatus status;
+    private final OrderDeliveryStage stage;
+    private final String failureReason;
     private final long createdAt;
     private final long updatedAt;
 
+    /**
+     * Constructor tương thích các bản ghi được tạo trước migration V14.
+     */
     public OrderDeliveryRecord(
             UUID deliveryId,
             UUID orderId,
@@ -29,10 +34,56 @@ public final class OrderDeliveryRecord {
             long createdAt,
             long updatedAt
     ) {
-        this.deliveryId = Objects.requireNonNull(deliveryId);
-        this.orderId = Objects.requireNonNull(orderId);
-        this.supplierUuid = Objects.requireNonNull(supplierUuid);
-        this.status = Objects.requireNonNull(status);
+        this(
+                deliveryId,
+                orderId,
+                supplierUuid,
+                offeredItemData,
+                offeredAmount,
+                acceptedAmount,
+                surplusAmount,
+                status,
+                legacyStage(status),
+                "",
+                createdAt,
+                updatedAt
+        );
+    }
+
+    public OrderDeliveryRecord(
+            UUID deliveryId,
+            UUID orderId,
+            UUID supplierUuid,
+            byte[] offeredItemData,
+            int offeredAmount,
+            int acceptedAmount,
+            int surplusAmount,
+            OrderDeliveryStatus status,
+            OrderDeliveryStage stage,
+            String failureReason,
+            long createdAt,
+            long updatedAt
+    ) {
+        this.deliveryId = Objects.requireNonNull(
+                deliveryId,
+                "deliveryId"
+        );
+        this.orderId = Objects.requireNonNull(
+                orderId,
+                "orderId"
+        );
+        this.supplierUuid = Objects.requireNonNull(
+                supplierUuid,
+                "supplierUuid"
+        );
+        this.status = Objects.requireNonNull(
+                status,
+                "status"
+        );
+        this.stage = Objects.requireNonNull(
+                stage,
+                "stage"
+        );
 
         if (offeredItemData == null || offeredItemData.length == 0) {
             throw new IllegalArgumentException(
@@ -43,9 +94,16 @@ public final class OrderDeliveryRecord {
         if (offeredAmount <= 0
                 || acceptedAmount < 0
                 || surplusAmount < 0
-                || (long) acceptedAmount + surplusAmount != offeredAmount) {
+                || (long) acceptedAmount + surplusAmount
+                != offeredAmount) {
             throw new IllegalArgumentException(
                     "Invalid delivery quantities."
+            );
+        }
+
+        if (stage.isRecoverable() && acceptedAmount <= 0) {
+            throw new IllegalArgumentException(
+                    "Recoverable delivery must accept at least one item."
             );
         }
 
@@ -62,12 +120,32 @@ public final class OrderDeliveryRecord {
         this.offeredAmount = offeredAmount;
         this.acceptedAmount = acceptedAmount;
         this.surplusAmount = surplusAmount;
+        this.failureReason = failureReason == null
+                ? ""
+                : failureReason.trim();
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
 
-    public OrderDeliveryRecord withStatus(
+    private static OrderDeliveryStage legacyStage(
+            OrderDeliveryStatus status
+    ) {
+        return switch (status) {
+            case COMPLETED, REJECTED, CANCELLED ->
+                    OrderDeliveryStage.SETTLED;
+
+            case NEEDS_REVIEW ->
+                    OrderDeliveryStage.NEEDS_REVIEW;
+
+            case PREPARED ->
+                    OrderDeliveryStage.PREPARED;
+        };
+    }
+
+    public OrderDeliveryRecord withStage(
+            OrderDeliveryStage newStage,
             OrderDeliveryStatus newStatus,
+            String reason,
             long timestamp
     ) {
         return new OrderDeliveryRecord(
@@ -79,14 +157,24 @@ public final class OrderDeliveryRecord {
                 acceptedAmount,
                 surplusAmount,
                 newStatus,
+                newStage,
+                reason,
                 createdAt,
                 timestamp
         );
     }
 
-    public UUID getDeliveryId() { return deliveryId; }
-    public UUID getOrderId() { return orderId; }
-    public UUID getSupplierUuid() { return supplierUuid; }
+    public UUID getDeliveryId() {
+        return deliveryId;
+    }
+
+    public UUID getOrderId() {
+        return orderId;
+    }
+
+    public UUID getSupplierUuid() {
+        return supplierUuid;
+    }
 
     public byte[] getOfferedItemData() {
         return Arrays.copyOf(
@@ -95,10 +183,35 @@ public final class OrderDeliveryRecord {
         );
     }
 
-    public int getOfferedAmount() { return offeredAmount; }
-    public int getAcceptedAmount() { return acceptedAmount; }
-    public int getSurplusAmount() { return surplusAmount; }
-    public OrderDeliveryStatus getStatus() { return status; }
-    public long getCreatedAt() { return createdAt; }
-    public long getUpdatedAt() { return updatedAt; }
-}
+    public int getOfferedAmount() {
+        return offeredAmount;
+    }
+
+    public int getAcceptedAmount() {
+        return acceptedAmount;
+    }
+
+    public int getSurplusAmount() {
+        return surplusAmount;
+    }
+
+    public OrderDeliveryStatus getStatus() {
+        return status;
+    }
+
+    public OrderDeliveryStage getStage() {
+        return stage;
+    }
+
+    public String getFailureReason() {
+        return failureReason;
+    }
+
+    public long getCreatedAt() {
+        return createdAt;
+    }
+
+    public long getUpdatedAt() {
+        return updatedAt;
+    }
+        }
