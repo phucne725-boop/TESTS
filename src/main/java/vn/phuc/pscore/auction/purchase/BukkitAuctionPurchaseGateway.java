@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auction.purchase;
 
 import org.bukkit.Bukkit;
@@ -33,11 +32,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Bukkit/SQLite implementation of the idempotent purchase gateway. */
 public final class BukkitAuctionPurchaseGateway
         implements AuctionPurchaseGateway {
 
     private static final String RESERVATION_TABLE =
             "ps_auction_reservations";
+    private static final String SALES_TABLE = "ps_auction_sales";
 
     private final PSCore plugin;
     private final DatabaseManager database;
@@ -52,10 +53,7 @@ public final class BukkitAuctionPurchaseGateway
     ) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.database = plugin.getDatabaseManager();
-        this.listings = Objects.requireNonNull(
-                listings,
-                "listings"
-        );
+        this.listings = Objects.requireNonNull(listings, "listings");
         this.accounts = new SqliteAccountRepository();
         this.transactions = new SqliteTransactionRepository();
         this.deliveryKey = new NamespacedKey(
@@ -66,9 +64,7 @@ public final class BukkitAuctionPurchaseGateway
 
     public void initialize() {
         database.getTransactions().execute(connection -> {
-            try (Statement statement =
-                         connection.createStatement()) {
-
+            try (Statement statement = connection.createStatement()) {
                 statement.execute("""
                         CREATE TABLE IF NOT EXISTS ps_auction_reservations (
                             listing_id TEXT PRIMARY KEY,
@@ -77,8 +73,16 @@ public final class BukkitAuctionPurchaseGateway
                             reserved_at INTEGER NOT NULL
                         )
                         """);
+                statement.execute("""
+                        CREATE TABLE IF NOT EXISTS ps_auction_sales (
+                            listing_id TEXT PRIMARY KEY,
+                            transaction_id TEXT NOT NULL UNIQUE,
+                            buyer_uuid TEXT NOT NULL,
+                            seller_uuid TEXT NOT NULL,
+                            completed_at INTEGER NOT NULL
+                        )
+                        """);
             }
-
             return null;
         });
     }
@@ -87,12 +91,9 @@ public final class BukkitAuctionPurchaseGateway
     public ListingSnapshot getListing(UUID listingId) {
         Objects.requireNonNull(listingId, "listingId");
 
-        AuctionListing listing = listings.findById(listingId)
-                .orElse(null);
-
+        AuctionListing listing = listings.findById(listingId).orElse(null);
         if (listing == null
-                || listing.getStatus()
-                != AuctionListingStatus.ACTIVE) {
+                || listing.getStatus() != AuctionListingStatus.ACTIVE) {
             return null;
         }
 
@@ -115,17 +116,12 @@ public final class BukkitAuctionPurchaseGateway
         Objects.requireNonNull(transactionId, "transactionId");
 
         return database.getTransactions().execute(connection -> {
-            String existingSql = """
+            try (PreparedStatement existing = connection.prepareStatement("""
                     SELECT buyer_uuid, transaction_id
                     FROM ps_auction_reservations
                     WHERE listing_id = ?
-                    """;
-
-            try (PreparedStatement existing =
-                         connection.prepareStatement(existingSql)) {
-
+                    """)) {
                 existing.setString(1, listingId.toString());
-
                 try (ResultSet result = existing.executeQuery()) {
                     if (result.next()) {
                         return buyerId.toString().equals(
@@ -137,19 +133,13 @@ public final class BukkitAuctionPurchaseGateway
                 }
             }
 
-            String listingSql = """
+            String sellerUuid;
+            try (PreparedStatement select = connection.prepareStatement("""
                     SELECT seller_uuid, status
                     FROM auction_listings
                     WHERE listing_id = ?
-                    """;
-
-            String sellerUuid;
-
-            try (PreparedStatement select =
-                         connection.prepareStatement(listingSql)) {
-
+                    """)) {
                 select.setString(1, listingId.toString());
-
                 try (ResultSet result = select.executeQuery()) {
                     if (!result.next()
                             || !AuctionListingStatus.ACTIVE.name().equals(
@@ -157,7 +147,6 @@ public final class BukkitAuctionPurchaseGateway
                             )) {
                         return false;
                     }
-
                     sellerUuid = result.getString("seller_uuid");
                 }
             }
@@ -166,21 +155,16 @@ public final class BukkitAuctionPurchaseGateway
                 return false;
             }
 
-            String escrowSql = """
+            try (PreparedStatement escrow = connection.prepareStatement("""
                     SELECT 1
                     FROM item_escrow
                     WHERE transaction_id = ?
                       AND owner_uuid = ?
                       AND item_state = 'HELD'
                     LIMIT 1
-                    """;
-
-            try (PreparedStatement escrow =
-                         connection.prepareStatement(escrowSql)) {
-
+                    """)) {
                 escrow.setString(1, listingId.toString());
                 escrow.setString(2, sellerUuid);
-
                 try (ResultSet result = escrow.executeQuery()) {
                     if (!result.next()) {
                         return false;
@@ -188,104 +172,66 @@ public final class BukkitAuctionPurchaseGateway
                 }
             }
 
-            String updateListingSql = """
-                    UPDATE auction_listings
-                    SET status = 'RESERVED',
-                        updated_at = ?
-                    WHERE listing_id = ?
-                      AND status = 'ACTIVE'
-                    """;
-
             long now = System.currentTimeMillis();
-
-            try (PreparedStatement update =
-                         connection.prepareStatement(
-                                 updateListingSql
-                         )) {
-
+            try (PreparedStatement update = connection.prepareStatement("""
+                    UPDATE auction_listings
+                    SET status = 'RESERVED', updated_at = ?
+                    WHERE listing_id = ? AND status = 'ACTIVE'
+                    """)) {
                 update.setLong(1, now);
                 update.setString(2, listingId.toString());
-
                 if (update.executeUpdate() != 1) {
                     return false;
                 }
             }
 
-            String insertReservationSql = """
+            try (PreparedStatement insert = connection.prepareStatement("""
                     INSERT INTO ps_auction_reservations (
-                        listing_id,
-                        buyer_uuid,
-                        transaction_id,
-                        reserved_at
+                        listing_id, buyer_uuid, transaction_id, reserved_at
                     ) VALUES (?, ?, ?, ?)
-                    """;
-
-            try (PreparedStatement insert =
-                         connection.prepareStatement(
-                                 insertReservationSql
-                         )) {
-
+                    """)) {
                 insert.setString(1, listingId.toString());
                 insert.setString(2, buyerId.toString());
                 insert.setString(3, transactionId.toString());
                 insert.setLong(4, now);
                 insert.executeUpdate();
             }
-
             return true;
         });
     }
 
     @Override
-    public boolean releaseListing(
-            UUID listingId,
-            UUID transactionId
-    ) {
+    public boolean releaseListing(UUID listingId, UUID transactionId) {
         Objects.requireNonNull(listingId, "listingId");
         Objects.requireNonNull(transactionId, "transactionId");
 
         return database.getTransactions().execute(connection -> {
-            String statusSql = """
-                    SELECT status
-                    FROM auction_listings
-                    WHERE listing_id = ?
-                    """;
-
             String status;
-
-            try (PreparedStatement select =
-                         connection.prepareStatement(statusSql)) {
-
+            try (PreparedStatement select = connection.prepareStatement("""
+                    SELECT status FROM auction_listings WHERE listing_id = ?
+                    """)) {
                 select.setString(1, listingId.toString());
-
                 try (ResultSet result = select.executeQuery()) {
                     if (!result.next()) {
                         return false;
                     }
-
                     status = result.getString("status");
                 }
             }
 
+            // Idempotent replay after a previous release committed.
             if (AuctionListingStatus.ACTIVE.name().equals(status)) {
                 return true;
             }
-
             if (!AuctionListingStatus.RESERVED.name().equals(status)) {
                 return false;
             }
 
-            String reservationSql = """
-                    SELECT transaction_id
-                    FROM ps_auction_reservations
+            try (PreparedStatement reservation = connection.prepareStatement("""
+                    SELECT transaction_id FROM ps_auction_reservations
                     WHERE listing_id = ?
-                    """;
-
-            try (PreparedStatement reservation =
-                         connection.prepareStatement(reservationSql)) {
-
+                    """)) {
                 reservation.setString(1, listingId.toString());
-
                 try (ResultSet result = reservation.executeQuery()) {
                     if (!result.next()
                             || !transactionId.toString().equals(
@@ -296,114 +242,62 @@ public final class BukkitAuctionPurchaseGateway
                 }
             }
 
-            String updateSql = """
+            try (PreparedStatement update = connection.prepareStatement("""
                     UPDATE auction_listings
-                    SET status = 'ACTIVE',
-                        updated_at = ?
-                    WHERE listing_id = ?
-                      AND status = 'RESERVED'
-                    """;
-
-            try (PreparedStatement update =
-                         connection.prepareStatement(updateSql)) {
-
-                update.setLong(
-                        1,
-                        System.currentTimeMillis()
-                );
+                    SET status = 'ACTIVE', updated_at = ?
+                    WHERE listing_id = ? AND status = 'RESERVED'
+                    """)) {
+                update.setLong(1, System.currentTimeMillis());
                 update.setString(2, listingId.toString());
-
                 if (update.executeUpdate() != 1) {
                     return false;
                 }
             }
 
-            String deleteSql = """
+            try (PreparedStatement delete = connection.prepareStatement("""
                     DELETE FROM ps_auction_reservations
-                    WHERE listing_id = ?
-                      AND transaction_id = ?
-                    """;
-
-            try (PreparedStatement delete =
-                         connection.prepareStatement(deleteSql)) {
-
+                    WHERE listing_id = ? AND transaction_id = ?
+                    """)) {
                 delete.setString(1, listingId.toString());
                 delete.setString(2, transactionId.toString());
-
                 return delete.executeUpdate() == 1;
             }
         });
     }
 
     @Override
-    public boolean debitBuyer(
-            UUID buyerId,
-            long amount,
-            UUID transactionId
-    ) {
+    public boolean debitBuyer(UUID buyerId, long amount, UUID transactionId) {
         return applyMoneyOperation(
-                buyerId,
-                null,
-                amount,
-                transactionId,
-                "buyer-debit",
-                TransactionType.AUCTION_PURCHASE,
-                "Thanh toán mua vật phẩm AH",
-                true
+                buyerId, null, amount, transactionId,
+                "buyer-debit", TransactionType.AUCTION_PURCHASE,
+                "Thanh toán mua vật phẩm AH", true
         );
     }
 
     @Override
-    public boolean refundBuyer(
-            UUID buyerId,
-            long amount,
-            UUID transactionId
-    ) {
+    public boolean refundBuyer(UUID buyerId, long amount, UUID transactionId) {
         return applyMoneyOperation(
-                null,
-                buyerId,
-                amount,
-                transactionId,
-                "buyer-refund",
-                TransactionType.AUCTION_PURCHASE,
-                "Hoàn tiền giao dịch AH",
-                false
+                null, buyerId, amount, transactionId,
+                "buyer-refund", TransactionType.AUCTION_PURCHASE,
+                "Hoàn tiền giao dịch AH", false
         );
     }
 
     @Override
-    public boolean creditSeller(
-            UUID sellerId,
-            long amount,
-            UUID transactionId
-    ) {
+    public boolean creditSeller(UUID sellerId, long amount, UUID transactionId) {
         return applyMoneyOperation(
-                null,
-                sellerId,
-                amount,
-                transactionId,
-                "seller-credit",
-                TransactionType.AUCTION_SALE,
-                "Nhận tiền bán vật phẩm AH",
-                false
+                null, sellerId, amount, transactionId,
+                "seller-credit", TransactionType.AUCTION_SALE,
+                "Nhận tiền bán vật phẩm AH", false
         );
     }
 
     @Override
-    public boolean withdrawSeller(
-            UUID sellerId,
-            long amount,
-            UUID transactionId
-    ) {
+    public boolean withdrawSeller(UUID sellerId, long amount, UUID transactionId) {
         return applyMoneyOperation(
-                sellerId,
-                null,
-                amount,
-                transactionId,
-                "seller-reversal",
-                TransactionType.AUCTION_SALE,
-                "Thu hồi khoản thanh toán AH",
-                true
+                sellerId, null, amount, transactionId,
+                "seller-reversal", TransactionType.AUCTION_SALE,
+                "Thu hồi khoản thanh toán AH", true
         );
     }
 
@@ -418,7 +312,6 @@ public final class BukkitAuctionPurchaseGateway
             boolean debit
     ) {
         Objects.requireNonNull(requestId, "requestId");
-
         if (amount <= 0 || (debitPlayer == null && creditPlayer == null)) {
             return false;
         }
@@ -427,35 +320,23 @@ public final class BukkitAuctionPurchaseGateway
                 (requestId + ":" + operation)
                         .getBytes(StandardCharsets.UTF_8)
         );
-
         Money money = Money.of(amount);
 
         return database.getTransactions().execute(connection -> {
-            Optional<EconomyTransaction> existing =
-                    transactions.find(
-                            connection,
-                            economyTransactionId
-                    );
-
+            Optional<EconomyTransaction> existing = transactions.find(
+                    connection,
+                    economyTransactionId
+            );
             if (existing.isPresent()) {
                 EconomyTransaction previous = existing.get();
-
-                return previous.getStatus()
-                        == TransactionStatus.COMPLETED
+                return previous.getStatus() == TransactionStatus.COMPLETED
                         && previous.getType() == type
                         && previous.getAmount().equals(money)
-                        && Objects.equals(
-                                previous.getSourcePlayer(),
-                                debitPlayer
-                        )
-                        && Objects.equals(
-                                previous.getTargetPlayer(),
-                                creditPlayer
-                        );
+                        && Objects.equals(previous.getSourcePlayer(), debitPlayer)
+                        && Objects.equals(previous.getTargetPlayer(), creditPlayer);
             }
 
             long now = Instant.now().getEpochSecond();
-
             if (debitPlayer != null) {
                 accounts.createIfAbsent(
                         connection,
@@ -464,7 +345,6 @@ public final class BukkitAuctionPurchaseGateway
                         now
                 );
             }
-
             if (creditPlayer != null) {
                 accounts.createIfAbsent(
                         connection,
@@ -476,25 +356,14 @@ public final class BukkitAuctionPurchaseGateway
 
             if (debit) {
                 if (debitPlayer == null
-                        || !accounts.debit(
-                                connection,
-                                debitPlayer,
-                                money,
-                                now
-                        )) {
+                        || !accounts.debit(connection, debitPlayer, money, now)) {
                     return false;
                 }
             } else {
                 if (creditPlayer == null) {
                     return false;
                 }
-
-                accounts.credit(
-                        connection,
-                        creditPlayer,
-                        money,
-                        now
-                );
+                accounts.credit(connection, creditPlayer, money, now);
             }
 
             EconomyTransaction journal = new EconomyTransaction(
@@ -507,16 +376,13 @@ public final class BukkitAuctionPurchaseGateway
                     description,
                     Instant.ofEpochSecond(now)
             );
-
             transactions.insert(connection, journal);
-
             transactions.updateStatus(
                     connection,
                     economyTransactionId,
                     TransactionStatus.COMPLETED,
                     now
             );
-
             return true;
         });
     }
@@ -531,37 +397,39 @@ public final class BukkitAuctionPurchaseGateway
         Objects.requireNonNull(item, "item");
         Objects.requireNonNull(transactionId, "transactionId");
 
+        if (!Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("Inventory delivery must run on the server thread.");
+        }
         Player player = Bukkit.getPlayer(buyerId);
-
         if (player == null || !player.isOnline()
-                || item.getType().isAir()
-                || item.getAmount() <= 0) {
+                || item.getType().isAir() || item.getAmount() <= 0) {
             return false;
         }
-
-        if (hasDeliveryToken(player, transactionId)) {
-            return true;
+        int existingTaggedAmount = getDeliveryTokenAmount(player, transactionId);
+        if (existingTaggedAmount > 0) {
+            if (existingTaggedAmount == item.getAmount()) {
+                // Retry the save in case the previous call crashed after insertion.
+                player.saveData();
+                return true;
+            }
+            // A partial insertion is never treated as a completed delivery.
+            removeTaggedItemsPersistently(player, transactionId);
         }
 
-        ItemStack tagged = addDeliveryToken(
-                item,
-                transactionId
-        );
-
+        ItemStack tagged = addDeliveryToken(item, transactionId);
         PlayerInventory inventory = player.getInventory();
-
         if (!canFit(inventory, tagged)) {
             return false;
         }
 
-        Map<Integer, ItemStack> leftovers =
-                inventory.addItem(tagged);
-
+        Map<Integer, ItemStack> leftovers = inventory.addItem(tagged);
         if (!leftovers.isEmpty()) {
-            removeDeliveryToken(player, transactionId);
+            removeTaggedItemsPersistently(player, transactionId);
             return false;
         }
 
+        // Persist the item with its transaction token before advancing the DB checkpoint.
+        player.saveData();
         return hasDeliveryToken(player, transactionId);
     }
 
@@ -575,148 +443,108 @@ public final class BukkitAuctionPurchaseGateway
         Objects.requireNonNull(item, "item");
         Objects.requireNonNull(transactionId, "transactionId");
 
+        if (!Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("Inventory recovery must run on the server thread.");
+        }
         Player player = Bukkit.getPlayer(buyerId);
-
         if (player == null || !player.isOnline()) {
             return false;
         }
 
-        PlayerInventory inventory = player.getInventory();
-        ItemStack[] contents = inventory.getStorageContents();
+        int foundAmount = getDeliveryTokenAmount(player, transactionId);
 
-        int foundAmount = 0;
-
-        for (ItemStack content : contents) {
-            if (content != null
-                    && hasDeliveryToken(content, transactionId)) {
-                foundAmount += content.getAmount();
-            }
+        // The token may already have been removed by an earlier rollback attempt.
+        if (foundAmount == 0) {
+            return true;
         }
-
         if (foundAmount != item.getAmount()) {
             return false;
         }
 
-        boolean removed = false;
-
-        for (int slot = 0; slot < contents.length; slot++) {
-            ItemStack content = contents[slot];
-
-            if (content != null
-                    && hasDeliveryToken(content, transactionId)) {
-                inventory.setItem(slot, null);
-                removed = true;
-            }
-        }
-
-        return removed;
+        removeTaggedItemsPersistently(player, transactionId);
+        return true;
     }
 
     @Override
-    public boolean markListingSold(
-            UUID listingId,
-            UUID transactionId
-    ) {
+    public boolean markListingSold(UUID listingId, UUID transactionId) {
         Objects.requireNonNull(listingId, "listingId");
         Objects.requireNonNull(transactionId, "transactionId");
 
-        UUID buyerId = database.getTransactions().execute(connection -> {
-            String listingSql = """
-                    SELECT seller_uuid, status
-                    FROM auction_listings
+        return database.getTransactions().execute(connection -> {
+            String existingTransaction;
+            try (PreparedStatement existing = connection.prepareStatement("""
+                    SELECT transaction_id FROM ps_auction_sales
                     WHERE listing_id = ?
-                    """;
+                    """)) {
+                existing.setString(1, listingId.toString());
+                try (ResultSet result = existing.executeQuery()) {
+                    if (result.next()) {
+                        existingTransaction = result.getString("transaction_id");
+                        return transactionId.toString().equals(existingTransaction);
+                    }
+                }
+            }
 
             String sellerUuid;
             String status;
-
-            try (PreparedStatement select =
-                         connection.prepareStatement(listingSql)) {
-
+            try (PreparedStatement select = connection.prepareStatement("""
+                    SELECT seller_uuid, status FROM auction_listings
+                    WHERE listing_id = ?
+                    """)) {
                 select.setString(1, listingId.toString());
-
                 try (ResultSet result = select.executeQuery()) {
                     if (!result.next()) {
-                        return null;
+                        return false;
                     }
-
                     sellerUuid = result.getString("seller_uuid");
                     status = result.getString("status");
                 }
             }
-
-            if (AuctionListingStatus.SOLD.name().equals(status)) {
-                return null;
-            }
-
             if (!AuctionListingStatus.RESERVED.name().equals(status)) {
-                return null;
+                return false;
             }
 
-            String reservationSql = """
+            String buyerUuid;
+            try (PreparedStatement reservation = connection.prepareStatement("""
                     SELECT buyer_uuid, transaction_id
                     FROM ps_auction_reservations
                     WHERE listing_id = ?
-                    """;
-
-            String reservedBuyer;
-
-            try (PreparedStatement reservation =
-                         connection.prepareStatement(reservationSql)) {
-
+                    """)) {
                 reservation.setString(1, listingId.toString());
-
                 try (ResultSet result = reservation.executeQuery()) {
                     if (!result.next()
                             || !transactionId.toString().equals(
                                     result.getString("transaction_id")
                             )) {
-                        return null;
+                        return false;
                     }
-
-                    reservedBuyer = result.getString("buyer_uuid");
+                    buyerUuid = result.getString("buyer_uuid");
                 }
             }
 
             long now = System.currentTimeMillis();
-
-            String updateListingSql = """
+            try (PreparedStatement update = connection.prepareStatement("""
                     UPDATE auction_listings
-                    SET status = 'SOLD',
-                        updated_at = ?
-                    WHERE listing_id = ?
-                      AND status = 'RESERVED'
-                    """;
-
-            try (PreparedStatement update =
-                         connection.prepareStatement(updateListingSql)) {
-
+                    SET status = 'SOLD', updated_at = ?
+                    WHERE listing_id = ? AND status = 'RESERVED'
+                    """)) {
                 update.setLong(1, now);
                 update.setString(2, listingId.toString());
-
                 if (update.executeUpdate() != 1) {
-                    throw new IllegalStateException(
-                            "Could not finalize the auction listing."
-                    );
+                    return false;
                 }
             }
 
-            String consumeEscrowSql = """
+            try (PreparedStatement consume = connection.prepareStatement("""
                     UPDATE item_escrow
-                    SET item_state = 'CONSUMED',
-                        updated_at = ?
+                    SET item_state = 'CONSUMED', updated_at = ?
                     WHERE transaction_id = ?
                       AND owner_uuid = ?
                       AND item_state = 'HELD'
-                    """;
-
-            try (PreparedStatement consume =
-                         connection.prepareStatement(consumeEscrowSql)) {
-
+                    """)) {
                 consume.setLong(1, now);
                 consume.setString(2, listingId.toString());
                 consume.setString(3, sellerUuid);
-
                 if (consume.executeUpdate() != 1) {
                     throw new IllegalStateException(
                             "Could not consume the auction escrow item."
@@ -724,20 +552,12 @@ public final class BukkitAuctionPurchaseGateway
                 }
             }
 
-            String deleteReservationSql = """
+            try (PreparedStatement delete = connection.prepareStatement("""
                     DELETE FROM ps_auction_reservations
-                    WHERE listing_id = ?
-                      AND transaction_id = ?
-                    """;
-
-            try (PreparedStatement delete =
-                         connection.prepareStatement(
-                                 deleteReservationSql
-                         )) {
-
+                    WHERE listing_id = ? AND transaction_id = ?
+                    """)) {
                 delete.setString(1, listingId.toString());
                 delete.setString(2, transactionId.toString());
-
                 if (delete.executeUpdate() != 1) {
                     throw new IllegalStateException(
                             "Could not clear the auction reservation."
@@ -745,62 +565,63 @@ public final class BukkitAuctionPurchaseGateway
                 }
             }
 
-            return UUID.fromString(reservedBuyer);
-        });
-
-        if (buyerId != null) {
-            Player buyer = Bukkit.getPlayer(buyerId);
-
-            if (buyer != null && buyer.isOnline()) {
-                removeDeliveryToken(buyer, transactionId);
+            try (PreparedStatement insert = connection.prepareStatement("""
+                    INSERT INTO ps_auction_sales (
+                        listing_id, transaction_id, buyer_uuid,
+                        seller_uuid, completed_at
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """)) {
+                insert.setString(1, listingId.toString());
+                insert.setString(2, transactionId.toString());
+                insert.setString(3, buyerUuid);
+                insert.setString(4, sellerUuid);
+                insert.setLong(5, now);
+                insert.executeUpdate();
             }
-        }
+            return true;
+        });
+    }
 
-        return buyerId != null;
+    @Override
+    public void finalizeDelivery(UUID buyerId, UUID transactionId) {
+        if (!Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("Delivery cleanup must run on the server thread.");
+        }
+        Player player = Bukkit.getPlayer(buyerId);
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        removeDeliveryToken(player, transactionId);
+        player.saveData();
     }
 
     private String resolvePlayerName(UUID playerId) {
-        OfflinePlayer offlinePlayer =
-                Bukkit.getOfflinePlayer(playerId);
-
+        OfflinePlayer offlinePlayer = Bukkit.getOfflinePlayer(playerId);
         String name = offlinePlayer.getName();
-
-        if (name == null || name.isBlank()) {
-            return "Player-" + playerId.toString().substring(0, 8);
-        }
-
-        return name;
+        return name == null || name.isBlank()
+                ? "Player-" + playerId.toString().substring(0, 8)
+                : name;
     }
 
-    private ItemStack addDeliveryToken(
-            ItemStack source,
-            UUID transactionId
-    ) {
+    private ItemStack addDeliveryToken(ItemStack source, UUID transactionId) {
         ItemStack tagged = source.clone();
         ItemMeta meta = tagged.getItemMeta();
-
         if (meta == null) {
             throw new IllegalStateException(
                     "Could not create item metadata for delivery."
             );
         }
-
         meta.getPersistentDataContainer().set(
                 deliveryKey,
                 PersistentDataType.STRING,
                 transactionId.toString()
         );
-
         tagged.setItemMeta(meta);
         return tagged;
     }
 
-    private boolean canFit(
-            PlayerInventory inventory,
-            ItemStack incoming
-    ) {
+    private boolean canFit(PlayerInventory inventory, ItemStack incoming) {
         ItemStack[] simulated = inventory.getStorageContents();
-
         int remaining = incoming.getAmount();
         int maxStackSize = Math.min(
                 incoming.getMaxStackSize(),
@@ -808,29 +629,17 @@ public final class BukkitAuctionPurchaseGateway
         );
 
         for (ItemStack existing : simulated) {
-            if (existing == null || existing.getType().isAir()) {
+            if (existing == null || existing.getType().isAir()
+                    || !existing.isSimilar(incoming)) {
                 continue;
             }
-
-            if (!existing.isSimilar(incoming)) {
-                continue;
-            }
-
-            int slotLimit = Math.min(
-                    existing.getMaxStackSize(),
-                    maxStackSize
+            int slotLimit = Math.min(existing.getMaxStackSize(), maxStackSize);
+            int moved = Math.min(
+                    remaining,
+                    Math.max(0, slotLimit - existing.getAmount())
             );
-
-            int available = Math.max(
-                    0,
-                    slotLimit - existing.getAmount()
-            );
-
-            int moved = Math.min(remaining, available);
-
             existing.setAmount(existing.getAmount() + moved);
             remaining -= moved;
-
             if (remaining <= 0) {
                 return true;
             }
@@ -838,84 +647,98 @@ public final class BukkitAuctionPurchaseGateway
 
         for (int slot = 0; slot < simulated.length; slot++) {
             ItemStack existing = simulated[slot];
-
             if (existing != null && !existing.getType().isAir()) {
                 continue;
             }
-
-            int moved = Math.min(
-                    remaining,
-                    maxStackSize
-            );
-
+            int moved = Math.min(remaining, maxStackSize);
             simulated[slot] = incoming.clone();
             simulated[slot].setAmount(moved);
             remaining -= moved;
-
             if (remaining <= 0) {
                 return true;
             }
         }
-
         return remaining <= 0;
     }
 
-    private boolean hasDeliveryToken(
-            Player player,
-            UUID transactionId
-    ) {
+    private int getDeliveryTokenAmount(Player player, UUID transactionId) {
+        int amount = 0;
         for (ItemStack item : player.getInventory().getStorageContents()) {
-            if (item != null
-                    && hasDeliveryToken(item, transactionId)) {
-                return true;
+            if (hasDeliveryToken(item, transactionId)) {
+                amount += item.getAmount();
             }
         }
-
-        return false;
+        return amount;
     }
 
-    private boolean hasDeliveryToken(
-            ItemStack item,
-            UUID transactionId
-    ) {
-        if (item == null || !item.hasItemMeta()) {
-            return false;
-        }
-
-        String stored = item.getItemMeta()
-                .getPersistentDataContainer()
-                .get(
-                        deliveryKey,
-                        PersistentDataType.STRING
-                );
-
-        return transactionId.toString().equals(stored);
-    }
-
-    private void removeDeliveryToken(
+    /**
+     * Removes all stacks carrying this transaction token and persists that
+     * removal. If saveData throws, the in-memory stacks are restored so a
+     * later retry can safely inspect and remove them again.
+     */
+    private void removeTaggedItemsPersistently(
             Player player,
             UUID transactionId
     ) {
         PlayerInventory inventory = player.getInventory();
         ItemStack[] contents = inventory.getStorageContents();
+        ItemStack[] backup = new ItemStack[contents.length];
+        boolean found = false;
 
         for (int slot = 0; slot < contents.length; slot++) {
-            ItemStack item = contents[slot];
+            if (hasDeliveryToken(contents[slot], transactionId)) {
+                backup[slot] = contents[slot].clone();
+                inventory.setItem(slot, null);
+                found = true;
+            }
+        }
 
+        if (!found) {
+            return;
+        }
+
+        try {
+            player.saveData();
+        } catch (RuntimeException exception) {
+            for (int slot = 0; slot < backup.length; slot++) {
+                if (backup[slot] != null) {
+                    inventory.setItem(slot, backup[slot]);
+                }
+            }
+            throw exception;
+        }
+    }
+
+    private boolean hasDeliveryToken(Player player, UUID transactionId) {
+        return getDeliveryTokenAmount(player, transactionId) > 0;
+    }
+
+    private boolean hasDeliveryToken(ItemStack item, UUID transactionId) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
+            return false;
+        }
+        String stored = item.getItemMeta()
+                .getPersistentDataContainer()
+                .get(deliveryKey, PersistentDataType.STRING);
+        return transactionId.toString().equals(stored);
+    }
+
+    private void removeDeliveryToken(Player player, UUID transactionId) {
+        PlayerInventory inventory = player.getInventory();
+        ItemStack[] contents = inventory.getStorageContents();
+        for (int slot = 0; slot < contents.length; slot++) {
+            ItemStack item = contents[slot];
             if (!hasDeliveryToken(item, transactionId)) {
                 continue;
             }
-
             ItemStack cleaned = item.clone();
             ItemMeta meta = cleaned.getItemMeta();
-
             if (meta == null) {
                 continue;
             }
-
             meta.getPersistentDataContainer().remove(deliveryKey);
             cleaned.setItemMeta(meta);
             inventory.setItem(slot, cleaned);
         }
     }
-}
+                }
