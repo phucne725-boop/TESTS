@@ -19,4 +19,14 @@ public interface AuctionPurchaseHistoryRepository {
             int limit,
             int offset
     );
+
+    List<AuctionPurchaseRecord> findPendingByBuyer(
+            UUID buyerId,
+            int limit
+    );
+
+    List<AuctionPurchaseRecord> findSuccessfulByBuyer(
+            UUID buyerId,
+            int limit
+    );
 }
