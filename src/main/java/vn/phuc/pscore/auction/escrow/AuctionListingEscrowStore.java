@@ -4,6 +4,7 @@ import vn.phuc.pscore.auction.AuctionListing;
 import vn.phuc.pscore.auction.AuctionListingStatus;
 import vn.phuc.pscore.database.DatabaseManager;
 
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -12,7 +13,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Lưu listing và escrow trong cùng SQLite transaction.
+ * Saves auction listing and escrow data in one SQLite transaction.
  */
 public final class AuctionListingEscrowStore {
 
@@ -26,7 +27,7 @@ public final class AuctionListingEscrowStore {
     }
 
     /**
-     * Tạo tin đăng và giữ vật phẩm trong escrow.
+     * Creates a listing and holds its item in escrow.
      */
     public void create(
             AuctionListing listing,
@@ -46,30 +47,71 @@ public final class AuctionListingEscrowStore {
     }
 
     /**
-     * Hủy listing và chuyển escrow HELD -> CLAIMABLE
-     * trong cùng một transaction.
-     *
-     * Hỗ trợ cả tin đăng cũ của Batch 10 chưa có escrow.
+     * Cancels an active listing and moves its escrow to CLAIMABLE.
      */
     public boolean cancelToClaimable(
             UUID listingId,
             UUID ownerUuid,
             long now
     ) {
+        return closeToClaimable(
+                listingId,
+                ownerUuid,
+                now,
+                AuctionListingStatus.CANCELLED
+        );
+    }
+
+    /**
+     * Expires an active listing and moves its escrow to CLAIMABLE.
+     */
+    public boolean expireToClaimable(
+            UUID listingId,
+            UUID ownerUuid,
+            long now
+    ) {
+        return closeToClaimable(
+                listingId,
+                ownerUuid,
+                now,
+                AuctionListingStatus.EXPIRED
+        );
+    }
+
+    /**
+     * Closes a listing and moves its escrow in the same transaction.
+     *
+     * Legacy listings without an escrow row are migrated into a claimable
+     * escrow record before the transaction is committed.
+     */
+    private boolean closeToClaimable(
+            UUID listingId,
+            UUID ownerUuid,
+            long now,
+            AuctionListingStatus closedStatus
+    ) {
         Objects.requireNonNull(listingId, "listingId");
         Objects.requireNonNull(ownerUuid, "ownerUuid");
+        Objects.requireNonNull(closedStatus, "closedStatus");
+
+        if (closedStatus != AuctionListingStatus.CANCELLED
+                && closedStatus != AuctionListingStatus.EXPIRED) {
+            throw new IllegalArgumentException(
+                    "Only cancelled or expired listings can be claimed."
+            );
+        }
 
         if (now < 0) {
             throw new IllegalArgumentException(
-                    "Invalid cancellation timestamp."
+                    "Invalid listing close timestamp."
             );
         }
 
         return database.getTransactions().execute(connection -> {
-
             String closeSql = """
                     UPDATE auction_listings
-                    SET status = ?, updated_at = ?
+                    SET status = ?,
+                        updated_at = ?
                     WHERE listing_id = ?
                       AND seller_uuid = ?
                       AND status = ?
@@ -78,15 +120,10 @@ public final class AuctionListingEscrowStore {
             try (PreparedStatement statement =
                          connection.prepareStatement(closeSql)) {
 
-                statement.setString(
-                        1,
-                        AuctionListingStatus.CANCELLED.name()
-                );
-
+                statement.setString(1, closedStatus.name());
                 statement.setLong(2, now);
                 statement.setString(3, listingId.toString());
                 statement.setString(4, ownerUuid.toString());
-
                 statement.setString(
                         5,
                         AuctionListingStatus.ACTIVE.name()
@@ -99,7 +136,8 @@ public final class AuctionListingEscrowStore {
 
             String escrowSql = """
                     UPDATE item_escrow
-                    SET item_state = ?, updated_at = ?
+                    SET item_state = ?,
+                        updated_at = ?
                     WHERE transaction_id = ?
                       AND owner_uuid = ?
                       AND item_state = ?
@@ -114,11 +152,9 @@ public final class AuctionListingEscrowStore {
                         1,
                         AuctionEscrowState.CLAIMABLE.name()
                 );
-
                 statement.setLong(2, now);
                 statement.setString(3, listingId.toString());
                 statement.setString(4, ownerUuid.toString());
-
                 statement.setString(
                         5,
                         AuctionEscrowState.HELD.name()
@@ -141,10 +177,10 @@ public final class AuctionListingEscrowStore {
     }
 
     /**
-     * Khôi phục claim cho tin cũ chưa được lưu escrow.
+     * Creates a claimable escrow record for an older listing.
      */
     private void createLegacyClaim(
-            java.sql.Connection connection,
+            Connection connection,
             UUID listingId,
             UUID ownerUuid,
             long now
@@ -169,13 +205,19 @@ public final class AuctionListingEscrowStore {
             try (ResultSet result = select.executeQuery()) {
                 if (!result.next()) {
                     throw new SQLException(
-                            "Cancelled listing payload is missing."
+                            "Closed listing payload is missing."
                     );
                 }
 
                 itemData = result.getBytes("item_data");
                 createdAt = result.getLong("created_at");
             }
+        }
+
+        if (itemData == null || itemData.length == 0) {
+            throw new SQLException(
+                    "Closed listing has invalid item data."
+            );
         }
 
         String stateSql = """
@@ -252,12 +294,10 @@ public final class AuctionListingEscrowStore {
             insert.setString(2, listingId.toString());
             insert.setString(3, ownerUuid.toString());
             insert.setBytes(4, itemData);
-
             insert.setString(
                     5,
                     AuctionEscrowState.CLAIMABLE.name()
             );
-
             insert.setLong(6, createdAt);
             insert.setLong(7, now);
 
@@ -304,7 +344,7 @@ public final class AuctionListingEscrowStore {
     }
 
     private void insertJournal(
-            java.sql.Connection connection,
+            Connection connection,
             AuctionEscrowRecord escrow
     ) throws SQLException {
 
@@ -329,23 +369,18 @@ public final class AuctionListingEscrowStore {
                     1,
                     escrow.getTransactionId().toString()
             );
-
             statement.setString(2, "AUCTION_ESCROW");
             statement.setString(3, "COMMITTED");
-
             statement.setString(
                     4,
                     escrow.getOwnerUuid().toString()
             );
-
             statement.setString(5, null);
             statement.setLong(6, 0L);
-
             statement.setString(
                     7,
                     escrow.getEscrowId().toString()
             );
-
             statement.setLong(8, escrow.getCreatedAt());
             statement.setLong(9, escrow.getUpdatedAt());
 
@@ -354,7 +389,7 @@ public final class AuctionListingEscrowStore {
     }
 
     private void insertEscrow(
-            java.sql.Connection connection,
+            Connection connection,
             AuctionEscrowRecord escrow
     ) throws SQLException {
 
@@ -377,24 +412,16 @@ public final class AuctionListingEscrowStore {
                     1,
                     escrow.getEscrowId().toString()
             );
-
             statement.setString(
                     2,
                     escrow.getTransactionId().toString()
             );
-
             statement.setString(
                     3,
                     escrow.getOwnerUuid().toString()
             );
-
             statement.setBytes(4, escrow.getItemData());
-
-            statement.setString(
-                    5,
-                    escrow.getState().name()
-            );
-
+            statement.setString(5, escrow.getState().name());
             statement.setLong(6, escrow.getCreatedAt());
             statement.setLong(7, escrow.getUpdatedAt());
 
@@ -403,7 +430,7 @@ public final class AuctionListingEscrowStore {
     }
 
     private void insertListing(
-            java.sql.Connection connection,
+            Connection connection,
             AuctionListing listing
     ) throws SQLException {
 
@@ -427,33 +454,27 @@ public final class AuctionListingEscrowStore {
                     1,
                     listing.getListingId().toString()
             );
-
             statement.setString(
                     2,
                     listing.getSellerUuid().toString()
             );
-
             statement.setBytes(
                     3,
                     listing.getItemData().getSerializedItem()
             );
-
             statement.setInt(4, listing.getQuantity());
-
             statement.setLong(
                     5,
                     listing.getPrice().getAmount()
             );
-
             statement.setString(
                     6,
                     listing.getStatus().name()
             );
-
             statement.setLong(7, listing.getCreatedAt());
             statement.setLong(8, listing.getUpdatedAt());
 
             statement.executeUpdate();
         }
     }
-            }
+                }
