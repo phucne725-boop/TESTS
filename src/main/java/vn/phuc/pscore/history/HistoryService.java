@@ -2,6 +2,7 @@ package vn.phuc.pscore.history;
 
 import vn.phuc.pscore.database.DatabaseManager;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
@@ -17,8 +18,15 @@ public final class HistoryService {
             DatabaseManager database,
             HistoryRepository repository
     ) {
-        this.database = Objects.requireNonNull(database);
-        this.repository = Objects.requireNonNull(repository);
+        this.database = Objects.requireNonNull(
+                database,
+                "database"
+        );
+
+        this.repository = Objects.requireNonNull(
+                repository,
+                "repository"
+        );
     }
 
     public HistoryEntry record(
@@ -45,9 +53,67 @@ public final class HistoryService {
     }
 
     /**
-     * Records a normal player death.
-     * If another player caused the death, both DIE and KILL entries
-     * are inserted in the same SQLite transaction.
+     * Ghi History tối đa một lần cho mỗi idempotency key.
+     *
+     * Dùng transaction ID của Economy làm key để một giao dịch
+     * bán không tạo ra nhiều dòng History khi thao tác được gọi lại.
+     *
+     * @return true nếu ghi mới, false nếu key đã được ghi trước đó.
+     */
+    public boolean recordOnce(
+            String idempotencyKey,
+            UUID playerId,
+            HistoryCategory category,
+            String title,
+            String details,
+            long amount
+    ) {
+        if (idempotencyKey == null
+                || idempotencyKey.isBlank()) {
+            throw new IllegalArgumentException(
+                    "History idempotency key cannot be blank."
+            );
+        }
+
+        Objects.requireNonNull(
+                playerId,
+                "playerId"
+        );
+
+        Objects.requireNonNull(
+                category,
+                "category"
+        );
+
+        String normalizedKey = idempotencyKey.trim();
+
+        UUID historyId = UUID.nameUUIDFromBytes(
+                ("PSCore:History:" + normalizedKey)
+                        .getBytes(StandardCharsets.UTF_8)
+        );
+
+        HistoryEntry entry = new HistoryEntry(
+                historyId,
+                playerId,
+                category,
+                title,
+                details,
+                amount,
+                System.currentTimeMillis()
+        );
+
+        return database.getTransactions().execute(
+                connection -> repository.insertIfAbsent(
+                        connection,
+                        entry
+                )
+        );
+    }
+
+    /**
+     * Ghi History khi người chơi chết.
+     * Nếu có người chơi khác hạ gục, ghi DIE và KILL
+     * trong cùng một SQLite transaction.
      */
     public void recordDeathAndKill(
             UUID victimId,
@@ -55,7 +121,10 @@ public final class HistoryService {
             UUID killerId,
             String killerName
     ) {
-        Objects.requireNonNull(victimId, "victimId");
+        Objects.requireNonNull(
+                victimId,
+                "victimId"
+        );
 
         String safeVictimName = safePlayerName(
                 victimName,
@@ -109,9 +178,8 @@ public final class HistoryService {
     }
 
     /**
-     * Records a death caused by combat logging.
-     * This method records History only; Statistics are handled by
-     * the Combat Tag / Statistics integration.
+     * Ghi History khi người chơi thoát máy chủ trong Combat Tag.
+     * Statistics được xử lý ở module Combat Tag / Statistics.
      */
     public void recordCombatLogDeath(
             UUID victimId,
@@ -119,7 +187,10 @@ public final class HistoryService {
             UUID killerId,
             String killerName
     ) {
-        Objects.requireNonNull(victimId, "victimId");
+        Objects.requireNonNull(
+                victimId,
+                "victimId"
+        );
 
         String safeVictimName = safePlayerName(
                 victimName,
@@ -152,7 +223,8 @@ public final class HistoryService {
                 victimId,
                 HistoryCategory.DIE,
                 "Thoát khi đang chiến đấu",
-                "Bạn thoát máy chủ khi đang bị " + safeKillerName
+                "Bạn thoát máy chủ khi đang bị "
+                        + safeKillerName
                         + " tấn công. Vật phẩm bị làm rơi.",
                 0L
         );
@@ -179,7 +251,10 @@ public final class HistoryService {
             int limit,
             int offset
     ) {
-        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(
+                playerId,
+                "playerId"
+        );
 
         if (limit < 1 || limit > 100) {
             throw new IllegalArgumentException(
@@ -201,6 +276,7 @@ public final class HistoryService {
                     limit,
                     offset
             );
+
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not load player history.",
@@ -213,7 +289,10 @@ public final class HistoryService {
             UUID playerId,
             HistoryCategory category
     ) {
-        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(
+                playerId,
+                "playerId"
+        );
 
         try (Connection connection = database.getConnection()) {
             return repository.count(
@@ -221,6 +300,7 @@ public final class HistoryService {
                     playerId,
                     category
             );
+
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not count player history.",
@@ -239,4 +319,4 @@ public final class HistoryService {
 
         return playerId.toString();
     }
-      }
+    }
