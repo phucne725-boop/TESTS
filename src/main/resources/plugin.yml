@@ -127,8 +127,8 @@ commands:
     usage: "/huongdan"
 
   ah:
-    description: Mở Auction House.
-    usage: "/ah [vật phẩm]"
+    description: Mở Auction House hoặc đăng bán vật phẩm đang cầm.
+    usage: "/ah [từ khóa] | /ah sell <giá>"
 
   order:
     description: Mở hệ thống đơn mua.
