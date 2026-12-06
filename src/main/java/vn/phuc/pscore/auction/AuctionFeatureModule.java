@@ -10,6 +10,7 @@ import vn.phuc.pscore.auction.escrow.AuctionListingEscrowStore;
 import vn.phuc.pscore.auction.escrow.AuctionListingExpiryService;
 import vn.phuc.pscore.auction.escrow.AuctionShulkerPreviewListener;
 import vn.phuc.pscore.auction.escrow.SqliteAuctionEscrowRepository;
+import vn.phuc.pscore.auction.purchase.AuctionPurchaseDeliveryGuard;
 import vn.phuc.pscore.auction.purchase.AuctionPurchaseHistoryRepository;
 import vn.phuc.pscore.auction.purchase.AuctionPurchaseLockManager;
 import vn.phuc.pscore.auction.purchase.AuctionPurchaseRecoveryListener;
@@ -85,6 +86,11 @@ public final class AuctionFeatureModule implements PSCore.FeatureModule {
                         plugin.getDatabaseManager()::getConnection
                 );
         purchaseHistory.initialize();
+
+        Bukkit.getPluginManager().registerEvents(
+                new AuctionPurchaseDeliveryGuard(plugin, purchaseHistory),
+                plugin
+        );
 
         AuctionPurchaseService purchaseService = new AuctionPurchaseService(
                 purchaseGateway,
