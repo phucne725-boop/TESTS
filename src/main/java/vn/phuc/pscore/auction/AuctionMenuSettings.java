@@ -1,5 +1,6 @@
-
 package vn.phuc.pscore.auction;
+
+import java.util.List;
 
 public final class AuctionMenuSettings {
 
@@ -17,6 +18,17 @@ public final class AuctionMenuSettings {
     public static final int SELL_SLOT = 51;
     public static final int CLOSE_SLOT = 52;
     public static final int NEXT_PAGE_SLOT = 53;
+
+    public static final int SELL_MENU_SIZE = 27;
+    public static final String SELL_MENU_TITLE = "§8Đăng bán AH";
+
+    public static final List<Integer> SELL_ITEM_SLOTS = List.of(
+            10, 11, 12, 14, 15, 16
+    );
+
+    public static final int SELL_CANCEL_SLOT = 18;
+    public static final int SELL_CONFIRM_SLOT = 22;
+    public static final int SELL_INFO_SLOT = 4;
 
     private AuctionMenuSettings() {
     }
