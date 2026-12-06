@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auction.purchase;
 
 import org.bukkit.inventory.ItemStack;
@@ -33,7 +34,10 @@ public interface AuctionPurchaseGateway {
             UUID transactionId
     );
 
-    /** Must remove the full transaction-tagged stack or leave it unchanged. */
+    /**
+     * Removes only this transaction's delivered amount, preserving
+     * pre-existing items in merged stacks.
+     */
     boolean reclaimDeliveredItem(
             UUID buyerId,
             ItemStack item,
