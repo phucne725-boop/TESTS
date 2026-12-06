@@ -238,54 +238,28 @@ public final class BukkitAuctionPurchaseGateway
         Objects.requireNonNull(transactionId, "transactionId");
 
         return database.getTransactions().execute(connection -> {
+
             String status;
+
             try (PreparedStatement select = connection.prepareStatement("""
                     SELECT status
                     FROM auction_listings
                     WHERE listing_id = ?
                     """)) {
+
                 select.setString(1, listingId.toString());
+
                 try (ResultSet result = select.executeQuery()) {
                     if (!result.next()) {
                         return false;
                     }
+
                     status = result.getString("status");
                 }
             }
 
             if (AuctionListingStatus.ACTIVE.name().equals(status)) {
-                String reservedTransaction = null;
-                try (PreparedStatement reservation = connection.prepareStatement("""
-                        SELECT transaction_id
-                        FROM ps_auction_reservations
-                        WHERE listing_id = ?
-                        """)) {
-                    reservation.setString(1, listingId.toString());
-                    try (ResultSet result = reservation.executeQuery()) {
-                        if (result.next()) {
-                            reservedTransaction = result.getString("transaction_id");
-                        }
-                    }
-                }
-
-                // Already released and its reservation has already been cleared.
-                if (reservedTransaction == null) {
-                    return true;
-                }
-
-                // Do not delete a reservation belonging to another purchase.
-                if (!transactionId.toString().equals(reservedTransaction)) {
-                    return false;
-                }
-
-                try (PreparedStatement delete = connection.prepareStatement("""
-                        DELETE FROM ps_auction_reservations
-                        WHERE listing_id = ? AND transaction_id = ?
-                        """)) {
-                    delete.setString(1, listingId.toString());
-                    delete.setString(2, transactionId.toString());
-                    return delete.executeUpdate() == 1;
-                }
+                return true;
             }
 
             if (!AuctionListingStatus.RESERVED.name().equals(status)) {
@@ -297,7 +271,9 @@ public final class BukkitAuctionPurchaseGateway
                     FROM ps_auction_reservations
                     WHERE listing_id = ?
                     """)) {
+
                 reservation.setString(1, listingId.toString());
+
                 try (ResultSet result = reservation.executeQuery()) {
                     if (!result.next()
                             || !transactionId.toString().equals(
@@ -313,8 +289,10 @@ public final class BukkitAuctionPurchaseGateway
                     SET status = 'ACTIVE', updated_at = ?
                     WHERE listing_id = ? AND status = 'RESERVED'
                     """)) {
+
                 update.setLong(1, System.currentTimeMillis());
                 update.setString(2, listingId.toString());
+
                 if (update.executeUpdate() != 1) {
                     return false;
                 }
@@ -324,8 +302,10 @@ public final class BukkitAuctionPurchaseGateway
                     DELETE FROM ps_auction_reservations
                     WHERE listing_id = ? AND transaction_id = ?
                     """)) {
+
                 delete.setString(1, listingId.toString());
                 delete.setString(2, transactionId.toString());
+
                 return delete.executeUpdate() == 1;
             }
         });
@@ -437,17 +417,27 @@ public final class BukkitAuctionPurchaseGateway
             if (existing.isPresent()) {
                 EconomyTransaction previous = existing.get();
 
-                return previous.getStatus() == TransactionStatus.COMPLETED
-                        && previous.getType() == type
-                        && previous.getAmount().equals(money)
-                        && Objects.equals(
-                                previous.getSourcePlayer(),
-                                debitPlayer
-                        )
-                        && Objects.equals(
-                                previous.getTargetPlayer(),
-                                creditPlayer
-                        );
+                boolean identical =
+                        previous.getStatus() == TransactionStatus.COMPLETED
+                                && previous.getType() == type
+                                && previous.getAmount().equals(money)
+                                && Objects.equals(
+                                        previous.getSourcePlayer(),
+                                        debitPlayer
+                                )
+                                && Objects.equals(
+                                        previous.getTargetPlayer(),
+                                        creditPlayer
+                                );
+
+                if (!identical) {
+                    throw new IllegalStateException(
+                            "Conflicting Economy journal entry for "
+                                    + operation + " transaction " + requestId
+                    );
+                }
+
+                return true;
             }
 
             long now = Instant.now().getEpochSecond();
@@ -540,37 +530,30 @@ public final class BukkitAuctionPurchaseGateway
         }
 
         Player player = Bukkit.getPlayer(buyerId);
-        if (player == null || !player.isOnline()
-                || item.getType().isAir() || item.getAmount() <= 0) {
+        if (player == null
+                || !player.isOnline()
+                || item.getType().isAir()
+                || item.getAmount() <= 0) {
             return false;
         }
 
         int existingAmount = getDeliveryTokenAmount(player, transactionId);
-        boolean hasExistingToken = hasAnyDeliveryToken(player, transactionId);
 
-        if (hasExistingToken && existingAmount == item.getAmount()) {
+        if (existingAmount == item.getAmount()) {
             player.saveData();
             return true;
         }
 
-        if (hasExistingToken) {
+        if (existingAmount != 0) {
             /*
-             * The earlier attempt left an incomplete tokenized delivery.
-             * Remove that exact transaction's portion before reporting a
-             * delivery failure. If removal cannot be verified, throw so the
-             * service keeps the transaction pending instead of refunding
-             * while an item may still be in the buyer's inventory.
+             * Do not remove and re-deliver a partial token. Some of the tagged
+             * stack may already have been moved outside the player inventory.
+             * The service will stop this transaction for manual review.
              */
-            boolean removed = removeTaggedItemsPersistently(
-                    player,
-                    transactionId
+            throw new IllegalStateException(
+                    "A partial or duplicated delivery token already exists for "
+                            + transactionId
             );
-            if (!removed || hasAnyDeliveryToken(player, transactionId)) {
-                throw new IllegalStateException(
-                        "Could not safely clear the partial auction delivery."
-                );
-            }
-            return false;
         }
 
         PlayerInventory inventory = player.getInventory();
@@ -583,18 +566,21 @@ public final class BukkitAuctionPurchaseGateway
         try {
             int remaining = item.getAmount();
             ItemStack[] storage = inventory.getStorageContents();
-            int maxStackSize = Math.min(
-                    item.getMaxStackSize(),
-                    inventory.getMaxStackSize()
-            );
 
-            for (int slot = 0; slot < storage.length && remaining > 0; slot++) {
-                ItemStack existing = storage[slot];
+            for (int slot = 0;
+                 slot < storage.length && remaining > 0;
+                 slot++) {
+                ItemStack existing = inventory.getItem(slot);
                 if (existing != null && !existing.getType().isAir()) {
                     continue;
                 }
 
+                int maxStackSize = Math.min(
+                        item.getMaxStackSize(),
+                        inventory.getMaxStackSize()
+                );
                 int moved = Math.min(remaining, maxStackSize);
+
                 ItemStack inserted = item.clone();
                 inserted.setAmount(moved);
                 inventory.setItem(
@@ -614,9 +600,14 @@ public final class BukkitAuctionPurchaseGateway
 
             player.saveData();
             return true;
+
         } catch (RuntimeException exception) {
             restoreStorageContents(inventory, backup);
-            player.saveData();
+            try {
+                player.saveData();
+            } catch (RuntimeException restoreException) {
+                exception.addSuppressed(restoreException);
+            }
             throw exception;
         }
     }
@@ -643,12 +634,18 @@ public final class BukkitAuctionPurchaseGateway
         }
 
         int foundAmount = getDeliveryTokenAmount(player, transactionId);
+
+        /*
+         * Missing or partial tokens are not proof that the item was never
+         * delivered. It may have left the player's inventory. Never authorize
+         * a refund unless the exact full transaction amount can be reclaimed.
+         */
         if (foundAmount != item.getAmount()) {
             return false;
         }
 
-        return removeTaggedItemsPersistently(player, transactionId)
-                && getDeliveryTokenAmount(player, transactionId) == 0;
+        removeTaggedItemsPersistently(player, transactionId);
+        return getDeliveryTokenAmount(player, transactionId) == 0;
     }
 
     @Override
@@ -922,217 +919,155 @@ public final class BukkitAuctionPurchaseGateway
     }
 
     /**
-     * Counts all items marked for this transaction, including armor,
-     * offhand and the cursor. Those inventory sections are separate in
-     * Bukkit's PlayerInventory API, so inspect them explicitly.
+     * Counts the actual amount of newly tagged items.
+     *
+     * Legacy transactions created by the previous implementation may
+     * contain the old delivery-amount key. For those items, the stored
+     * delivered amount is used to avoid counting the pre-existing part
+     * of a merged stack.
      */
-    private boolean hasAnyDeliveryToken(
-            Player player,
-            UUID transactionId
-    ) {
-        PlayerInventory inventory = player.getInventory();
-        return containsDeliveryToken(inventory.getStorageContents(), transactionId)
-                || containsDeliveryToken(inventory.getArmorContents(), transactionId)
-                || containsDeliveryToken(inventory.getExtraContents(), transactionId)
-                || hasDeliveryToken(player.getItemOnCursor(), transactionId);
-    }
-
-    private boolean containsDeliveryToken(
-            ItemStack[] contents,
-            UUID transactionId
-    ) {
-        for (ItemStack item : contents) {
-            if (hasDeliveryToken(item, transactionId)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private int getDeliveryTokenAmount(
             Player player,
             UUID transactionId
     ) {
-        PlayerInventory inventory = player.getInventory();
         int amount = 0;
-        amount += countTaggedItems(inventory.getStorageContents(), transactionId);
-        amount += countTaggedItems(inventory.getArmorContents(), transactionId);
-        amount += countTaggedItems(inventory.getExtraContents(), transactionId);
-        amount += getTaggedAmount(player.getItemOnCursor(), transactionId);
-        return amount;
-    }
 
-    private int countTaggedItems(
-            ItemStack[] contents,
-            UUID transactionId
-    ) {
-        int amount = 0;
-        for (ItemStack item : contents) {
-            amount += getTaggedAmount(item, transactionId);
-        }
-        return amount;
-    }
+        for (ItemStack item : player.getInventory().getContents()) {
+            if (!hasDeliveryToken(item, transactionId)) {
+                continue;
+            }
 
-    private int getTaggedAmount(ItemStack item, UUID transactionId) {
-        if (!hasDeliveryToken(item, transactionId)) {
-            return 0;
+            Integer legacyAmount = item.getItemMeta()
+                    .getPersistentDataContainer()
+                    .get(
+                            legacyDeliveryAmountKey,
+                            PersistentDataType.INTEGER
+                    );
+
+            amount += legacyAmount == null
+                    ? item.getAmount()
+                    : legacyAmount;
         }
 
-        Integer legacyAmount = item.getItemMeta()
-                .getPersistentDataContainer()
-                .get(
-                        legacyDeliveryAmountKey,
-                        PersistentDataType.INTEGER
-                );
-        return legacyAmount == null ? item.getAmount() : legacyAmount;
+        return amount;
     }
 
     /**
-     * Removes only the delivered portion of each stack. New deliveries are
-     * placed into empty slots, so the whole tagged stack belongs to this
-     * transaction. Legacy merged stacks retain their pre-purchase amount.
-     * All inventory sections are backed up and restored on failure.
+     * Removes items belonging to this transaction.
+     *
+     * New deliveries use empty slots, so their tagged stacks can be
+     * removed completely. Legacy merged stacks use the old amount key;
+     * only the delivered portion is removed.
+     *
+     * The entire inventory is scanned so items moved to armor/offhand
+     * slots are also found.
      */
-    private boolean removeTaggedItemsPersistently(
+    private void removeTaggedItemsPersistently(
             Player player,
             UUID transactionId
     ) {
         PlayerInventory inventory = player.getInventory();
-        ItemStack[] storageBackup = cloneContents(inventory.getStorageContents());
-        ItemStack[] armorBackup = cloneContents(inventory.getArmorContents());
-        ItemStack[] extraBackup = cloneContents(inventory.getExtraContents());
-        ItemStack cursorBackup = cloneItem(player.getItemOnCursor());
 
-        ItemStack[] storageUpdated = stripTransactionItems(
-                storageBackup, transactionId
-        );
-        ItemStack[] armorUpdated = stripTransactionItems(
-                armorBackup, transactionId
-        );
-        ItemStack[] extraUpdated = stripTransactionItems(
-                extraBackup, transactionId
-        );
-        ItemStack cursorUpdated = stripTransactionItem(
-                cursorBackup, transactionId
-        );
+        ItemStack[] backup = cloneContents(inventory.getContents());
+        ItemStack[] updated = cloneContents(backup);
 
-        boolean found = getDeliveryTokenAmount(player, transactionId) > 0;
+        boolean found = false;
+
+        /*
+         * Build the complete recovery result before changing the live
+         * inventory. This prevents a partial removal if a legacy stack
+         * contains an invalid amount marker.
+         */
+        for (int slot = 0; slot < backup.length; slot++) {
+            ItemStack item = backup[slot];
+
+            if (!hasDeliveryToken(item, transactionId)) {
+                continue;
+            }
+
+            ItemMeta meta = item.getItemMeta();
+
+            if (meta == null) {
+                continue;
+            }
+
+            Integer legacyAmount = meta.getPersistentDataContainer()
+                    .get(
+                            legacyDeliveryAmountKey,
+                            PersistentDataType.INTEGER
+                    );
+
+            if (legacyAmount == null) {
+                /*
+                 * New delivery: this entire stack was created for
+                 * the transaction.
+                 */
+                updated[slot] = null;
+                found = true;
+                continue;
+            }
+
+            /*
+             * Legacy delivery: preserve the original amount that was
+             * already in the stack before the purchase.
+             */
+            int amountToRemove = legacyAmount;
+
+            if (amountToRemove <= 0
+                    || amountToRemove > item.getAmount()) {
+                throw new IllegalStateException(
+                        "Invalid legacy auction delivery amount for "
+                                + transactionId
+                );
+            }
+
+            int remaining = item.getAmount() - amountToRemove;
+
+            if (remaining == 0) {
+                updated[slot] = null;
+            } else {
+                ItemStack restored = item.clone();
+                ItemMeta restoredMeta = restored.getItemMeta();
+
+                if (restoredMeta == null) {
+                    throw new IllegalStateException(
+                            "Could not restore legacy auction item metadata."
+                    );
+                }
+
+                restoredMeta.getPersistentDataContainer().remove(
+                        deliveryKey
+                );
+
+                restoredMeta.getPersistentDataContainer().remove(
+                        legacyDeliveryAmountKey
+                );
+
+                restored.setItemMeta(restoredMeta);
+                restored.setAmount(remaining);
+
+                updated[slot] = restored;
+            }
+
+            found = true;
+        }
+
         if (!found) {
-            return false;
+            return;
         }
 
         try {
-            inventory.setStorageContents(storageUpdated);
-            inventory.setArmorContents(armorUpdated);
-            inventory.setExtraContents(extraUpdated);
-            player.setItemOnCursor(cursorUpdated);
+            inventory.setContents(updated);
             player.saveData();
-
-            if (getDeliveryTokenAmount(player, transactionId) == 0) {
-                return true;
-            }
-
-            restoreInventorySnapshot(
-                    player,
-                    storageBackup,
-                    armorBackup,
-                    extraBackup,
-                    cursorBackup
-            );
-            return false;
         } catch (RuntimeException exception) {
-            restoreInventorySnapshot(
-                    player,
-                    storageBackup,
-                    armorBackup,
-                    extraBackup,
-                    cursorBackup
-            );
+            inventory.setContents(backup);
+            try {
+                player.saveData();
+            } catch (RuntimeException restoreException) {
+                exception.addSuppressed(restoreException);
+            }
             throw exception;
         }
-    }
-
-    private ItemStack[] stripTransactionItems(
-            ItemStack[] contents,
-            UUID transactionId
-    ) {
-        ItemStack[] updated = cloneContents(contents);
-        for (int slot = 0; slot < updated.length; slot++) {
-            updated[slot] = stripTransactionItem(
-                    updated[slot], transactionId
-            );
-        }
-        return updated;
-    }
-
-    private ItemStack stripTransactionItem(
-            ItemStack item,
-            UUID transactionId
-    ) {
-        if (!hasDeliveryToken(item, transactionId)) {
-            return cloneItem(item);
-        }
-
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) {
-            throw new IllegalStateException(
-                    "Tagged auction item has no item metadata."
-            );
-        }
-
-        Integer legacyAmount = meta.getPersistentDataContainer().get(
-                legacyDeliveryAmountKey,
-                PersistentDataType.INTEGER
-        );
-
-        if (legacyAmount == null) {
-            return null;
-        }
-        if (legacyAmount <= 0 || legacyAmount > item.getAmount()) {
-            throw new IllegalStateException(
-                    "Invalid legacy auction delivery amount for "
-                            + transactionId
-            );
-        }
-
-        int remaining = item.getAmount() - legacyAmount;
-        if (remaining == 0) {
-            return null;
-        }
-
-        ItemStack restored = item.clone();
-        ItemMeta restoredMeta = restored.getItemMeta();
-        if (restoredMeta == null) {
-            throw new IllegalStateException(
-                    "Could not restore legacy auction item metadata."
-            );
-        }
-        restoredMeta.getPersistentDataContainer().remove(deliveryKey);
-        restoredMeta.getPersistentDataContainer().remove(
-                legacyDeliveryAmountKey
-        );
-        restored.setItemMeta(restoredMeta);
-        restored.setAmount(remaining);
-        return restored;
-    }
-
-    private static ItemStack cloneItem(ItemStack item) {
-        return item == null ? null : item.clone();
-    }
-
-    private void restoreInventorySnapshot(
-            Player player,
-            ItemStack[] storage,
-            ItemStack[] armor,
-            ItemStack[] extra,
-            ItemStack cursor
-    ) {
-        PlayerInventory inventory = player.getInventory();
-        inventory.setStorageContents(cloneContents(storage));
-        inventory.setArmorContents(cloneContents(armor));
-        inventory.setExtraContents(cloneContents(extra));
-        player.setItemOnCursor(cloneItem(cursor));
-        player.saveData();
     }
 
     private boolean hasDeliveryToken(
@@ -1160,48 +1095,34 @@ public final class BukkitAuctionPurchaseGateway
             UUID transactionId
     ) {
         PlayerInventory inventory = player.getInventory();
-        inventory.setStorageContents(clearDeliveryTokens(
-                inventory.getStorageContents(), transactionId
-        ));
-        inventory.setArmorContents(clearDeliveryTokens(
-                inventory.getArmorContents(), transactionId
-        ));
-        inventory.setExtraContents(clearDeliveryTokens(
-                inventory.getExtraContents(), transactionId
-        ));
+        ItemStack[] contents = inventory.getContents();
 
-        ItemStack cursor = player.getItemOnCursor();
-        if (hasDeliveryToken(cursor, transactionId)) {
-            player.setItemOnCursor(clearDeliveryToken(cursor));
-        }
-    }
+        for (int slot = 0; slot < contents.length; slot++) {
+            ItemStack item = contents[slot];
 
-    private ItemStack[] clearDeliveryTokens(
-            ItemStack[] contents,
-            UUID transactionId
-    ) {
-        ItemStack[] cleaned = cloneContents(contents);
-        for (int slot = 0; slot < cleaned.length; slot++) {
-            if (hasDeliveryToken(cleaned[slot], transactionId)) {
-                cleaned[slot] = clearDeliveryToken(cleaned[slot]);
+            if (!hasDeliveryToken(item, transactionId)) {
+                continue;
             }
-        }
-        return cleaned;
-    }
 
-    private ItemStack clearDeliveryToken(ItemStack item) {
-        if (item == null || !item.hasItemMeta()) {
-            return item;
-        }
-        ItemStack cleaned = item.clone();
-        ItemMeta meta = cleaned.getItemMeta();
-        if (meta == null) {
-            return cleaned;
-        }
-        meta.getPersistentDataContainer().remove(deliveryKey);
-        meta.getPersistentDataContainer().remove(legacyDeliveryAmountKey);
-        cleaned.setItemMeta(meta);
-        return cleaned;
-    }
+            ItemStack cleaned = item.clone();
+            ItemMeta meta = cleaned.getItemMeta();
 
-                }
+            if (meta == null) {
+                continue;
+            }
+
+            meta.getPersistentDataContainer().remove(deliveryKey);
+
+            /*
+             * Remove the legacy key too, in case a transaction created
+             * by an older version reaches finalization.
+             */
+            meta.getPersistentDataContainer().remove(
+                    legacyDeliveryAmountKey
+            );
+
+            cleaned.setItemMeta(meta);
+            inventory.setItem(slot, cleaned);
+        }
+    }
+        }
