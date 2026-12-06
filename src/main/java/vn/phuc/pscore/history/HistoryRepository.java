@@ -12,6 +12,16 @@ public interface HistoryRepository {
             HistoryEntry entry
     ) throws SQLException;
 
+    /**
+     * Chỉ thêm bản ghi nếu history_id chưa tồn tại.
+     *
+     * @return true nếu thêm mới, false nếu đã tồn tại.
+     */
+    boolean insertIfAbsent(
+            Connection connection,
+            HistoryEntry entry
+    ) throws SQLException;
+
     List<HistoryEntry> findRecent(
             Connection connection,
             UUID playerId,
