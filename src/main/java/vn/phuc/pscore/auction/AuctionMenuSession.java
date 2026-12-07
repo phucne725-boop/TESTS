@@ -1,5 +1,6 @@
-
 package vn.phuc.pscore.auction;
+
+import vn.phuc.pscore.settings.SettingsAccess;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -27,12 +28,15 @@ public final class AuctionMenuSession {
                 playerUuid,
                 "playerUuid"
         );
+
         this.menuType = AuctionMenuType.PUBLIC_LISTINGS;
         this.filter = AuctionListingFilter.ALL;
         this.sortOrder = AuctionSortOrder.CHEAPEST;
         this.searchQuery = "";
         this.pageIndex = 0;
-        this.quickBuyEnabled = false;
+
+        this.quickBuyEnabled =
+                SettingsAccess.isQuickBuyEnabled(playerUuid);
 
         setSearchQuery(initialSearchQuery);
     }
@@ -50,6 +54,7 @@ public final class AuctionMenuSession {
                 menuType,
                 "menuType"
         );
+
         this.pageIndex = 0;
     }
 
@@ -79,6 +84,7 @@ public final class AuctionMenuSession {
         this.searchQuery = searchQuery == null
                 ? ""
                 : searchQuery.trim();
+
         pageIndex = 0;
     }
 
@@ -88,10 +94,15 @@ public final class AuctionMenuSession {
 
     public void setQuickBuyEnabled(boolean enabled) {
         this.quickBuyEnabled = enabled;
+
+        SettingsAccess.setQuickBuyEnabled(
+                playerUuid,
+                enabled
+        );
     }
 
     public void toggleQuickBuy() {
-        this.quickBuyEnabled = !this.quickBuyEnabled;
+        setQuickBuyEnabled(!quickBuyEnabled);
     }
 
     public int getPageIndex() {
@@ -99,7 +110,10 @@ public final class AuctionMenuSession {
     }
 
     public void previousPage() {
-        pageIndex = Math.max(0, pageIndex - 1);
+        pageIndex = Math.max(
+                0,
+                pageIndex - 1
+        );
     }
 
     public void nextPage(int totalPages) {
