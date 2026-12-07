@@ -152,8 +152,11 @@ public record PlayerSettings(
         );
     }
 
+    /**
+     * Checks the player's per-egg rule only. The area-wide mob-spawn
+     * permission is checked separately by MobSpawnSettingsListener.
+     */
     public boolean isSpawnEggAllowed(String materialName) {
-        return mobSpawningEnabled
-                && !isSpawnEggDisabled(materialName);
+        return !isSpawnEggDisabled(materialName);
     }
 }
