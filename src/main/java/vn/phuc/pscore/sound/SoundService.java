@@ -72,9 +72,16 @@ public final class SoundService {
     public boolean isEnabled(Player player) {
         Objects.requireNonNull(player);
 
-        if (!plugin.getConfig().getBoolean("sounds.enabled", true)) {
-            return false;
-        }
+        return plugin.getConfig().getBoolean("sounds.enabled", true)
+                && isPlayerEnabled(player);
+    }
+
+    /**
+     * Returns the player's personal preference, independent of the
+     * server-wide sounds.enabled switch.
+     */
+    public boolean isPlayerEnabled(Player player) {
+        Objects.requireNonNull(player);
 
         Byte storedValue = player.getPersistentDataContainer().get(
                 playerEnabledKey,
@@ -85,8 +92,8 @@ public final class SoundService {
     }
 
     /**
-     * Batch Settings sẽ sử dụng hàm này để lưu lựa chọn riêng của người chơi.
-     * Dữ liệu được lưu trong PersistentDataContainer của player.
+     * Saves the player's personal sound preference.
+     * Data is stored in the player's PersistentDataContainer.
      */
     public void setPlayerEnabled(
             Player player,
