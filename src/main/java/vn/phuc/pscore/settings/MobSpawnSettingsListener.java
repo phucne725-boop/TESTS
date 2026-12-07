@@ -5,6 +5,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.CreatureSpawner;
+import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -20,15 +21,15 @@ import vn.phuc.pscore.PSCore;
 
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
- * Applies the per-player natural mob-spawn area and Spawn Egg preferences.
- * Existing entities are never removed by this listener.
+ * Enforces the three independent Mob Spawn settings:
+ * All Mob Spawn, hostile mob spawning, and individual Spawn Egg rules.
+ * Existing mobs are never removed or hidden by this listener.
  */
 public final class MobSpawnSettingsListener implements Listener {
 
-    /** Spawn reasons controlled by the area-wide Mob Spawn setting. */
+    /** Natural/world-generated spawn reasons controlled by area preferences. */
     private static final Set<String> AREA_CONTROLLED_REASONS = Set.of(
             "NATURAL",
             "CHUNK_GEN",
@@ -36,7 +37,8 @@ public final class MobSpawnSettingsListener implements Listener {
             "REINFORCEMENTS",
             "PATROL",
             "RAID",
-            "VILLAGE_INVASION"
+            "VILLAGE_INVASION",
+            "TRIAL_SPAWNER"
     );
 
     private static final String PLAYER_PLACED_SPAWNER_KEY =
@@ -68,9 +70,8 @@ public final class MobSpawnSettingsListener implements Listener {
     }
 
     /**
-     * Spawn Eggs are governed only by their individual egg setting. They are
-     * player-created spawns, so the area-wide natural-spawn toggle does not
-     * block an allowed egg.
+     * Spawn Eggs are controlled only by their individual egg switches.
+     * They remain independent of All Mob Spawn and Monster.
      */
     @EventHandler(
             priority = EventPriority.HIGH,
@@ -108,30 +109,33 @@ public final class MobSpawnSettingsListener implements Listener {
     }
 
     /**
-     * Blocks natural and world-generation spawns only when no nearby player
-     * has enabled Mob Spawn. Breeding, Spawn Eggs, commands, golem/snowman
-     * construction and other player-created spawns are intentionally left
-     * alone.
+     * For natural spawning, at least one nearby player must allow the relevant
+     * category. BREEDING, BUILD_IRONGOLEM, BUILD_SNOWMAN, SPAWN_EGG, COMMAND,
+     * and other player-created reasons are not included here.
      */
     @EventHandler(
             priority = EventPriority.HIGH,
             ignoreCancelled = true
     )
     public void onCreatureSpawn(CreatureSpawnEvent event) {
-        String reason = event.getSpawnReason().name();
-        if (!AREA_CONTROLLED_REASONS.contains(reason)) {
+        if (!AREA_CONTROLLED_REASONS.contains(
+                event.getSpawnReason().name()
+        )) {
             return;
         }
 
-        if (!hasEnabledPlayerNearby(event.getLocation())) {
+        boolean hostileMob = event.getEntity() instanceof Enemy;
+        if (!hasNearbyPlayerAllowingSpawn(
+                event.getLocation(),
+                hostileMob
+        )) {
             event.setCancelled(true);
         }
     }
 
     /**
-     * Player-placed spawners are marked on their tile state and remain
-     * exempt. Unmarked world-generated spawners follow the same nearby-player
-     * area rule as natural mob spawning.
+     * Natural spawners obey the same area settings. Spawners placed by players
+     * are marked in their tile-state PDC and intentionally remain exempt.
      */
     @EventHandler(
             priority = EventPriority.HIGH,
@@ -143,12 +147,15 @@ public final class MobSpawnSettingsListener implements Listener {
             return;
         }
 
-        if (!hasEnabledPlayerNearby(event.getLocation())) {
+        boolean hostileMob = event.getEntity() instanceof Enemy;
+        if (!hasNearbyPlayerAllowingSpawn(
+                event.getLocation(),
+                hostileMob
+        )) {
             event.setCancelled(true);
         }
     }
 
-    /** Persist a marker so a spawner placed by a player stays exempt. */
     @EventHandler(
             priority = EventPriority.HIGHEST,
             ignoreCancelled = true
@@ -180,10 +187,14 @@ public final class MobSpawnSettingsListener implements Listener {
     }
 
     /**
-     * A natural spawn is permitted when at least one player in this world's
-     * configured radius has enabled Mob Spawn in their personal settings.
+     * A natural spawn is allowed only when a player in the configured radius
+     * has All Mob Spawn enabled; hostile monsters additionally require that
+     * same player's Monster setting to be enabled.
      */
-    private boolean hasEnabledPlayerNearby(Location location) {
+    private boolean hasNearbyPlayerAllowingSpawn(
+            Location location,
+            boolean hostileMob
+    ) {
         if (location == null || location.getWorld() == null) {
             return false;
         }
@@ -194,10 +205,19 @@ public final class MobSpawnSettingsListener implements Listener {
                 continue;
             }
 
-            UUID playerId = player.getUniqueId();
-            if (settingsService.isMobSpawningEnabled(playerId)) {
-                return true;
+            PlayerSettings settings = settingsService.get(
+                    player.getUniqueId()
+            );
+
+            if (!settings.mobSpawningEnabled()) {
+                continue;
             }
+
+            if (hostileMob && !settings.monsterSpawningEnabled()) {
+                continue;
+            }
+
+            return true;
         }
 
         return false;
@@ -206,4 +226,4 @@ public final class MobSpawnSettingsListener implements Listener {
     public int getActivationRadius() {
         return activationRadius;
     }
-                                           }
+            }
