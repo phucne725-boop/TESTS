@@ -20,7 +20,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.HomeMigrationV11",
             "vn.phuc.pscore.database.AuctionPurchaseMigrationV12",
             "vn.phuc.pscore.database.AuctionPurchaseRecoveryMigrationV13",
-            "vn.phuc.pscore.database.OrderDeliveryRecoveryMigrationV14"
+            "vn.phuc.pscore.database.OrderDeliveryRecoveryMigrationV14",
+            "vn.phuc.pscore.database.TeleportSettingsMigrationV15"
     );
 
     private final PSCore plugin;
