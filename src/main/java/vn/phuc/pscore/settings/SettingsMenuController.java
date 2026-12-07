@@ -647,4 +647,4 @@ public final class SettingsMenuController
         }
         plugin = null;
     }
-                        }
+                        
