@@ -6,9 +6,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+/** Immutable personal settings stored for one player. */
 public record PlayerSettings(
         UUID playerId,
         boolean mobSpawningEnabled,
+        boolean monsterSpawningEnabled,
         boolean quickBuyEnabled,
         boolean scoreboardEnabled,
         boolean nightVisionEnabled,
@@ -38,10 +40,33 @@ public record PlayerSettings(
         disabledSpawnEggs = Set.copyOf(normalized);
     }
 
-    /**
-     * Backwards-compatible constructor for callers using the original
-     * settings shape.
-     */
+    /** Compatibility constructor for the settings shape used before V15. */
+    public PlayerSettings(
+            UUID playerId,
+            boolean mobSpawningEnabled,
+            boolean quickBuyEnabled,
+            boolean scoreboardEnabled,
+            boolean nightVisionEnabled,
+            Set<String> disabledSpawnEggs,
+            boolean tpAutoEnabled,
+            boolean receiveTpaRequests,
+            boolean receiveTpahereRequests
+    ) {
+        this(
+                playerId,
+                mobSpawningEnabled,
+                true,
+                quickBuyEnabled,
+                scoreboardEnabled,
+                nightVisionEnabled,
+                disabledSpawnEggs,
+                tpAutoEnabled,
+                receiveTpaRequests,
+                receiveTpahereRequests
+        );
+    }
+
+    /** Compatibility constructor for callers using the original settings shape. */
     public PlayerSettings(
             UUID playerId,
             boolean mobSpawningEnabled,
@@ -53,6 +78,7 @@ public record PlayerSettings(
         this(
                 playerId,
                 mobSpawningEnabled,
+                true,
                 quickBuyEnabled,
                 scoreboardEnabled,
                 nightVisionEnabled,
@@ -67,6 +93,7 @@ public record PlayerSettings(
         return new PlayerSettings(
                 playerId,
                 true,
+                true,
                 false,
                 true,
                 false,
@@ -79,6 +106,21 @@ public record PlayerSettings(
 
     public PlayerSettings withMobSpawningEnabled(boolean enabled) {
         return copy(
+                enabled,
+                monsterSpawningEnabled,
+                quickBuyEnabled,
+                scoreboardEnabled,
+                nightVisionEnabled,
+                disabledSpawnEggs,
+                tpAutoEnabled,
+                receiveTpaRequests,
+                receiveTpahereRequests
+        );
+    }
+
+    public PlayerSettings withMonsterSpawningEnabled(boolean enabled) {
+        return copy(
+                mobSpawningEnabled,
                 enabled,
                 quickBuyEnabled,
                 scoreboardEnabled,
@@ -93,6 +135,7 @@ public record PlayerSettings(
     public PlayerSettings withQuickBuyEnabled(boolean enabled) {
         return copy(
                 mobSpawningEnabled,
+                monsterSpawningEnabled,
                 enabled,
                 scoreboardEnabled,
                 nightVisionEnabled,
@@ -106,6 +149,7 @@ public record PlayerSettings(
     public PlayerSettings withScoreboardEnabled(boolean enabled) {
         return copy(
                 mobSpawningEnabled,
+                monsterSpawningEnabled,
                 quickBuyEnabled,
                 enabled,
                 nightVisionEnabled,
@@ -119,6 +163,7 @@ public record PlayerSettings(
     public PlayerSettings withNightVisionEnabled(boolean enabled) {
         return copy(
                 mobSpawningEnabled,
+                monsterSpawningEnabled,
                 quickBuyEnabled,
                 scoreboardEnabled,
                 enabled,
@@ -151,6 +196,7 @@ public record PlayerSettings(
 
         return copy(
                 mobSpawningEnabled,
+                monsterSpawningEnabled,
                 quickBuyEnabled,
                 scoreboardEnabled,
                 nightVisionEnabled,
@@ -164,6 +210,7 @@ public record PlayerSettings(
     public PlayerSettings withTpAutoEnabled(boolean enabled) {
         return copy(
                 mobSpawningEnabled,
+                monsterSpawningEnabled,
                 quickBuyEnabled,
                 scoreboardEnabled,
                 nightVisionEnabled,
@@ -177,6 +224,7 @@ public record PlayerSettings(
     public PlayerSettings withReceiveTpaRequests(boolean enabled) {
         return copy(
                 mobSpawningEnabled,
+                monsterSpawningEnabled,
                 quickBuyEnabled,
                 scoreboardEnabled,
                 nightVisionEnabled,
@@ -190,6 +238,7 @@ public record PlayerSettings(
     public PlayerSettings withReceiveTpahereRequests(boolean enabled) {
         return copy(
                 mobSpawningEnabled,
+                monsterSpawningEnabled,
                 quickBuyEnabled,
                 scoreboardEnabled,
                 nightVisionEnabled,
@@ -216,6 +265,7 @@ public record PlayerSettings(
 
     private PlayerSettings copy(
             boolean newMobSpawningEnabled,
+            boolean newMonsterSpawningEnabled,
             boolean newQuickBuyEnabled,
             boolean newScoreboardEnabled,
             boolean newNightVisionEnabled,
@@ -227,6 +277,7 @@ public record PlayerSettings(
         return new PlayerSettings(
                 playerId,
                 newMobSpawningEnabled,
+                newMonsterSpawningEnabled,
                 newQuickBuyEnabled,
                 newScoreboardEnabled,
                 newNightVisionEnabled,
@@ -236,4 +287,4 @@ public record PlayerSettings(
                 newReceiveTpahereRequests
         );
     }
-            }
+                }
