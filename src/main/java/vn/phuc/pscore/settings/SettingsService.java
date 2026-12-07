@@ -34,10 +34,19 @@ public final class SettingsService {
         return updated;
     }
 
+    /** All Mob Spawn: controls natural spawning of every mob type. */
     public boolean toggleMobSpawning(UUID playerId) {
         PlayerSettings current = get(playerId);
         boolean enabled = !current.mobSpawningEnabled();
         update(playerId, current.withMobSpawningEnabled(enabled));
+        return enabled;
+    }
+
+    /** Monster: an additional filter for naturally spawned hostile mobs. */
+    public boolean toggleMonsterSpawning(UUID playerId) {
+        PlayerSettings current = get(playerId);
+        boolean enabled = !current.monsterSpawningEnabled();
+        update(playerId, current.withMonsterSpawningEnabled(enabled));
         return enabled;
     }
 
@@ -108,6 +117,10 @@ public final class SettingsService {
 
     public boolean isMobSpawningEnabled(UUID playerId) {
         return get(playerId).mobSpawningEnabled();
+    }
+
+    public boolean isMonsterSpawningEnabled(UUID playerId) {
+        return get(playerId).monsterSpawningEnabled();
     }
 
     public boolean isQuickBuyEnabled(UUID playerId) {
