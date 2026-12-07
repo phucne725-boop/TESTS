@@ -27,7 +27,7 @@ teleport:
   cancel-in-combat: true
   rtp-cooldown-seconds: 60
 
-  # Tên thế giới và bán kính có thể tùy chỉnh riêng.
+  # Tên thế giới và bán kính tìm kiếm RTP.
   # search-radius: 0 nghĩa là dùng toàn bộ phạm vi World Border.
   rtp-worlds:
     overworld:
@@ -44,6 +44,11 @@ teleport:
 
 combat:
   duration-seconds: 20
+
+settings:
+  # Bán kính xác định khu vực có người chơi cho phép sinh mob.
+  # Tối thiểu 8, tối đa 256 block.
+  mob-spawn-radius: 64
 
 security:
   max-input-length: 64
