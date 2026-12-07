@@ -42,15 +42,9 @@ public final class SettingsMenuController
 
     @Override
     public void enable(PSCore plugin) {
-        this.plugin = Objects.requireNonNull(
-                plugin,
-                "plugin"
-        );
-
-        settingsService = new SettingsService(
-                new PlayerSettingsRepository(
-                        plugin.getDatabaseManager()
-                )
+        this.plugin = Objects.requireNonNull(plugin, "plugin");
+        this.settingsService = new SettingsService(
+                new PlayerSettingsRepository(plugin.getDatabaseManager())
         );
 
         SettingsAccess.bind(settingsService);
@@ -66,11 +60,7 @@ public final class SettingsMenuController
                 )
         );
 
-        Bukkit.getPluginManager().registerEvents(
-                this,
-                plugin
-        );
-
+        Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getPluginManager().registerEvents(
                 new MobSpawnSettingsListener(
                         plugin,
@@ -93,8 +83,8 @@ public final class SettingsMenuController
         }
 
         plugin.getLogger().info(
-                "Player Settings and Mob Spawn system enabled. "
-                        + "Mob radius: " + radius
+                "Player settings and Mob Spawn system enabled. "
+                        + "Mob spawn radius: " + radius
         );
     }
 
@@ -104,20 +94,16 @@ public final class SettingsMenuController
                     "SettingsMenuController has not been enabled."
             );
         }
-
         return settingsService;
     }
 
     private void registerCommand(String name) {
         PluginCommand command = plugin.getCommand(name);
-
         if (command == null) {
             throw new IllegalStateException(
-                    "Command '" + name
-                            + "' is missing from plugin.yml."
+                    "Command '" + name + "' is missing from plugin.yml."
             );
         }
-
         command.setExecutor(this);
     }
 
@@ -129,32 +115,23 @@ public final class SettingsMenuController
             String[] args
     ) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(
-                    "Lệnh này chỉ dành cho người chơi."
-            );
+            sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
             return true;
         }
 
-        String commandName = command.getName()
-                .toLowerCase(Locale.ROOT);
-
+        String commandName = command.getName().toLowerCase(Locale.ROOT);
         if (args.length != 0) {
             player.sendMessage(
                     commandName.equals("setting")
                             ? "§eSử dụng: /setting"
                             : "§eSử dụng: /nv"
             );
-
             return true;
         }
 
         try {
             if (commandName.equals("setting")) {
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.GUI_OPEN
-                );
-
+                plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
                 openMain(player);
                 return true;
             }
@@ -164,18 +141,12 @@ public final class SettingsMenuController
                 return true;
             }
 
-            player.sendMessage(
-                    "§cKhông nhận diện được lệnh."
-            );
-
+            player.sendMessage("§cKhông nhận diện được lệnh.");
         } catch (RuntimeException exception) {
             plugin.getLogger().warning(
-                    "Could not update settings for "
-                            + player.getName()
-                            + ": "
-                            + exception.getMessage()
+                    "Could not update settings for " + player.getName()
+                            + ": " + exception.getMessage()
             );
-
             player.sendMessage(
                     "§cKhông thể lưu cài đặt. Vui lòng thử lại."
             );
@@ -186,15 +157,8 @@ public final class SettingsMenuController
 
     private void toggleNightVision(Player player) {
         UUID playerId = player.getUniqueId();
-
-        boolean enabled =
-                !settingsService.isNightVisionEnabled(playerId);
-
-        settingsService.setNightVision(
-                playerId,
-                enabled
-        );
-
+        boolean enabled = !settingsService.isNightVisionEnabled(playerId);
+        settingsService.setNightVision(playerId, enabled);
         applyNightVision(player, enabled);
 
         player.sendMessage(
@@ -205,9 +169,7 @@ public final class SettingsMenuController
     }
 
     public void openMain(Player player) {
-        PlayerSettings settings =
-                settingsService.get(player.getUniqueId());
-
+        PlayerSettings settings = settingsService.get(player.getUniqueId());
         SettingsMenuHolder holder = new SettingsMenuHolder(
                 player.getUniqueId(),
                 SettingsMenuHolder.Screen.MAIN
@@ -215,10 +177,9 @@ public final class SettingsMenuController
 
         Inventory inventory = Bukkit.createInventory(
                 holder,
-                27,
+                36,
                 "§8Cài đặt PS-Smp"
         );
-
         holder.bind(inventory);
 
         put(
@@ -226,13 +187,24 @@ public final class SettingsMenuController
                 10,
                 item(
                         Material.SPAWNER,
-                        statusName(
-                                "Sinh mob",
-                                settings.mobSpawningEnabled()
-                        ),
-                        "§7Bật hoặc tắt mob tự nhiên trong khu vực.",
-                        "§7Chỉ chặn khi không có người gần đó bật.",
+                        statusName("All Mob Spawn", settings.mobSpawningEnabled()),
+                        "§7Điều khiển sinh tự nhiên của TẤT CẢ mob.",
+                        "§7Bao gồm gà, bò, cừu và quái vật.",
+                        "§cTắt: chặn toàn bộ mob sinh tự nhiên.",
                         "§7Spawn Egg được cài riêng bên dưới.",
+                        "§eNhấn để đổi trạng thái."
+                )
+        );
+
+        put(
+                inventory,
+                11,
+                item(
+                        Material.ZOMBIE_HEAD,
+                        statusName("Monster", settings.monsterSpawningEnabled()),
+                        "§7Điều khiển riêng quái thù địch sinh tự nhiên.",
+                        "§7Ví dụ: Zombie, Skeleton, Creeper...",
+                        "§7Chỉ có tác dụng khi All Mob Spawn đang bật.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -242,10 +214,7 @@ public final class SettingsMenuController
                 12,
                 item(
                         Material.EMERALD,
-                        statusName(
-                                "Quick Buy",
-                                settings.quickBuyEnabled()
-                        ),
+                        statusName("Quick Buy", settings.quickBuyEnabled()),
                         "§7Lưu chế độ mua nhanh cho AH.",
                         "§7Có thể đổi lại trong menu AH.",
                         "§eNhấn để đổi trạng thái."
@@ -257,10 +226,7 @@ public final class SettingsMenuController
                 14,
                 item(
                         Material.OAK_SIGN,
-                        statusName(
-                                "Scoreboard",
-                                settings.scoreboardEnabled()
-                        ),
+                        statusName("Scoreboard", settings.scoreboardEnabled()),
                         "§7Tắt sẽ chỉ hiển thị IP máy chủ.",
                         "§eNhấn để đổi trạng thái."
                 )
@@ -271,10 +237,7 @@ public final class SettingsMenuController
                 16,
                 item(
                         Material.GLOWSTONE_DUST,
-                        statusName(
-                                "Night Vision",
-                                settings.nightVisionEnabled()
-                        ),
+                        statusName("Night Vision", settings.nightVisionEnabled()),
                         "§7Bật hoặc tắt hiệu ứng nhìn đêm.",
                         "§7Có thể dùng /nv để đổi nhanh.",
                         "§eNhấn để đổi trạng thái."
@@ -290,8 +253,8 @@ public final class SettingsMenuController
                                 "Âm thanh",
                                 plugin.getSoundService().isPlayerEnabled(player)
                         ),
-                        "§7Bật hoặc tắt hiệu ứng âm thanh cá nhân.",
-                        "§7Lựa chọn được lưu trên hồ sơ người chơi.",
+                        "§7Bật hoặc tắt âm thanh cá nhân.",
+                        "§7Lựa chọn được lưu trong dữ liệu người chơi.",
                         "§8Máy chủ vẫn có thể tắt âm thanh chung.",
                         "§eNhấn để đổi trạng thái."
                 )
@@ -304,9 +267,8 @@ public final class SettingsMenuController
                         Material.ZOMBIE_SPAWN_EGG,
                         "§bCài đặt Spawn Egg",
                         "§7Chọn từng loại trứng sinh mob.",
-                        "§7Danh sách tự nhận diện Spawn Egg,",
-                        "§7bao gồm Villager Spawn Egg.",
-                        "§7Độc lập với tùy chọn Sinh mob.",
+                        "§7Bao gồm tất cả Material Spawn Egg có trong server.",
+                        "§7Độc lập với All Mob Spawn và Monster.",
                         "§eNhấn để mở."
                 )
         );
@@ -316,12 +278,8 @@ public final class SettingsMenuController
                 23,
                 item(
                         Material.ENDER_PEARL,
-                        statusName(
-                                "TPAuto",
-                                settings.tpAutoEnabled()
-                        ),
-                        "§7Tự động chấp nhận lời mời dịch chuyển.",
-                        "§7Áp dụng cho yêu cầu TPA và TPAHere.",
+                        statusName("TPAuto", settings.tpAutoEnabled()),
+                        "§7Tự động chấp nhận yêu cầu TPA và TPAHere.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -331,12 +289,9 @@ public final class SettingsMenuController
                 24,
                 item(
                         Material.COMPASS,
-                        statusName(
-                                "Nhận TPA",
-                                settings.receiveTpaRequests()
-                        ),
+                        statusName("Nhận TPA", settings.receiveTpaRequests()),
                         "§7Cho phép người khác gửi /tpa đến bạn.",
-                        "§7Tắt chỉ chặn lời mời đến, bạn vẫn gửi được.",
+                        "§7Tắt chỉ chặn yêu cầu đến, bạn vẫn gửi được.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -346,10 +301,7 @@ public final class SettingsMenuController
                 25,
                 item(
                         Material.ENDER_EYE,
-                        statusName(
-                                "Nhận TPAHere",
-                                settings.receiveTpahereRequests()
-                        ),
+                        statusName("Nhận TPAHere", settings.receiveTpahereRequests()),
                         "§7Cho phép người khác mời bạn đến chỗ họ.",
                         "§7Tắt chỉ chặn lời mời đến, không phải /block.",
                         "§eNhấn để đổi trạng thái."
@@ -358,7 +310,7 @@ public final class SettingsMenuController
 
         put(
                 inventory,
-                26,
+                31,
                 item(
                         Material.BARRIER,
                         "§cĐóng",
@@ -369,54 +321,32 @@ public final class SettingsMenuController
         player.openInventory(inventory);
     }
 
-    private void openSpawnEggs(
-            Player player,
-            int requestedPage
-    ) {
+    private void openSpawnEggs(Player player, int requestedPage) {
         List<Material> eggs = getSpawnEggMaterials();
-
-        int maxPage = Math.max(
-                0,
-                (eggs.size() - 1) / EGG_PAGE_SIZE
-        );
-
-        int page = Math.max(
-                0,
-                Math.min(requestedPage, maxPage)
-        );
-
-        PlayerSettings settings =
-                settingsService.get(player.getUniqueId());
+        int maxPage = Math.max(0, (eggs.size() - 1) / EGG_PAGE_SIZE);
+        int page = Math.max(0, Math.min(requestedPage, maxPage));
+        PlayerSettings settings = settingsService.get(player.getUniqueId());
 
         SettingsMenuHolder holder = new SettingsMenuHolder(
                 player.getUniqueId(),
                 SettingsMenuHolder.Screen.SPAWN_EGGS
         );
-
         holder.page(page);
 
         Inventory inventory = Bukkit.createInventory(
                 holder,
                 54,
-                "§8Spawn Egg §7(" + (page + 1)
-                        + "/" + (maxPage + 1) + ")"
+                "§8Spawn Egg §7(" + (page + 1) + "/" + (maxPage + 1) + ")"
         );
-
         holder.bind(inventory);
 
         int start = page * EGG_PAGE_SIZE;
-        int end = Math.min(
-                eggs.size(),
-                start + EGG_PAGE_SIZE
-        );
+        int end = Math.min(eggs.size(), start + EGG_PAGE_SIZE);
 
         for (int index = start; index < end; index++) {
             Material material = eggs.get(index);
             int slot = index - start;
-
-            boolean disabled =
-                    settings.isSpawnEggDisabled(material.name());
-
+            boolean disabled = settings.isSpawnEggDisabled(material.name());
             holder.eggSlot(slot, material);
 
             inventory.setItem(
@@ -425,9 +355,7 @@ public final class SettingsMenuController
                             material,
                             "§f" + formatMaterialName(material),
                             "§7Trạng thái: "
-                                    + (disabled
-                                    ? "§cĐã chặn"
-                                    : "§aĐược phép"),
+                                    + (disabled ? "§cĐã chặn" : "§aĐược phép"),
                             "§eNhấn để đổi trạng thái."
                     )
             );
@@ -435,38 +363,19 @@ public final class SettingsMenuController
 
         inventory.setItem(
                 45,
-                item(
-                        Material.ARROW,
-                        "§eTrang trước",
-                        "§7Quay lại trang trước."
-                )
+                item(Material.ARROW, "§eTrang trước", "§7Quay lại trang trước.")
         );
-
         inventory.setItem(
                 48,
-                item(
-                        Material.ARROW,
-                        "§eVề cài đặt",
-                        "§7Trở lại menu chính."
-                )
+                item(Material.ARROW, "§eVề cài đặt", "§7Trở lại menu chính.")
         );
-
         inventory.setItem(
                 50,
-                item(
-                        Material.BARRIER,
-                        "§cĐóng",
-                        "§7Đóng menu."
-                )
+                item(Material.BARRIER, "§cĐóng", "§7Đóng menu.")
         );
-
         inventory.setItem(
                 53,
-                item(
-                        Material.ARROW,
-                        "§eTrang sau",
-                        "§7Mở trang tiếp theo."
-                )
+                item(Material.ARROW, "§eTrang sau", "§7Mở trang tiếp theo.")
         );
 
         player.openInventory(inventory);
@@ -480,188 +389,122 @@ public final class SettingsMenuController
         }
 
         event.setCancelled(true);
-
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
-
         if (!holder.playerId().equals(player.getUniqueId())) {
             return;
         }
-
-        if (event.getClickedInventory()
-                != event.getView().getTopInventory()) {
+        if (event.getClickedInventory() != event.getView().getTopInventory()) {
             return;
         }
 
-        plugin.getSoundService().play(
-                player,
-                SoundCue.GUI_CLICK
-        );
+        plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
 
         try {
-            if (holder.screen()
-                    == SettingsMenuHolder.Screen.MAIN) {
-                handleMainClick(
-                        player,
-                        event.getRawSlot()
-                );
+            if (holder.screen() == SettingsMenuHolder.Screen.MAIN) {
+                handleMainClick(player, event.getRawSlot());
             } else {
-                handleEggClick(
-                        player,
-                        holder,
-                        event.getRawSlot()
-                );
+                handleEggClick(player, holder, event.getRawSlot());
             }
-
         } catch (RuntimeException exception) {
             plugin.getLogger().warning(
-                    "Settings menu action failed for "
-                            + player.getName()
-                            + ": "
-                            + exception.getMessage()
+                    "Settings menu action failed for " + player.getName()
+                            + ": " + exception.getMessage()
             );
-
-            player.sendMessage(
-                    "§cKhông thể thay đổi cài đặt."
-            );
+            player.sendMessage("§cKhông thể thay đổi cài đặt.");
         }
     }
 
-    private void handleMainClick(
-            Player player,
-            int slot
-    ) {
+    private void handleMainClick(Player player, int slot) {
         UUID playerId = player.getUniqueId();
 
         switch (slot) {
             case 10 -> {
-                boolean enabled =
-                        settingsService.toggleMobSpawning(playerId);
-
+                boolean enabled = settingsService.toggleMobSpawning(playerId);
                 player.sendMessage(
                         enabled
-                                ? "§aĐã bật sinh mob."
-                                : "§cĐã tắt sinh mob."
+                                ? "§aĐã bật All Mob Spawn."
+                                : "§cĐã tắt All Mob Spawn: không mob nào sinh tự nhiên."
                 );
-
                 openMain(player);
             }
-
+            case 11 -> {
+                boolean enabled = settingsService.toggleMonsterSpawning(playerId);
+                player.sendMessage(
+                        enabled
+                                ? "§aĐã bật sinh quái vật thù địch."
+                                : "§eĐã tắt sinh quái vật thù địch."
+                );
+                openMain(player);
+            }
             case 12 -> {
-                boolean enabled =
-                        settingsService.toggleQuickBuy(playerId);
-
+                boolean enabled = settingsService.toggleQuickBuy(playerId);
                 player.sendMessage(
-                        enabled
-                                ? "§aĐã bật Quick Buy."
-                                : "§eĐã tắt Quick Buy."
+                        enabled ? "§aĐã bật Quick Buy." : "§eĐã tắt Quick Buy."
                 );
-
                 openMain(player);
             }
-
             case 14 -> {
-                boolean enabled =
-                        settingsService.toggleScoreboard(playerId);
-
+                boolean enabled = settingsService.toggleScoreboard(playerId);
                 player.sendMessage(
                         enabled
                                 ? "§aĐã bật Scoreboard."
                                 : "§eScoreboard sẽ chỉ hiển thị IP máy chủ."
                 );
-
                 openMain(player);
             }
-
             case 16 -> {
-                boolean enabled =
-                        !settingsService.isNightVisionEnabled(playerId);
-
-                settingsService.setNightVision(
-                        playerId,
-                        enabled
-                );
-
+                boolean enabled = !settingsService.isNightVisionEnabled(playerId);
+                settingsService.setNightVision(playerId, enabled);
                 applyNightVision(player, enabled);
-
                 player.sendMessage(
-                        enabled
-                                ? "§aĐã bật Night Vision."
-                                : "§eĐã tắt Night Vision."
+                        enabled ? "§aĐã bật Night Vision." : "§eĐã tắt Night Vision."
                 );
-
                 openMain(player);
             }
-
             case 20 -> {
-                boolean enabled =
-                        !plugin.getSoundService().isPlayerEnabled(player);
-
-                plugin.getSoundService().setPlayerEnabled(
-                        player,
-                        enabled
-                );
-
+                boolean enabled = !plugin.getSoundService().isPlayerEnabled(player);
+                plugin.getSoundService().setPlayerEnabled(player, enabled);
                 player.sendMessage(
                         enabled
                                 ? "§aĐã bật âm thanh cá nhân."
                                 : "§eĐã tắt âm thanh cá nhân."
                 );
-
                 if (enabled) {
-                    plugin.getSoundService().play(
-                            player,
-                            SoundCue.SUCCESS
-                    );
+                    plugin.getSoundService().play(player, SoundCue.SUCCESS);
                 }
-
                 openMain(player);
             }
-
             case 22 -> openSpawnEggs(player, 0);
-
             case 23 -> {
-                boolean enabled =
-                        settingsService.toggleTpAutoEnabled(playerId);
-
+                boolean enabled = settingsService.toggleTpAutoEnabled(playerId);
                 player.sendMessage(
                         enabled
-                                ? "§aĐã bật tự động chấp nhận lời mời dịch chuyển."
-                                : "§eĐã tắt tự động chấp nhận lời mời dịch chuyển."
+                                ? "§aĐã bật tự động chấp nhận TPA và TPAHere."
+                                : "§eĐã tắt tự động chấp nhận TPA và TPAHere."
                 );
-
                 openMain(player);
             }
-
             case 24 -> {
-                boolean enabled =
-                        settingsService.toggleReceiveTpaRequests(playerId);
-
+                boolean enabled = settingsService.toggleReceiveTpaRequests(playerId);
                 player.sendMessage(
                         enabled
                                 ? "§aĐã bật nhận yêu cầu TPA."
                                 : "§eĐã tắt nhận yêu cầu TPA."
                 );
-
                 openMain(player);
             }
-
             case 25 -> {
-                boolean enabled =
-                        settingsService.toggleReceiveTpahereRequests(playerId);
-
+                boolean enabled = settingsService.toggleReceiveTpahereRequests(playerId);
                 player.sendMessage(
                         enabled
                                 ? "§aĐã bật nhận lời mời TPAHere."
                                 : "§eĐã tắt nhận lời mời TPAHere."
                 );
-
                 openMain(player);
             }
-
-            case 26 -> player.closeInventory();
-
+            case 31 -> player.closeInventory();
             default -> {
             }
         }
@@ -674,7 +517,6 @@ public final class SettingsMenuController
     ) {
         if (slot >= 0 && slot < EGG_PAGE_SIZE) {
             Material material = holder.eggAt(slot);
-
             if (material == null) {
                 return;
             }
@@ -683,34 +525,20 @@ public final class SettingsMenuController
                     player.getUniqueId(),
                     material.name()
             );
-
             player.sendMessage(
                     allowed
-                            ? "§aĐã cho phép "
-                                    + formatMaterialName(material) + "."
-                            : "§cĐã chặn "
-                                    + formatMaterialName(material) + "."
+                            ? "§aĐã cho phép " + formatMaterialName(material) + "."
+                            : "§cĐã chặn " + formatMaterialName(material) + "."
             );
-
             openSpawnEggs(player, holder.page());
             return;
         }
 
         switch (slot) {
-            case 45 -> openSpawnEggs(
-                    player,
-                    holder.page() - 1
-            );
-
+            case 45 -> openSpawnEggs(player, holder.page() - 1);
             case 48 -> openMain(player);
-
             case 50 -> player.closeInventory();
-
-            case 53 -> openSpawnEggs(
-                    player,
-                    holder.page() + 1
-            );
-
+            case 53 -> openSpawnEggs(player, holder.page() + 1);
             default -> {
             }
         }
@@ -731,21 +559,15 @@ public final class SettingsMenuController
         }
 
         Player player = event.getPlayer();
-
         try {
             applyNightVision(
                     player,
-                    settingsService.isNightVisionEnabled(
-                            player.getUniqueId()
-                    )
+                    settingsService.isNightVisionEnabled(player.getUniqueId())
             );
-
         } catch (RuntimeException exception) {
             plugin.getLogger().warning(
-                    "Could not load settings for "
-                            + player.getName()
-                            + ": "
-                            + exception.getMessage()
+                    "Could not load settings for " + player.getName()
+                            + ": " + exception.getMessage()
             );
         }
     }
@@ -753,16 +575,11 @@ public final class SettingsMenuController
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         if (settingsService != null) {
-            settingsService.unload(
-                    event.getPlayer().getUniqueId()
-            );
+            settingsService.unload(event.getPlayer().getUniqueId());
         }
     }
 
-    private void applyNightVision(
-            Player player,
-            boolean enabled
-    ) {
+    private void applyNightVision(Player player, boolean enabled) {
         if (enabled) {
             player.addPotionEffect(
                     new PotionEffect(
@@ -775,46 +592,30 @@ public final class SettingsMenuController
                     )
             );
         } else {
-            player.removePotionEffect(
-                    PotionEffectType.NIGHT_VISION
-            );
+            player.removePotionEffect(PotionEffectType.NIGHT_VISION);
         }
     }
 
     private List<Material> getSpawnEggMaterials() {
         List<Material> eggs = new ArrayList<>();
-
         for (Material material : Material.values()) {
             if (material.name().endsWith("_SPAWN_EGG")) {
                 eggs.add(material);
             }
         }
-
-        eggs.sort(
-                Comparator.comparing(Material::name)
-        );
-
+        eggs.sort(Comparator.comparing(Material::name));
         return List.copyOf(eggs);
     }
 
-    private String statusName(
-            String name,
-            boolean enabled
-    ) {
-        return name + ": "
-                + (enabled ? "§aBẬT" : "§cTẮT");
+    private String statusName(String name, boolean enabled) {
+        return name + ": " + (enabled ? "§aBẬT" : "§cTẮT");
     }
 
     private String formatMaterialName(Material material) {
         String value = material.name();
-
         if (value.endsWith("_SPAWN_EGG")) {
-            value = value.substring(
-                    0,
-                    value.length() - "_SPAWN_EGG".length()
-            );
+            value = value.substring(0, value.length() - "_SPAWN_EGG".length());
         }
-
         return value.replace('_', ' ');
     }
 
@@ -825,21 +626,15 @@ public final class SettingsMenuController
     ) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-
         if (meta != null) {
             meta.setDisplayName(name);
             meta.setLore(Arrays.asList(lore));
             item.setItemMeta(meta);
         }
-
         return item;
     }
 
-    private void put(
-            Inventory inventory,
-            int slot,
-            ItemStack item
-    ) {
+    private void put(Inventory inventory, int slot, ItemStack item) {
         inventory.setItem(slot, item);
     }
 
@@ -850,7 +645,6 @@ public final class SettingsMenuController
             settingsService.clear();
             settingsService = null;
         }
-
         plugin = null;
     }
-                                }
+                        }
