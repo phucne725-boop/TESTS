@@ -21,9 +21,7 @@ public final class TpAutoCommand implements CommandExecutor {
             String[] args
     ) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(
-                    "Lệnh này chỉ dành cho người chơi."
-            );
+            sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
             return true;
         }
 
@@ -33,17 +31,11 @@ public final class TpAutoCommand implements CommandExecutor {
         }
 
         boolean enabled = requestManager.toggleAutoAccept(player);
-
-        if (enabled) {
-            player.sendMessage(
-                    "§aĐã bật tự động chấp nhận yêu cầu TPA."
-            );
-        } else {
-            player.sendMessage(
-                    "§eĐã tắt tự động chấp nhận yêu cầu TPA."
-            );
-        }
-
+        player.sendMessage(
+                enabled
+                        ? "§aĐã bật tự động chấp nhận yêu cầu TPA và TPAHere."
+                        : "§eĐã tắt tự động chấp nhận yêu cầu TPA và TPAHere."
+        );
         return true;
     }
 }
