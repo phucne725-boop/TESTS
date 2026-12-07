@@ -19,6 +19,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -148,6 +149,11 @@ public final class SettingsMenuController
 
         try {
             if (commandName.equals("setting")) {
+                plugin.getSoundService().play(
+                        player,
+                        SoundCue.GUI_OPEN
+                );
+
                 openMain(player);
                 return true;
             }
@@ -270,6 +276,22 @@ public final class SettingsMenuController
                         ),
                         "§7Bật hoặc tắt hiệu ứng nhìn đêm.",
                         "§7Có thể dùng /nv để đổi nhanh.",
+                        "§eNhấn để đổi trạng thái."
+                )
+        );
+
+        put(
+                inventory,
+                20,
+                item(
+                        Material.NOTE_BLOCK,
+                        statusName(
+                                "Âm thanh",
+                                plugin.getSoundService().isPlayerEnabled(player)
+                        ),
+                        "§7Bật hoặc tắt hiệu ứng âm thanh cá nhân.",
+                        "§7Lựa chọn được lưu trên hồ sơ người chơi.",
+                        "§8Máy chủ vẫn có thể tắt âm thanh chung.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -425,6 +447,11 @@ public final class SettingsMenuController
             return;
         }
 
+        plugin.getSoundService().play(
+                player,
+                SoundCue.GUI_CLICK
+        );
+
         try {
             if (holder.screen()
                     == SettingsMenuHolder.Screen.MAIN) {
@@ -516,6 +543,31 @@ public final class SettingsMenuController
                                 ? "§aĐã bật Night Vision."
                                 : "§eĐã tắt Night Vision."
                 );
+
+                openMain(player);
+            }
+
+            case 20 -> {
+                boolean enabled =
+                        !plugin.getSoundService().isPlayerEnabled(player);
+
+                plugin.getSoundService().setPlayerEnabled(
+                        player,
+                        enabled
+                );
+
+                player.sendMessage(
+                        enabled
+                                ? "§aĐã bật âm thanh cá nhân."
+                                : "§eĐã tắt âm thanh cá nhân."
+                );
+
+                if (enabled) {
+                    plugin.getSoundService().play(
+                            player,
+                            SoundCue.SUCCESS
+                    );
+                }
 
                 openMain(player);
             }
@@ -715,4 +767,4 @@ public final class SettingsMenuController
 
         plugin = null;
     }
-            }
+    }
