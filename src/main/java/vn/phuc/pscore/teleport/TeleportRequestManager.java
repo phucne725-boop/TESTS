@@ -7,6 +7,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.settings.SettingsAccess;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -29,9 +30,6 @@ public final class TeleportRequestManager implements Listener {
             new HashMap<>();
 
     private final Set<UUID> incomingHereRequests =
-            new HashSet<>();
-
-    private final Set<UUID> autoAcceptPlayers =
             new HashSet<>();
 
     private BukkitTask expiryTask;
@@ -99,6 +97,21 @@ public final class TeleportRequestManager implements Listener {
             return false;
         }
 
+        boolean canReceive = hereRequest
+                ? SettingsAccess.isReceiveTpahereRequestsEnabled(targetId)
+                : SettingsAccess.isReceiveTpaRequestsEnabled(targetId);
+
+        if (!canReceive) {
+            requester.sendMessage(
+                    hereRequest
+                            ? "§c" + target.getName()
+                                    + " đã tắt nhận lời mời TPAHere."
+                            : "§c" + target.getName()
+                                    + " đã tắt nhận yêu cầu TPA."
+            );
+            return false;
+        }
+
         if (isInCombat(requester) || isInCombat(target)) {
             requester.sendMessage(
                     "§cKhông thể gửi hoặc nhận yêu cầu dịch chuyển "
@@ -131,7 +144,7 @@ public final class TeleportRequestManager implements Listener {
             return false;
         }
 
-        if (autoAcceptPlayers.contains(targetId)) {
+        if (SettingsAccess.isTpAutoEnabled(targetId)) {
             Player movingPlayer = hereRequest ? target : requester;
 
             org.bukkit.Location destination = hereRequest
@@ -399,19 +412,11 @@ public final class TeleportRequestManager implements Listener {
 
     public boolean toggleAutoAccept(Player player) {
         Objects.requireNonNull(player);
-
-        UUID playerId = player.getUniqueId();
-
-        if (autoAcceptPlayers.remove(playerId)) {
-            return false;
-        }
-
-        autoAcceptPlayers.add(playerId);
-        return true;
+        return SettingsAccess.toggleTpAutoEnabled(player.getUniqueId());
     }
 
     public boolean isAutoAcceptEnabled(UUID playerId) {
-        return autoAcceptPlayers.contains(
+        return SettingsAccess.isTpAutoEnabled(
                 Objects.requireNonNull(playerId)
         );
     }
@@ -531,8 +536,6 @@ public final class TeleportRequestManager implements Listener {
                 );
             }
         }
-
-        autoAcceptPlayers.remove(playerId);
     }
 
     public void shutdown() {
@@ -544,6 +547,5 @@ public final class TeleportRequestManager implements Listener {
         incoming.clear();
         outgoing.clear();
         incomingHereRequests.clear();
-        autoAcceptPlayers.clear();
     }
             }
