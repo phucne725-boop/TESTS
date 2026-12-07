@@ -8,36 +8,21 @@ import java.util.UUID;
 public final class SettingsService {
 
     private final PlayerSettingsRepository repository;
-
-    private final Map<UUID, PlayerSettings> cache =
-            new HashMap<>();
+    private final Map<UUID, PlayerSettings> cache = new HashMap<>();
 
     public SettingsService(PlayerSettingsRepository repository) {
-        this.repository = Objects.requireNonNull(
-                repository,
-                "repository"
-        );
+        this.repository = Objects.requireNonNull(repository, "repository");
     }
 
     public PlayerSettings get(UUID playerId) {
-        Objects.requireNonNull(
-                playerId,
-                "playerId"
-        );
-
+        Objects.requireNonNull(playerId, "playerId");
         return cache.computeIfAbsent(
                 playerId,
-                id -> repository.load(id)
-                        .orElseGet(() ->
-                                PlayerSettings.defaults(id)
-                        )
+                id -> repository.load(id).orElseGet(() -> PlayerSettings.defaults(id))
         );
     }
 
-    private PlayerSettings update(
-            UUID playerId,
-            PlayerSettings updated
-    ) {
+    private PlayerSettings update(UUID playerId, PlayerSettings updated) {
         if (!playerId.equals(updated.playerId())) {
             throw new IllegalArgumentException(
                     "Settings belong to another player."
@@ -46,91 +31,79 @@ public final class SettingsService {
 
         repository.save(updated);
         cache.put(playerId, updated);
-
         return updated;
     }
 
     public boolean toggleMobSpawning(UUID playerId) {
         PlayerSettings current = get(playerId);
-
         boolean enabled = !current.mobSpawningEnabled();
-
-        update(
-                playerId,
-                current.withMobSpawningEnabled(enabled)
-        );
-
+        update(playerId, current.withMobSpawningEnabled(enabled));
         return enabled;
     }
 
     public boolean toggleQuickBuy(UUID playerId) {
-        PlayerSettings current = get(playerId);
-
-        return setQuickBuyEnabled(
-                playerId,
-                !current.quickBuyEnabled()
-        );
+        return setQuickBuyEnabled(playerId, !get(playerId).quickBuyEnabled());
     }
 
-    public boolean setQuickBuyEnabled(
-            UUID playerId,
-            boolean enabled
-    ) {
-        PlayerSettings current = get(playerId);
-
-        update(
-                playerId,
-                current.withQuickBuyEnabled(enabled)
-        );
-
+    public boolean setQuickBuyEnabled(UUID playerId, boolean enabled) {
+        update(playerId, get(playerId).withQuickBuyEnabled(enabled));
         return enabled;
     }
 
     public boolean toggleScoreboard(UUID playerId) {
         PlayerSettings current = get(playerId);
-
         boolean enabled = !current.scoreboardEnabled();
-
-        update(
-                playerId,
-                current.withScoreboardEnabled(enabled)
-        );
-
+        update(playerId, current.withScoreboardEnabled(enabled));
         return enabled;
     }
 
-    public boolean setNightVision(
-            UUID playerId,
-            boolean enabled
-    ) {
-        PlayerSettings current = get(playerId);
-
-        update(
-                playerId,
-                current.withNightVisionEnabled(enabled)
-        );
-
+    public boolean setNightVision(UUID playerId, boolean enabled) {
+        update(playerId, get(playerId).withNightVisionEnabled(enabled));
         return enabled;
     }
 
-    public boolean toggleSpawnEgg(
-            UUID playerId,
-            String materialName
-    ) {
+    public boolean toggleSpawnEgg(UUID playerId, String materialName) {
         PlayerSettings current = get(playerId);
-
-        boolean disabled =
-                !current.isSpawnEggDisabled(materialName);
-
+        boolean disabled = !current.isSpawnEggDisabled(materialName);
         update(
                 playerId,
-                current.withSpawnEggDisabled(
-                        materialName,
-                        disabled
-                )
+                current.withSpawnEggDisabled(materialName, disabled)
         );
-
         return !disabled;
+    }
+
+    public boolean toggleTpAutoEnabled(UUID playerId) {
+        PlayerSettings current = get(playerId);
+        return setTpAutoEnabled(playerId, !current.tpAutoEnabled());
+    }
+
+    public boolean setTpAutoEnabled(UUID playerId, boolean enabled) {
+        update(playerId, get(playerId).withTpAutoEnabled(enabled));
+        return enabled;
+    }
+
+    public boolean toggleReceiveTpaRequests(UUID playerId) {
+        return setReceiveTpaRequests(
+                playerId,
+                !get(playerId).receiveTpaRequests()
+        );
+    }
+
+    public boolean setReceiveTpaRequests(UUID playerId, boolean enabled) {
+        update(playerId, get(playerId).withReceiveTpaRequests(enabled));
+        return enabled;
+    }
+
+    public boolean toggleReceiveTpahereRequests(UUID playerId) {
+        return setReceiveTpahereRequests(
+                playerId,
+                !get(playerId).receiveTpahereRequests()
+        );
+    }
+
+    public boolean setReceiveTpahereRequests(UUID playerId, boolean enabled) {
+        update(playerId, get(playerId).withReceiveTpahereRequests(enabled));
+        return enabled;
     }
 
     public boolean isMobSpawningEnabled(UUID playerId) {
@@ -149,11 +122,20 @@ public final class SettingsService {
         return get(playerId).nightVisionEnabled();
     }
 
-    public boolean isSpawnEggAllowed(
-            UUID playerId,
-            String materialName
-    ) {
+    public boolean isSpawnEggAllowed(UUID playerId, String materialName) {
         return get(playerId).isSpawnEggAllowed(materialName);
+    }
+
+    public boolean isTpAutoEnabled(UUID playerId) {
+        return get(playerId).tpAutoEnabled();
+    }
+
+    public boolean isReceiveTpaRequestsEnabled(UUID playerId) {
+        return get(playerId).receiveTpaRequests();
+    }
+
+    public boolean isReceiveTpahereRequestsEnabled(UUID playerId) {
+        return get(playerId).receiveTpahereRequests();
     }
 
     public void unload(UUID playerId) {
