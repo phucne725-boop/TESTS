@@ -13,7 +13,6 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -25,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -41,13 +41,18 @@ public final class SettingsMenuController
 
     @Override
     public void enable(PSCore plugin) {
-        this.plugin = Objects.requireNonNull(plugin);
+        this.plugin = Objects.requireNonNull(
+                plugin,
+                "plugin"
+        );
 
         settingsService = new SettingsService(
                 new PlayerSettingsRepository(
                         plugin.getDatabaseManager()
                 )
         );
+
+        SettingsAccess.bind(settingsService);
 
         int radius = Math.max(
                 8,
@@ -60,7 +65,11 @@ public final class SettingsMenuController
                 )
         );
 
-        Bukkit.getPluginManager().registerEvents(this, plugin);
+        Bukkit.getPluginManager().registerEvents(
+                this,
+                plugin
+        );
+
         Bukkit.getPluginManager().registerEvents(
                 new MobSpawnSettingsListener(
                         settingsService,
@@ -71,7 +80,6 @@ public final class SettingsMenuController
 
         registerCommand("setting");
         registerCommand("nv");
-        registerCommand("mv");
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             applyNightVision(
@@ -81,6 +89,11 @@ public final class SettingsMenuController
                     )
             );
         }
+
+        plugin.getLogger().info(
+                "Player Settings and Mob Spawn system enabled. "
+                        + "Mob radius: " + radius
+        );
     }
 
     public SettingsService getSettingsService() {
@@ -120,46 +133,33 @@ public final class SettingsMenuController
             return true;
         }
 
-        String commandName = command.getName().toLowerCase();
+        String commandName = command.getName()
+                .toLowerCase(Locale.ROOT);
 
         if (args.length != 0) {
             player.sendMessage(
-                    switch (commandName) {
-                        case "setting" -> "§eSử dụng: /setting";
-                        case "nv" -> "§eSử dụng: /nv";
-                        case "mv" -> "§eSử dụng: /mv";
-                        default -> "§eLệnh không hợp lệ.";
-                    }
+                    commandName.equals("setting")
+                            ? "§eSử dụng: /setting"
+                            : "§eSử dụng: /nv"
             );
+
             return true;
         }
 
         try {
-            switch (commandName) {
-                case "setting" -> openMain(player);
-
-                case "nv" -> {
-                    settingsService.setNightVision(
-                            player.getUniqueId(),
-                            true
-                    );
-                    applyNightVision(player, true);
-                    player.sendMessage("§aĐã bật Night Vision.");
-                }
-
-                case "mv" -> {
-                    settingsService.setNightVision(
-                            player.getUniqueId(),
-                            false
-                    );
-                    applyNightVision(player, false);
-                    player.sendMessage("§eĐã tắt Night Vision.");
-                }
-
-                default -> player.sendMessage(
-                        "§cKhông nhận diện được lệnh."
-                );
+            if (commandName.equals("setting")) {
+                openMain(player);
+                return true;
             }
+
+            if (commandName.equals("nv")) {
+                toggleNightVision(player);
+                return true;
+            }
+
+            player.sendMessage(
+                    "§cKhông nhận diện được lệnh."
+            );
 
         } catch (RuntimeException exception) {
             plugin.getLogger().warning(
@@ -175,6 +175,26 @@ public final class SettingsMenuController
         }
 
         return true;
+    }
+
+    private void toggleNightVision(Player player) {
+        UUID playerId = player.getUniqueId();
+
+        boolean enabled =
+                !settingsService.isNightVisionEnabled(playerId);
+
+        settingsService.setNightVision(
+                playerId,
+                enabled
+        );
+
+        applyNightVision(player, enabled);
+
+        player.sendMessage(
+                enabled
+                        ? "§aĐã bật Night Vision."
+                        : "§eĐã tắt Night Vision."
+        );
     }
 
     public void openMain(Player player) {
@@ -204,8 +224,8 @@ public final class SettingsMenuController
                                 settings.mobSpawningEnabled()
                         ),
                         "§7Bật hoặc tắt sinh mob trong khu vực.",
-                        "§7Khi tắt, mob tự nhiên chỉ bị chặn",
-                        "§7nếu không có người gần đó bật.",
+                        "§7Mob chỉ bị chặn khi không có",
+                        "§7người gần đó bật sinh mob.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -219,7 +239,8 @@ public final class SettingsMenuController
                                 "Quick Buy",
                                 settings.quickBuyEnabled()
                         ),
-                        "§7Bật hoặc tắt chế độ mua nhanh.",
+                        "§7Lưu chế độ mua nhanh cho AH.",
+                        "§7Có thể đổi lại trong menu AH.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -248,6 +269,7 @@ public final class SettingsMenuController
                                 settings.nightVisionEnabled()
                         ),
                         "§7Bật hoặc tắt hiệu ứng nhìn đêm.",
+                        "§7Có thể dùng /nv để đổi nhanh.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -259,7 +281,8 @@ public final class SettingsMenuController
                         Material.ZOMBIE_SPAWN_EGG,
                         "§bCài đặt Spawn Egg",
                         "§7Chọn từng loại trứng sinh mob.",
-                        "§7Có cả Villager Spawn Egg.",
+                        "§7Danh sách tự nhận diện Spawn Egg,",
+                        "§7bao gồm Villager Spawn Egg.",
                         "§eNhấn để mở."
                 )
         );
@@ -277,7 +300,10 @@ public final class SettingsMenuController
         player.openInventory(inventory);
     }
 
-    private void openSpawnEggs(Player player, int requestedPage) {
+    private void openSpawnEggs(
+            Player player,
+            int requestedPage
+    ) {
         List<Material> eggs = getSpawnEggMaterials();
 
         int maxPage = Math.max(
@@ -400,8 +426,12 @@ public final class SettingsMenuController
         }
 
         try {
-            if (holder.screen() == SettingsMenuHolder.Screen.MAIN) {
-                handleMainClick(player, event.getRawSlot());
+            if (holder.screen()
+                    == SettingsMenuHolder.Screen.MAIN) {
+                handleMainClick(
+                        player,
+                        event.getRawSlot()
+                );
             } else {
                 handleEggClick(
                         player,
@@ -424,7 +454,10 @@ public final class SettingsMenuController
         }
     }
 
-    private void handleMainClick(Player player, int slot) {
+    private void handleMainClick(
+            Player player,
+            int slot
+    ) {
         UUID playerId = player.getUniqueId();
 
         switch (slot) {
@@ -475,6 +508,7 @@ public final class SettingsMenuController
                         playerId,
                         enabled
                 );
+
                 applyNightVision(player, enabled);
 
                 player.sendMessage(
@@ -500,7 +534,7 @@ public final class SettingsMenuController
             SettingsMenuHolder holder,
             int slot
     ) {
-        if (slot >= 0 && slot < 45) {
+        if (slot >= 0 && slot < EGG_PAGE_SIZE) {
             Material material = holder.eggAt(slot);
 
             if (material == null) {
@@ -554,6 +588,10 @@ public final class SettingsMenuController
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
+        if (settingsService == null) {
+            return;
+        }
+
         Player player = event.getPlayer();
 
         try {
@@ -576,9 +614,11 @@ public final class SettingsMenuController
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        settingsService.unload(
-                event.getPlayer().getUniqueId()
-        );
+        if (settingsService != null) {
+            settingsService.unload(
+                    event.getPlayer().getUniqueId()
+            );
+        }
     }
 
     private void applyNightVision(
@@ -612,11 +652,17 @@ public final class SettingsMenuController
             }
         }
 
-        eggs.sort(Comparator.comparing(Material::name));
+        eggs.sort(
+                Comparator.comparing(Material::name)
+        );
+
         return List.copyOf(eggs);
     }
 
-    private String statusName(String name, boolean enabled) {
+    private String statusName(
+            String name,
+            boolean enabled
+    ) {
         return name + ": "
                 + (enabled ? "§aBẬT" : "§cTẮT");
     }
@@ -662,8 +708,11 @@ public final class SettingsMenuController
     @Override
     public void disable() {
         if (settingsService != null) {
+            SettingsAccess.unbind(settingsService);
             settingsService.clear();
             settingsService = null;
         }
+
+        plugin = null;
     }
-          }
+            }
