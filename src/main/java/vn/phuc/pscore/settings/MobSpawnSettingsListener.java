@@ -1,8 +1,8 @@
 package vn.phuc.pscore.settings;
 
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -10,10 +10,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
@@ -33,24 +31,36 @@ public final class MobSpawnSettingsListener implements Listener {
 
     private final SettingsService settingsService;
     private final double activationRadius;
+    private final double activationRadiusSquared;
 
     public MobSpawnSettingsListener(
             SettingsService settingsService,
             int activationRadius
     ) {
-        this.settingsService = Objects.requireNonNull(settingsService);
-        this.activationRadius = Math.max(8, activationRadius);
+        this.settingsService = Objects.requireNonNull(
+                settingsService,
+                "settingsService"
+        );
+
+        int safeRadius = Math.max(
+                8,
+                Math.min(256, activationRadius)
+        );
+
+        this.activationRadius = safeRadius;
+        this.activationRadiusSquared =
+                (double) safeRadius * safeRadius;
     }
 
+    /**
+     * Checks both hands so a disabled Spawn Egg cannot bypass
+     * the player's individual egg rules by being held offhand.
+     */
     @EventHandler(
             priority = EventPriority.HIGH,
             ignoreCancelled = true
     )
     public void onSpawnEggUse(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND) {
-            return;
-        }
-
         Action action = event.getAction();
 
         if (action != Action.RIGHT_CLICK_AIR
@@ -58,7 +68,6 @@ public final class MobSpawnSettingsListener implements Listener {
             return;
         }
 
-        Player player = event.getPlayer();
         ItemStack item = event.getItem();
 
         if (item == null || item.getType().isAir()) {
@@ -71,28 +80,34 @@ public final class MobSpawnSettingsListener implements Listener {
             return;
         }
 
-        if (settingsService.isSpawnEggAllowed(
-                player.getUniqueId(),
-                material.name()
-        )) {
+        Player player = event.getPlayer();
+
+        PlayerSettings settings =
+                settingsService.get(player.getUniqueId());
+
+        if (settings.isSpawnEggDisabled(material.name())) {
+            event.setCancelled(true);
+
+            player.sendMessage(
+                    "§cBạn đã chặn loại Spawn Egg này trong cài đặt."
+            );
+
             return;
         }
 
-        event.setCancelled(true);
+        if (!hasEnabledPlayerNearby(player.getLocation())) {
+            event.setCancelled(true);
 
-        if (!settingsService.isMobSpawningEnabled(
-                player.getUniqueId()
-        )) {
             player.sendMessage(
-                    "§cBạn đang tắt chức năng sinh mob."
-            );
-        } else {
-            player.sendMessage(
-                    "§cBạn đã chặn loại Spawn Egg này trong cài đặt."
+                    "§cKhông có người chơi nào gần đây bật sinh mob."
             );
         }
     }
 
+    /**
+     * A managed mob spawn is allowed when at least one player
+     * within the configured radius has mob spawning enabled.
+     */
     @EventHandler(
             priority = EventPriority.HIGH,
             ignoreCancelled = true
@@ -104,38 +119,39 @@ public final class MobSpawnSettingsListener implements Listener {
             return;
         }
 
-        World world = event.getLocation().getWorld();
+        if (!hasEnabledPlayerNearby(event.getLocation())) {
+            event.setCancelled(true);
+        }
+    }
 
-        if (world == null) {
-            return;
+    private boolean hasEnabledPlayerNearby(Location location) {
+        if (location == null) {
+            return false;
         }
 
-        double radiusSquared =
-                activationRadius * activationRadius;
+        World world = location.getWorld();
 
-        boolean hasEnabledPlayer = false;
+        if (world == null) {
+            return false;
+        }
 
-        for (Entity entity : world.getPlayers()) {
-            if (!(entity instanceof Player player)) {
-                continue;
-            }
-
-            if (player.getLocation().distanceSquared(
-                    event.getLocation()
-            ) > radiusSquared) {
+        for (Player player : world.getPlayers()) {
+            if (player.getLocation().distanceSquared(location)
+                    > activationRadiusSquared) {
                 continue;
             }
 
             if (settingsService.isMobSpawningEnabled(
                     player.getUniqueId()
             )) {
-                hasEnabledPlayer = true;
-                break;
+                return true;
             }
         }
 
-        if (!hasEnabledPlayer) {
-            event.setCancelled(true);
-        }
+        return false;
+    }
+
+    public int getActivationRadius() {
+        return (int) activationRadius;
     }
 }
