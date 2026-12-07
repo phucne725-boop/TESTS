@@ -8,19 +8,29 @@ import java.util.UUID;
 public final class SettingsService {
 
     private final PlayerSettingsRepository repository;
-    private final Map<UUID, PlayerSettings> cache = new HashMap<>();
+
+    private final Map<UUID, PlayerSettings> cache =
+            new HashMap<>();
 
     public SettingsService(PlayerSettingsRepository repository) {
-        this.repository = Objects.requireNonNull(repository);
+        this.repository = Objects.requireNonNull(
+                repository,
+                "repository"
+        );
     }
 
     public PlayerSettings get(UUID playerId) {
-        Objects.requireNonNull(playerId);
+        Objects.requireNonNull(
+                playerId,
+                "playerId"
+        );
 
         return cache.computeIfAbsent(
                 playerId,
                 id -> repository.load(id)
-                        .orElseGet(() -> PlayerSettings.defaults(id))
+                        .orElseGet(() ->
+                                PlayerSettings.defaults(id)
+                        )
         );
     }
 
@@ -56,7 +66,17 @@ public final class SettingsService {
     public boolean toggleQuickBuy(UUID playerId) {
         PlayerSettings current = get(playerId);
 
-        boolean enabled = !current.quickBuyEnabled();
+        return setQuickBuyEnabled(
+                playerId,
+                !current.quickBuyEnabled()
+        );
+    }
+
+    public boolean setQuickBuyEnabled(
+            UUID playerId,
+            boolean enabled
+    ) {
+        PlayerSettings current = get(playerId);
 
         update(
                 playerId,
@@ -99,10 +119,8 @@ public final class SettingsService {
     ) {
         PlayerSettings current = get(playerId);
 
-        boolean currentlyDisabled =
-                current.isSpawnEggDisabled(materialName);
-
-        boolean disabled = !currentlyDisabled;
+        boolean disabled =
+                !current.isSpawnEggDisabled(materialName);
 
         update(
                 playerId,
