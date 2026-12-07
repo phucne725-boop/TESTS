@@ -1,6 +1,7 @@
 package vn.phuc.pscore.settings;
 
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -15,11 +16,29 @@ public record PlayerSettings(
 ) {
 
     public PlayerSettings {
-        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(
+                playerId,
+                "playerId"
+        );
 
-        disabledSpawnEggs = disabledSpawnEggs == null
-                ? Set.of()
-                : Set.copyOf(disabledSpawnEggs);
+        Set<String> normalized = new HashSet<>();
+
+        if (disabledSpawnEggs != null) {
+            for (String material : disabledSpawnEggs) {
+                if (material == null || material.isBlank()) {
+                    continue;
+                }
+
+                String name = material.trim()
+                        .toUpperCase(Locale.ROOT);
+
+                if (name.endsWith("_SPAWN_EGG")) {
+                    normalized.add(name);
+                }
+            }
+        }
+
+        disabledSpawnEggs = Set.copyOf(normalized);
     }
 
     public static PlayerSettings defaults(UUID playerId) {
@@ -33,7 +52,9 @@ public record PlayerSettings(
         );
     }
 
-    public PlayerSettings withMobSpawningEnabled(boolean enabled) {
+    public PlayerSettings withMobSpawningEnabled(
+            boolean enabled
+    ) {
         return new PlayerSettings(
                 playerId,
                 enabled,
@@ -44,7 +65,9 @@ public record PlayerSettings(
         );
     }
 
-    public PlayerSettings withQuickBuyEnabled(boolean enabled) {
+    public PlayerSettings withQuickBuyEnabled(
+            boolean enabled
+    ) {
         return new PlayerSettings(
                 playerId,
                 mobSpawningEnabled,
@@ -55,7 +78,9 @@ public record PlayerSettings(
         );
     }
 
-    public PlayerSettings withScoreboardEnabled(boolean enabled) {
+    public PlayerSettings withScoreboardEnabled(
+            boolean enabled
+    ) {
         return new PlayerSettings(
                 playerId,
                 mobSpawningEnabled,
@@ -66,7 +91,9 @@ public record PlayerSettings(
         );
     }
 
-    public PlayerSettings withNightVisionEnabled(boolean enabled) {
+    public PlayerSettings withNightVisionEnabled(
+            boolean enabled
+    ) {
         return new PlayerSettings(
                 playerId,
                 mobSpawningEnabled,
@@ -81,17 +108,23 @@ public record PlayerSettings(
             String materialName,
             boolean disabled
     ) {
-        Objects.requireNonNull(materialName, "materialName");
+        Objects.requireNonNull(
+                materialName,
+                "materialName"
+        );
 
-        String normalized = materialName.trim().toUpperCase();
+        String normalized = materialName.trim()
+                .toUpperCase(Locale.ROOT);
 
         if (!normalized.endsWith("_SPAWN_EGG")) {
             throw new IllegalArgumentException(
-                    "Material is not a spawn egg: " + materialName
+                    "Material is not a spawn egg: "
+                            + materialName
             );
         }
 
-        Set<String> updated = new HashSet<>(disabledSpawnEggs);
+        Set<String> updated =
+                new HashSet<>(disabledSpawnEggs);
 
         if (disabled) {
             updated.add(normalized);
@@ -110,8 +143,12 @@ public record PlayerSettings(
     }
 
     public boolean isSpawnEggDisabled(String materialName) {
+        if (materialName == null) {
+            return false;
+        }
+
         return disabledSpawnEggs.contains(
-                materialName.toUpperCase()
+                materialName.trim().toUpperCase(Locale.ROOT)
         );
     }
 
