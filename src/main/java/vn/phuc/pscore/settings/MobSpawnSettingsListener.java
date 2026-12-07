@@ -226,4 +226,4 @@ public final class MobSpawnSettingsListener implements Listener {
     public int getActivationRadius() {
         return activationRadius;
     }
-            
+} 
