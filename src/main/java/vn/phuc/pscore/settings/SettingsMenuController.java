@@ -73,6 +73,7 @@ public final class SettingsMenuController
 
         Bukkit.getPluginManager().registerEvents(
                 new MobSpawnSettingsListener(
+                        plugin,
                         settingsService,
                         radius
                 ),
@@ -229,9 +230,9 @@ public final class SettingsMenuController
                                 "Sinh mob",
                                 settings.mobSpawningEnabled()
                         ),
-                        "§7Bật hoặc tắt sinh mob trong khu vực.",
-                        "§7Mob chỉ bị chặn khi không có",
-                        "§7người gần đó bật sinh mob.",
+                        "§7Bật hoặc tắt mob tự nhiên trong khu vực.",
+                        "§7Chỉ chặn khi không có người gần đó bật.",
+                        "§7Spawn Egg được cài riêng bên dưới.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -305,7 +306,53 @@ public final class SettingsMenuController
                         "§7Chọn từng loại trứng sinh mob.",
                         "§7Danh sách tự nhận diện Spawn Egg,",
                         "§7bao gồm Villager Spawn Egg.",
+                        "§7Độc lập với tùy chọn Sinh mob.",
                         "§eNhấn để mở."
+                )
+        );
+
+        put(
+                inventory,
+                23,
+                item(
+                        Material.ENDER_PEARL,
+                        statusName(
+                                "TPAuto",
+                                settings.tpAutoEnabled()
+                        ),
+                        "§7Tự động chấp nhận lời mời dịch chuyển.",
+                        "§7Áp dụng cho yêu cầu TPA và TPAHere.",
+                        "§eNhấn để đổi trạng thái."
+                )
+        );
+
+        put(
+                inventory,
+                24,
+                item(
+                        Material.COMPASS,
+                        statusName(
+                                "Nhận TPA",
+                                settings.receiveTpaRequests()
+                        ),
+                        "§7Cho phép người khác gửi /tpa đến bạn.",
+                        "§7Tắt chỉ chặn lời mời đến, bạn vẫn gửi được.",
+                        "§eNhấn để đổi trạng thái."
+                )
+        );
+
+        put(
+                inventory,
+                25,
+                item(
+                        Material.ENDER_EYE,
+                        statusName(
+                                "Nhận TPAHere",
+                                settings.receiveTpahereRequests()
+                        ),
+                        "§7Cho phép người khác mời bạn đến chỗ họ.",
+                        "§7Tắt chỉ chặn lời mời đến, không phải /block.",
+                        "§eNhấn để đổi trạng thái."
                 )
         );
 
@@ -574,6 +621,45 @@ public final class SettingsMenuController
 
             case 22 -> openSpawnEggs(player, 0);
 
+            case 23 -> {
+                boolean enabled =
+                        settingsService.toggleTpAutoEnabled(playerId);
+
+                player.sendMessage(
+                        enabled
+                                ? "§aĐã bật tự động chấp nhận lời mời dịch chuyển."
+                                : "§eĐã tắt tự động chấp nhận lời mời dịch chuyển."
+                );
+
+                openMain(player);
+            }
+
+            case 24 -> {
+                boolean enabled =
+                        settingsService.toggleReceiveTpaRequests(playerId);
+
+                player.sendMessage(
+                        enabled
+                                ? "§aĐã bật nhận yêu cầu TPA."
+                                : "§eĐã tắt nhận yêu cầu TPA."
+                );
+
+                openMain(player);
+            }
+
+            case 25 -> {
+                boolean enabled =
+                        settingsService.toggleReceiveTpahereRequests(playerId);
+
+                player.sendMessage(
+                        enabled
+                                ? "§aĐã bật nhận lời mời TPAHere."
+                                : "§eĐã tắt nhận lời mời TPAHere."
+                );
+
+                openMain(player);
+            }
+
             case 26 -> player.closeInventory();
 
             default -> {
@@ -767,4 +853,4 @@ public final class SettingsMenuController
 
         plugin = null;
     }
-    }
+                                }
