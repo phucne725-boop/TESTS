@@ -24,14 +24,16 @@ public final class PlayerSettingsRepository {
                 SELECT mob_spawning_enabled,
                        quick_buy_enabled,
                        scoreboard_enabled,
-                       night_vision_enabled
+                       night_vision_enabled,
+                       tp_auto_enabled,
+                       receive_tpa_requests,
+                       receive_tpahere_requests
                 FROM player_settings
                 WHERE player_uuid = ?
                 """;
 
         try (Connection connection = database.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
+             PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setString(1, playerId.toString());
 
@@ -40,8 +42,10 @@ public final class PlayerSettingsRepository {
                     return Optional.empty();
                 }
 
-                Set<String> disabledEggs =
-                        loadDisabledEggs(connection, playerId);
+                Set<String> disabledEggs = loadDisabledEggs(
+                        connection,
+                        playerId
+                );
 
                 return Optional.of(new PlayerSettings(
                         playerId,
@@ -49,10 +53,12 @@ public final class PlayerSettingsRepository {
                         result.getInt("quick_buy_enabled") != 0,
                         result.getInt("scoreboard_enabled") != 0,
                         result.getInt("night_vision_enabled") != 0,
-                        disabledEggs
+                        disabledEggs,
+                        result.getInt("tp_auto_enabled") != 0,
+                        result.getInt("receive_tpa_requests") != 0,
+                        result.getInt("receive_tpahere_requests") != 0
                 ));
             }
-
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "Could not load settings for " + playerId,
@@ -74,9 +80,7 @@ public final class PlayerSettingsRepository {
                   AND disabled = 1
                 """;
 
-        try (PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
-
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, playerId.toString());
 
             try (ResultSet rows = statement.executeQuery()) {
@@ -97,14 +101,20 @@ public final class PlayerSettingsRepository {
                     quick_buy_enabled,
                     scoreboard_enabled,
                     night_vision_enabled,
+                    tp_auto_enabled,
+                    receive_tpa_requests,
+                    receive_tpahere_requests,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(player_uuid) DO UPDATE SET
                     mob_spawning_enabled = excluded.mob_spawning_enabled,
                     quick_buy_enabled = excluded.quick_buy_enabled,
                     scoreboard_enabled = excluded.scoreboard_enabled,
                     night_vision_enabled = excluded.night_vision_enabled,
+                    tp_auto_enabled = excluded.tp_auto_enabled,
+                    receive_tpa_requests = excluded.receive_tpa_requests,
+                    receive_tpahere_requests = excluded.receive_tpahere_requests,
                     updated_at = excluded.updated_at
                 """;
 
@@ -129,74 +139,44 @@ public final class PlayerSettingsRepository {
             try {
                 try (PreparedStatement statement =
                              connection.prepareStatement(upsertSettings)) {
-
-                    statement.setString(
-                            1,
-                            settings.playerId().toString()
-                    );
-                    statement.setInt(
-                            2,
-                            settings.mobSpawningEnabled() ? 1 : 0
-                    );
-                    statement.setInt(
-                            3,
-                            settings.quickBuyEnabled() ? 1 : 0
-                    );
-                    statement.setInt(
-                            4,
-                            settings.scoreboardEnabled() ? 1 : 0
-                    );
-                    statement.setInt(
-                            5,
-                            settings.nightVisionEnabled() ? 1 : 0
-                    );
-                    statement.setLong(
-                            6,
-                            System.currentTimeMillis()
-                    );
-
+                    statement.setString(1, settings.playerId().toString());
+                    statement.setInt(2, settings.mobSpawningEnabled() ? 1 : 0);
+                    statement.setInt(3, settings.quickBuyEnabled() ? 1 : 0);
+                    statement.setInt(4, settings.scoreboardEnabled() ? 1 : 0);
+                    statement.setInt(5, settings.nightVisionEnabled() ? 1 : 0);
+                    statement.setInt(6, settings.tpAutoEnabled() ? 1 : 0);
+                    statement.setInt(7, settings.receiveTpaRequests() ? 1 : 0);
+                    statement.setInt(8, settings.receiveTpahereRequests() ? 1 : 0);
+                    statement.setLong(9, System.currentTimeMillis());
                     statement.executeUpdate();
                 }
 
                 try (PreparedStatement statement =
                              connection.prepareStatement(deleteEggRules)) {
-
-                    statement.setString(
-                            1,
-                            settings.playerId().toString()
-                    );
+                    statement.setString(1, settings.playerId().toString());
                     statement.executeUpdate();
                 }
 
                 try (PreparedStatement statement =
                              connection.prepareStatement(insertEggRule)) {
-
                     for (String egg : settings.disabledSpawnEggs()) {
-                        statement.setString(
-                                1,
-                                settings.playerId().toString()
-                        );
+                        statement.setString(1, settings.playerId().toString());
                         statement.setString(2, egg);
                         statement.addBatch();
                     }
-
                     statement.executeBatch();
                 }
 
                 connection.commit();
-
             } catch (SQLException exception) {
                 connection.rollback();
                 throw exception;
-
             } finally {
                 connection.setAutoCommit(originalAutoCommit);
             }
-
         } catch (SQLException exception) {
             throw new IllegalStateException(
-                    "Could not save settings for "
-                            + settings.playerId(),
+                    "Could not save settings for " + settings.playerId(),
                     exception
             );
         }
