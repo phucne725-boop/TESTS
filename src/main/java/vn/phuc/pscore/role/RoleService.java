@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Persists a player's single active staff/display role. */
+/** Persists exactly one active non-Owner role for each player. */
 public final class RoleService implements PSCore.FeatureModule {
 
     private RoleRepository repository;
@@ -30,7 +30,7 @@ public final class RoleService implements PSCore.FeatureModule {
 
     @Override
     public void disable() {
-        // SQLite connections are short-lived and closed by each repository call.
+        // Repository operations use short-lived SQLite connections.
     }
 
     public RoleAssignment assign(
@@ -42,9 +42,21 @@ public final class RoleService implements PSCore.FeatureModule {
         Objects.requireNonNull(playerId, "playerId");
         Objects.requireNonNull(definition, "definition");
 
+        if (definition.id().equalsIgnoreCase("owner")) {
+            throw new IllegalArgumentException("Owner is assigned only through server OP.");
+        }
+
         Instant now = Instant.now();
         if (expiresAt != null && !expiresAt.isAfter(now)) {
             throw new IllegalArgumentException("Role expiry must be in the future.");
+        }
+
+        Optional<RoleAssignment> current = find(playerId);
+        if (current.isPresent()) {
+            throw new IllegalStateException(
+                    "Player already has role '" + current.get().roleId()
+                            + "'. Remove it with /staffunrole first."
+            );
         }
 
         RoleAssignment assignment = new RoleAssignment(
@@ -54,7 +66,13 @@ public final class RoleService implements PSCore.FeatureModule {
                 now,
                 expiresAt
         );
-        repository().save(assignment);
+
+        if (!repository().insert(assignment)) {
+            throw new IllegalStateException(
+                    "Player already has a role. Use /staffunrole first."
+            );
+        }
+
         return assignment;
     }
 
@@ -73,9 +91,8 @@ public final class RoleService implements PSCore.FeatureModule {
         if (playerId == null || roleId == null || roleId.isBlank()) {
             return false;
         }
-        String expected = roleId.trim();
         return find(playerId)
-                .map(assignment -> assignment.roleId().equalsIgnoreCase(expected))
+                .map(assignment -> assignment.roleId().equalsIgnoreCase(roleId.trim()))
                 .orElse(false);
     }
 
