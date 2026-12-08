@@ -1,8 +1,13 @@
 package vn.phuc.pscore.tool;
 
+import org.bukkit.ChatColor;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public final class SpecialToolItemService {
 
@@ -17,14 +22,8 @@ public final class SpecialToolItemService {
             return null;
         }
 
-        PersistentDataContainer data =
-                item.getItemMeta().getPersistentDataContainer();
-
-        String id = data.get(
-                keys.toolType(),
-                PersistentDataType.STRING
-        );
-
+        PersistentDataContainer data = item.getItemMeta().getPersistentDataContainer();
+        String id = data.get(keys.toolType(), PersistentDataType.STRING);
         return SpecialToolType.fromId(id);
     }
 
@@ -36,42 +35,93 @@ public final class SpecialToolItemService {
         if (item == null || !item.hasItemMeta()) {
             return 0L;
         }
-
-        return item.getItemMeta()
-                .getPersistentDataContainer()
-                .getOrDefault(
-                        keys.expiresAt(),
-                        PersistentDataType.LONG,
-                        0L
-                );
+        return item.getItemMeta().getPersistentDataContainer().getOrDefault(
+                keys.expiresAt(),
+                PersistentDataType.LONG,
+                0L
+        );
     }
 
     public boolean isExpired(ItemStack item) {
         long expiry = getExpiry(item);
-
         return isSpecialTool(item)
-                && expiry > 0L
-                && System.currentTimeMillis() >= expiry;
+                && (expiry <= 0L || System.currentTimeMillis() >= expiry);
     }
 
     public boolean removeExpired(ItemStack item) {
         if (!isExpired(item)) {
             return false;
         }
-
         item.setAmount(0);
         return true;
+    }
+
+    /** Refreshes the visible remaining-time lore without changing the stored deadline. */
+    public boolean updateRemainingLore(ItemStack item) {
+        if (!isSpecialTool(item) || isExpired(item)) {
+            return false;
+        }
+
+        long remainingSeconds = Math.max(
+                0L,
+                (getExpiry(item) - System.currentTimeMillis() + 999L) / 1000L
+        );
+        String remainingText = ChatColor.YELLOW + "Còn lại: " + formatRemaining(remainingSeconds);
+
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return false;
+        }
+
+        List<String> lore = meta.hasLore()
+                ? new ArrayList<>(meta.getLore())
+                : new ArrayList<>();
+        int found = -1;
+        for (int index = 0; index < lore.size(); index++) {
+            if (ChatColor.stripColor(lore.get(index)).startsWith("Còn lại:")) {
+                found = index;
+                break;
+            }
+        }
+
+        if (found >= 0 && remainingText.equals(lore.get(found))) {
+            return false;
+        }
+        if (found >= 0) {
+            lore.set(found, remainingText);
+        } else {
+            lore.add(1, remainingText);
+        }
+
+        meta.setLore(lore);
+        item.setItemMeta(meta);
+        return true;
+    }
+
+    private String formatRemaining(long seconds) {
+        long days = seconds / 86_400L;
+        long hours = (seconds % 86_400L) / 3_600L;
+        long minutes = (seconds % 3_600L) / 60L;
+        long remainder = seconds % 60L;
+
+        if (days > 0L) {
+            return days + " ngày " + hours + " giờ";
+        }
+        if (hours > 0L) {
+            return hours + " giờ " + minutes + " phút";
+        }
+        if (minutes > 0L) {
+            return minutes + " phút " + remainder + " giây";
+        }
+        return remainder + " giây";
     }
 
     public boolean hasValidToolId(ItemStack item) {
         if (item == null || !item.hasItemMeta()) {
             return false;
         }
-
-        String id = item.getItemMeta()
-                .getPersistentDataContainer()
+        String id = item.getItemMeta().getPersistentDataContainer()
                 .get(keys.toolId(), PersistentDataType.STRING);
-
         return id != null && !id.isBlank();
     }
-}
+            }
