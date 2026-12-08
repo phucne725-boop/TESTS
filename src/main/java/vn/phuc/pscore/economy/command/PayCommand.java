@@ -3,9 +3,11 @@ package vn.phuc.pscore.economy.command;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import vn.phuc.pscore.chat.ChatBlockAccess;
 import vn.phuc.pscore.economy.EconomyOperationResult;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.economy.MoneyParser;
+import vn.phuc.pscore.settings.PaySettingsAccess;
 
 public final class PayCommand extends EconomyCommandBase {
 
@@ -44,12 +46,42 @@ public final class PayCommand extends EconomyCommandBase {
             return true;
         }
 
+        if (ChatBlockAccess.isBlockedEitherWay(
+                player.getUniqueId(),
+                receiver.getUniqueId()
+        )) {
+            error(
+                    player,
+                    "Bạn không thể Pay cho người chơi đã chặn hoặc bị bạn chặn."
+            );
+            return true;
+        }
+
+        if (!PaySettingsAccess.canSend(player.getUniqueId())) {
+            error(
+                    player,
+                    "Bạn đã tắt quyền gửi tiền qua /pay trong /setting."
+            );
+            return true;
+        }
+
+        if (!PaySettingsAccess.canReceive(receiver.getUniqueId())) {
+            error(
+                    player,
+                    "Người chơi này đã tắt quyền nhận tiền qua /pay."
+            );
+            return true;
+        }
+
         final Money amount;
 
         try {
             amount = MoneyParser.parsePositive(args[1]);
         } catch (IllegalArgumentException exception) {
-            error(player, "Số tiền không hợp lệ. Ví dụ: 1000, 10k, 1m.");
+            error(
+                    player,
+                    "Số tiền không hợp lệ. Ví dụ: 1000, 10k, 1m."
+            );
             return true;
         }
 
@@ -84,15 +116,18 @@ public final class PayCommand extends EconomyCommandBase {
                                     result.getTargetBalance()
                             )
             );
+
         } catch (RuntimeException exception) {
             context.getPlugin().getLogger().warning(
                     "Transfer failed: " + exception.getMessage()
             );
 
-            error(player, "Chuyển tiền thất bại: "
-                    + exception.getMessage());
+            error(
+                    player,
+                    "Chuyển tiền thất bại: " + exception.getMessage()
+            );
         }
 
         return true;
     }
-}
+                        }
