@@ -9,18 +9,14 @@ import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.Objects;
 
-/** Handles /staffon and /staffoff without changing the player's assigned role. */
+/** Handles Owner-only /staffon and /staffoff. */
 public final class StaffModeCommand implements CommandExecutor {
 
     private final PSCore plugin;
     private final StaffModeService service;
     private final boolean enable;
 
-    public StaffModeCommand(
-            PSCore plugin,
-            StaffModeService service,
-            boolean enable
-    ) {
+    public StaffModeCommand(PSCore plugin, StaffModeService service, boolean enable) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.service = Objects.requireNonNull(service, "service");
         this.enable = enable;
@@ -34,62 +30,30 @@ public final class StaffModeCommand implements CommandExecutor {
             String[] args
     ) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(
-                    "§cLệnh này chỉ dành cho người chơi."
-            );
+            sender.sendMessage("§cLệnh này chỉ dành cho Owner đang chơi trong server.");
             return true;
         }
-
+        if (!service.isEligible(player)) {
+            player.sendMessage("§cChỉ Owner (OP duy nhất) mới được dùng /staffon và /staffoff.");
+            return true;
+        }
         if (args.length != 0) {
-            player.sendMessage(
-                    enable
-                            ? "§eSử dụng: /staffon"
-                            : "§eSử dụng: /staffoff"
-            );
+            player.sendMessage(enable ? "§eSử dụng: /staffon" : "§eSử dụng: /staffoff");
             return true;
         }
 
-        if (enable && !service.isEligible(player)) {
-            player.sendMessage(
-                    "§cBạn không có role hoặc quyền Staff để bật Staff Mode."
-            );
-            return true;
-        }
-
-        // A player who lost their role while online may still turn the mode off.
-        if (!enable
-                && !service.isEligible(player)
-                && !service.isEnabled(player.getUniqueId())) {
-            player.sendMessage(
-                    "§cBạn không có quyền sử dụng Staff Mode."
-            );
-            return true;
-        }
-
-        boolean changed = enable
-                ? service.enable(player)
-                : service.disable(player);
-
+        boolean changed = enable ? service.enable(player) : service.disable(player);
         if (!changed) {
-            player.sendMessage(
-                    enable
-                            ? "§eStaff Mode của bạn đang bật."
-                            : "§eStaff Mode của bạn đang tắt."
-            );
+            player.sendMessage(enable
+                    ? "§eStaff Mode của bạn đang bật."
+                    : "§eStaff Mode của bạn đang tắt.");
             return true;
         }
 
-        player.sendMessage(
-                enable
-                        ? "§aStaff Mode đã bật. Các quyền Staff được mở theo role và permission của bạn."
-                        : "§eStaff Mode đã tắt. Quyền Staff trong game đã bị khóa; role vẫn được giữ nguyên."
-        );
-
-        plugin.getSoundService().play(
-                player,
-                enable ? SoundCue.SUCCESS : SoundCue.GUI_CLICK
-        );
-
+        player.sendMessage(enable
+                ? "§aStaff Mode đã bật."
+                : "§eStaff Mode đã tắt; role Owner vẫn được giữ nguyên.");
+        plugin.getSoundService().play(player, enable ? SoundCue.SUCCESS : SoundCue.GUI_CLICK);
         return true;
     }
 }
