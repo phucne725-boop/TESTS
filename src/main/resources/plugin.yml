@@ -54,6 +54,14 @@ commands:
     description: Thu hồi role của người chơi.
     usage: "/staffunrole <người chơi>"
 
+  staffon:
+    description: Bật Staff Mode cho phiên chơi hiện tại.
+    usage: "/staffon"
+
+  staffoff:
+    description: Tắt Staff Mode nhưng giữ nguyên role.
+    usage: "/staffoff"
+
   announce:
     description: Gửi thông báo toàn máy chủ.
     usage: "/announce <nội dung>"
