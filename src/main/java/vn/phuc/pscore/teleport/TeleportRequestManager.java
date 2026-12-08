@@ -7,6 +7,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.chat.ChatBlockAccess;
 import vn.phuc.pscore.settings.SettingsAccess;
 
 import java.time.Instant;
@@ -93,6 +94,13 @@ public final class TeleportRequestManager implements Listener {
         if (!requester.isOnline() || !target.isOnline()) {
             requester.sendMessage(
                     "§cNgười chơi hiện không trực tuyến."
+            );
+            return false;
+        }
+
+        if (ChatBlockAccess.isBlockedEitherWay(requesterId, targetId)) {
+            requester.sendMessage(
+                    "§cBạn không thể gửi yêu cầu dịch chuyển cho người chơi đã chặn hoặc bị bạn chặn."
             );
             return false;
         }
@@ -311,6 +319,23 @@ public final class TeleportRequestManager implements Listener {
             return false;
         }
 
+        if (ChatBlockAccess.isBlockedEitherWay(
+                target.getUniqueId(),
+                requester.getUniqueId()
+        )) {
+            removeRequest(request);
+
+            target.sendMessage(
+                    "§cKhông thể chấp nhận: hai người đang chặn nhau."
+            );
+
+            requester.sendMessage(
+                    "§cYêu cầu dịch chuyển đã bị hủy vì quan hệ chặn giữa hai người chơi."
+            );
+
+            return false;
+        }
+
         if (isInCombat(target) || isInCombat(requester)) {
             target.sendMessage(
                     "§cKhông thể chấp nhận khi một trong hai người đang combat."
@@ -350,6 +375,7 @@ public final class TeleportRequestManager implements Listener {
                     "§aBạn đã chấp nhận lời mời đến chỗ "
                             + requester.getName() + "."
             );
+
             requester.sendMessage(
                     "§a" + target.getName()
                             + " đã chấp nhận lời mời dịch chuyển đến chỗ bạn."
@@ -359,6 +385,7 @@ public final class TeleportRequestManager implements Listener {
                     "§aBạn đã chấp nhận yêu cầu TPA của "
                             + requester.getName() + "."
             );
+
             requester.sendMessage(
                     "§a" + target.getName()
                             + " đã chấp nhận yêu cầu TPA của bạn."
@@ -548,4 +575,4 @@ public final class TeleportRequestManager implements Listener {
         outgoing.clear();
         incomingHereRequests.clear();
     }
-            }
+                     }
