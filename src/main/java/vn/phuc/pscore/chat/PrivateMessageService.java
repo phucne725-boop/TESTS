@@ -1,5 +1,7 @@
 package vn.phuc.pscore.chat;
 
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -7,9 +9,12 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.settings.CommunicationSettingsAccess;
 
 import java.util.HashMap;
 import java.util.Locale;
@@ -168,6 +173,15 @@ public final class PrivateMessageService
             return;
         }
 
+        if (!CommunicationSettingsAccess.isPrivateMessagesEnabled(
+                target.getUniqueId()
+        )) {
+            sender.sendMessage(
+                    "§cNgười chơi này đã tắt nhận tin nhắn riêng trong /setting."
+            );
+            return;
+        }
+
         lastPartner.put(
                 sender.getUniqueId(),
                 target.getUniqueId()
@@ -217,6 +231,44 @@ public final class PrivateMessageService
         return builder.toString().trim();
     }
 
+    /** Removes recipients who disabled public chat without querying SQLite asynchronously. */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onAsyncChat(AsyncChatEvent event) {
+        UUID senderId = event.getPlayer().getUniqueId();
+
+        event.viewers().removeIf(viewer ->
+                viewer instanceof Player recipient
+                        && !recipient.getUniqueId().equals(senderId)
+                        && !CommunicationSettingsAccess.isPublicChatEnabledCached(
+                                recipient.getUniqueId()
+                        )
+        );
+    }
+
+    /** Re-broadcasts death messages only to players who enabled the preference. */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        if (!event.getShowDeathMessages()) {
+            event.deathMessage(null);
+            return;
+        }
+
+        Component message = event.deathMessage();
+        event.deathMessage(null);
+
+        if (message == null) {
+            return;
+        }
+
+        for (Player recipient : Bukkit.getOnlinePlayers()) {
+            if (CommunicationSettingsAccess.isDeathAnnouncementsEnabled(
+                    recipient.getUniqueId()
+            )) {
+                recipient.sendMessage(message);
+            }
+        }
+    }
+
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID quitterId = event.getPlayer().getUniqueId();
@@ -233,4 +285,4 @@ public final class PrivateMessageService
         lastPartner.clear();
         plugin = null;
     }
-                }
+    }
