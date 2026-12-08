@@ -53,6 +53,26 @@ commands:
     description: Thu hồi role của người chơi.
     usage: "/staffunrole <người chơi>"
 
+  tphere:
+    description: Đưa người chơi đến vị trí của bạn.
+    usage: "/tphere <người chơi>"
+
+  stafftp:
+    description: Lệnh dịch chuyển dành cho Staff khi Staff Mode bật.
+    usage: "/stafftp <người chơi>"
+
+  stafftphere:
+    description: Đưa người chơi đến vị trí của bạn khi Staff Mode bật.
+    usage: "/stafftphere <người chơi>"
+
+  ghost:
+    description: Vào chế độ quan sát Ghost.
+    usage: "/ghost"
+
+  unghosts:
+    description: Thoát chế độ Ghost.
+    usage: "/unghosts"
+
   staffon:
     description: Bật Staff Mode cho phiên chơi hiện tại.
     usage: "/staffon"
@@ -204,6 +224,10 @@ permissions:
 
   pscore.staff.invsee:
     description: Quyền xem túi đồ người chơi.
+    default: false
+
+  pscore.staff.teleport:
+    description: Quyền dịch chuyển quản trị dành cho Staff được chỉ định.
     default: false
 
   pscore.staff.reset-account:
