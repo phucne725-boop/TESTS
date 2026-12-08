@@ -118,6 +118,26 @@ commands:
     description: Trả lời tin nhắn riêng gần nhất.
     usage: "/r <nội dung>"
 
+  block:
+    description: Chặn tương tác từ một người chơi.
+    usage: "/block <người chơi>"
+
+  unblock:
+    description: Bỏ chặn một người chơi.
+    usage: "/unblock <người chơi>"
+
+  addbounty:
+    description: Đặt hoặc cộng thêm tiền thưởng lên người chơi.
+    usage: "/addbounty <người chơi> <số tiền>"
+
+  bounty:
+    description: Xem tiền thưởng của một người chơi.
+    usage: "/bounty <người chơi>"
+
+  bountytop:
+    description: Xem bounty của bạn và bảng xếp hạng bounty.
+    usage: "/bountytop"
+
   history:
     description: Xem lịch sử giao dịch và hoạt động.
     usage: "/history [loại]"
