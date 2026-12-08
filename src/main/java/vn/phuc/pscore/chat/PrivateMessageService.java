@@ -57,7 +57,9 @@ public final class PrivateMessageService
             String[] args
     ) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("§cLệnh này chỉ dành cho người chơi.");
+            sender.sendMessage(
+                    "§cLệnh này chỉ dành cho người chơi."
+            );
             return true;
         }
 
@@ -104,7 +106,9 @@ public final class PrivateMessageService
         String content = joinArguments(args, 1);
 
         if (content.isBlank()) {
-            sender.sendMessage("§cNội dung tin nhắn không được để trống.");
+            sender.sendMessage(
+                    "§cNội dung tin nhắn không được để trống."
+            );
             return;
         }
 
@@ -113,14 +117,18 @@ public final class PrivateMessageService
 
     private void reply(Player sender, String[] args) {
         if (args.length < 1) {
-            sender.sendMessage("§eSử dụng: /r <nội dung>");
+            sender.sendMessage(
+                    "§eSử dụng: /r <nội dung>"
+            );
             return;
         }
 
         String content = joinArguments(args, 0);
 
         if (content.isBlank()) {
-            sender.sendMessage("§cNội dung tin nhắn không được để trống.");
+            sender.sendMessage(
+                    "§cNội dung tin nhắn không được để trống."
+            );
             return;
         }
 
@@ -150,8 +158,25 @@ public final class PrivateMessageService
             Player target,
             String content
     ) {
-        lastPartner.put(sender.getUniqueId(), target.getUniqueId());
-        lastPartner.put(target.getUniqueId(), sender.getUniqueId());
+        if (ChatBlockAccess.isBlockedEitherWay(
+                sender.getUniqueId(),
+                target.getUniqueId()
+        )) {
+            sender.sendMessage(
+                    "§cBạn không thể nhắn tin riêng cho người chơi đã chặn hoặc bị bạn chặn."
+            );
+            return;
+        }
+
+        lastPartner.put(
+                sender.getUniqueId(),
+                target.getUniqueId()
+        );
+
+        lastPartner.put(
+                target.getUniqueId(),
+                sender.getUniqueId()
+        );
 
         sender.sendMessage(
                 "§8[§aBạn §7→ §f" + target.getName() + "§8] §f" + content
@@ -197,6 +222,7 @@ public final class PrivateMessageService
         UUID quitterId = event.getPlayer().getUniqueId();
 
         lastPartner.remove(quitterId);
+
         lastPartner.entrySet().removeIf(
                 entry -> entry.getValue().equals(quitterId)
         );
@@ -207,4 +233,4 @@ public final class PrivateMessageService
         lastPartner.clear();
         plugin = null;
     }
-    }
+                }
