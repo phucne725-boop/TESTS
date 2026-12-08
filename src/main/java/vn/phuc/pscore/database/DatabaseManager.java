@@ -22,7 +22,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.AuctionPurchaseRecoveryMigrationV13",
             "vn.phuc.pscore.database.OrderDeliveryRecoveryMigrationV14",
             "vn.phuc.pscore.database.TeleportSettingsMigrationV15",
-            "vn.phuc.pscore.database.InteractionBountyMigrationV16"
+            "vn.phuc.pscore.database.InteractionBountyMigrationV16",
+            "vn.phuc.pscore.database.CommunicationSettingsMigrationV17"
     );
 
     private final PSCore plugin;
@@ -213,4 +214,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-            }
+}
