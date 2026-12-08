@@ -21,7 +21,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.AuctionPurchaseMigrationV12",
             "vn.phuc.pscore.database.AuctionPurchaseRecoveryMigrationV13",
             "vn.phuc.pscore.database.OrderDeliveryRecoveryMigrationV14",
-            "vn.phuc.pscore.database.TeleportSettingsMigrationV15"
+            "vn.phuc.pscore.database.TeleportSettingsMigrationV15",
+            "vn.phuc.pscore.database.InteractionBountyMigrationV16"
     );
 
     private final PSCore plugin;
@@ -32,7 +33,8 @@ public final class DatabaseManager {
     private final DatabaseTransactionRunner transactions;
     private final DatabaseBackupService backups;
 
-    private final AtomicBoolean initialized = new AtomicBoolean(false);
+    private final AtomicBoolean initialized =
+            new AtomicBoolean(false);
 
     public DatabaseManager(PSCore plugin) {
         this.plugin = plugin;
@@ -211,4 +213,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-}
+            }
