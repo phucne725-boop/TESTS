@@ -5,6 +5,7 @@ import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.auction.AuctionListing;
 import vn.phuc.pscore.auction.AuctionListingRepository;
+import vn.phuc.pscore.tool.SpecialToolExpiryGuard;
 
 import java.util.Objects;
 
@@ -70,9 +71,12 @@ public final class AuctionListingExpiryService {
         int expired = 0;
 
         for (AuctionListing listing : listings.findActiveListings()) {
-            if (now < listing.getCreatedAt()
-                    || now - listing.getCreatedAt()
-                    < LISTING_LIFETIME_MILLIS) {
+            boolean specialToolExpired = SpecialToolExpiryGuard.isExpired(
+                    listing.getItemData().toItemStack()
+            );
+            boolean listingLifetimeExpired = now >= listing.getCreatedAt()
+                    && now - listing.getCreatedAt() >= LISTING_LIFETIME_MILLIS;
+            if (!specialToolExpired && !listingLifetimeExpired) {
                 continue;
             }
 
