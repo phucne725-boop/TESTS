@@ -295,8 +295,11 @@ public final class PSCore extends JavaPlugin {
                         .getDeclaredConstructor()
                         .newInstance();
 
-                module.enable(this);
+                // Publish the module before enable() so dependencies that are
+                // already earlier in config.yml can be resolved by getFeature().
+                // If enable() fails, startup rollback can still call disable().
                 featureModules.add(module);
+                module.enable(this);
 
                 getLogger().info(
                         "Feature module enabled: " + className
@@ -526,4 +529,4 @@ public final class PSCore extends JavaPlugin {
 
         return feature;
     }
-                                   }
+            }
