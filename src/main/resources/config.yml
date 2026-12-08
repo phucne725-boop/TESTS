@@ -90,6 +90,7 @@ features:
     - vn.phuc.pscore.role.RoleService
     - vn.phuc.pscore.role.RoleConfigLoader
     - vn.phuc.pscore.role.RoleDisplayService
+    - vn.phuc.pscore.rank.RankFeatureModule
 
     - vn.phuc.pscore.staff.StaffFeatureModule
 
