@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.role;
 
 import vn.phuc.pscore.database.DatabaseException;
@@ -21,12 +20,12 @@ public final class SqliteRoleRepository implements RoleRepository {
     private final DatabaseManager database;
 
     public SqliteRoleRepository(DatabaseManager database) {
-        this.database = Objects.requireNonNull(database);
+        this.database = Objects.requireNonNull(database, "database");
     }
 
     @Override
     public Optional<RoleAssignment> find(UUID playerId) {
-        Objects.requireNonNull(playerId);
+        Objects.requireNonNull(playerId, "playerId");
 
         String sql = """
                 SELECT player_uuid, role_id, assigned_by,
@@ -35,11 +34,8 @@ public final class SqliteRoleRepository implements RoleRepository {
                 WHERE player_uuid = ?
                 """;
 
-        try (
-                Connection connection = database.getConnection();
-                PreparedStatement statement =
-                        connection.prepareStatement(sql)
-        ) {
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, playerId.toString());
 
             try (ResultSet result = statement.executeQuery()) {
@@ -47,104 +43,70 @@ public final class SqliteRoleRepository implements RoleRepository {
                         ? Optional.of(map(result))
                         : Optional.empty();
             }
-
         } catch (SQLException exception) {
-            throw new DatabaseException(
-                    "Could not load player role.",
-                    exception
-            );
+            throw new DatabaseException("Could not load player role.", exception);
         }
     }
 
     @Override
-    public void save(RoleAssignment assignment) {
-        Objects.requireNonNull(assignment);
+    public boolean insert(RoleAssignment assignment) {
+        Objects.requireNonNull(assignment, "assignment");
 
+        // INSERT OR IGNORE is intentional: a second role must never replace
+        // an existing role, even if two commands arrive close together.
         String sql = """
-                INSERT INTO player_roles(
+                INSERT OR IGNORE INTO player_roles(
                     player_uuid, role_id, assigned_by,
                     assigned_at, expires_at
                 ) VALUES(?,?,?,?,?)
-                ON CONFLICT(player_uuid) DO UPDATE SET
-                    role_id = excluded.role_id,
-                    assigned_by = excluded.assigned_by,
-                    assigned_at = excluded.assigned_at,
-                    expires_at = excluded.expires_at
                 """;
 
-        try (
-                Connection connection = database.getConnection();
-                PreparedStatement statement =
-                        connection.prepareStatement(sql)
-        ) {
-            statement.setString(
-                    1,
-                    assignment.playerId().toString()
-            );
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, assignment.playerId().toString());
             statement.setString(2, assignment.roleId());
 
             if (assignment.assignedBy() == null) {
                 statement.setNull(3, Types.VARCHAR);
             } else {
-                statement.setString(
-                        3,
-                        assignment.assignedBy().toString()
-                );
+                statement.setString(3, assignment.assignedBy().toString());
             }
 
-            statement.setLong(
-                    4,
-                    assignment.assignedAt().getEpochSecond()
-            );
+            statement.setLong(4, assignment.assignedAt().getEpochSecond());
 
             if (assignment.expiresAt() == null) {
                 statement.setNull(5, Types.BIGINT);
             } else {
-                statement.setLong(
-                        5,
-                        assignment.expiresAt().getEpochSecond()
-                );
+                statement.setLong(5, assignment.expiresAt().getEpochSecond());
             }
 
-            statement.executeUpdate();
-
+            return statement.executeUpdate() == 1;
         } catch (SQLException exception) {
-            throw new DatabaseException(
-                    "Could not save player role.",
-                    exception
-            );
+            throw new DatabaseException("Could not insert player role.", exception);
         }
     }
 
     @Override
     public boolean delete(UUID playerId) {
-        Objects.requireNonNull(playerId);
+        Objects.requireNonNull(playerId, "playerId");
 
         String sql = """
                 DELETE FROM player_roles
                 WHERE player_uuid = ?
                 """;
 
-        try (
-                Connection connection = database.getConnection();
-                PreparedStatement statement =
-                        connection.prepareStatement(sql)
-        ) {
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, playerId.toString());
-
             return statement.executeUpdate() > 0;
-
         } catch (SQLException exception) {
-            throw new DatabaseException(
-                    "Could not remove player role.",
-                    exception
-            );
+            throw new DatabaseException("Could not remove player role.", exception);
         }
     }
 
     @Override
     public List<RoleAssignment> findExpired(Instant now) {
-        Objects.requireNonNull(now);
+        Objects.requireNonNull(now, "now");
 
         String sql = """
                 SELECT player_uuid, role_id, assigned_by,
@@ -157,11 +119,8 @@ public final class SqliteRoleRepository implements RoleRepository {
 
         List<RoleAssignment> assignments = new ArrayList<>();
 
-        try (
-                Connection connection = database.getConnection();
-                PreparedStatement statement =
-                        connection.prepareStatement(sql)
-        ) {
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, now.getEpochSecond());
 
             try (ResultSet result = statement.executeQuery()) {
@@ -169,28 +128,19 @@ public final class SqliteRoleRepository implements RoleRepository {
                     assignments.add(map(result));
                 }
             }
-
             return List.copyOf(assignments);
-
         } catch (SQLException exception) {
-            throw new DatabaseException(
-                    "Could not load expired player roles.",
-                    exception
-            );
+            throw new DatabaseException("Could not load expired player roles.", exception);
         }
     }
 
-    private RoleAssignment map(ResultSet result)
-            throws SQLException {
-
+    private RoleAssignment map(ResultSet result) throws SQLException {
         String assignedByValue = result.getString("assigned_by");
-
         UUID assignedBy = assignedByValue == null
                 ? null
                 : UUID.fromString(assignedByValue);
 
         long expiresAtValue = result.getLong("expires_at");
-
         Instant expiresAt = result.wasNull()
                 ? null
                 : Instant.ofEpochSecond(expiresAtValue);
@@ -199,9 +149,7 @@ public final class SqliteRoleRepository implements RoleRepository {
                 UUID.fromString(result.getString("player_uuid")),
                 result.getString("role_id"),
                 assignedBy,
-                Instant.ofEpochSecond(
-                        result.getLong("assigned_at")
-                ),
+                Instant.ofEpochSecond(result.getLong("assigned_at")),
                 expiresAt
         );
     }
