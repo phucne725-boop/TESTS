@@ -129,6 +129,12 @@ public final class AuctionMenuController implements Listener {
             plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
+        if (vn.phuc.pscore.tool.SpecialToolExpiryGuard.isExpired(hand)) {
+            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+            player.sendMessage("§cCông cụ đặc biệt đã hết hạn và không thể đăng bán AH.");
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
+            return;
+        }
 
         UUID playerId = player.getUniqueId();
         int limit = listingService.getListingLimit(playerId);
@@ -760,6 +766,11 @@ public final class AuctionMenuController implements Listener {
             ItemStack source,
             Money price
     ) {
+        if (vn.phuc.pscore.tool.SpecialToolExpiryGuard.isExpired(source)) {
+            throw new IllegalArgumentException(
+                    "Công cụ đặc biệt đã hết hạn và không thể đăng bán AH."
+            );
+        }
         AuctionItemData itemData = AuctionItemData.fromItemStack(source);
         UUID listingId = UUID.randomUUID();
         long now = System.currentTimeMillis();
@@ -1265,4 +1276,4 @@ public final class AuctionMenuController implements Listener {
             index++;
         }
     }
-                        }
+    }
