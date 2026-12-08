@@ -40,7 +40,6 @@ commands:
   price:
     description: Đặt hoặc tắt giá bán vật phẩm.
     usage: "/price <item> <giá>"
-    permission: pscore.admin
 
   worth:
     description: Xem giá trị bán của vật phẩm.
@@ -166,9 +165,25 @@ commands:
     description: Đổi mật khẩu tài khoản.
     usage: "/doimatkhau <mật khẩu hiện tại> <mật khẩu mới>"
 
-  specialtools:
-    description: Mở menu công cụ đặc biệt.
-    usage: "/specialtools"
+  toolshop:
+    description: Mở cửa hàng công cụ đặc biệt dành cho người chơi có rank.
+    usage: "/toolshop"
+
+  rank:
+    description: Xem thông tin rank người chơi và rank hệ thống.
+    usage: "/rank"
+
+  discord:
+    description: Hiển thị liên kết Discord PS-SMP.
+    usage: "/discord"
+
+  tiktok:
+    description: Hiển thị liên kết TikTok PS-SMP.
+    usage: "/tiktok"
+
+  youtube:
+    description: Hiển thị liên kết YouTube PS-SMP.
+    usage: "/youtube"
 
 permissions:
   pscore.admin:
@@ -178,6 +193,10 @@ permissions:
   pscore.role.manage:
     description: Quyền cấp và thu hồi role.
     default: op
+
+  pscore.sell.price:
+    description: Quyền chỉnh giá bán vật phẩm ngoài các rank Owner, Admin và System.
+    default: false
 
   pscore.staff.announce:
     description: Quyền gửi thông báo máy chủ.
