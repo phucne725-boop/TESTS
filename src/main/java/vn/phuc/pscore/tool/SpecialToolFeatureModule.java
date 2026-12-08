@@ -3,6 +3,7 @@ package vn.phuc.pscore.tool;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.PluginManager;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.util.Objects;
 
@@ -15,6 +16,8 @@ public final class SpecialToolFeatureModule
     @Override
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
+
+        RoleDisplayService roles = plugin.requireFeature(RoleDisplayService.class);
 
         SpecialToolKeys keys = new SpecialToolKeys(plugin);
         SpecialToolItemService items =
@@ -29,11 +32,12 @@ public final class SpecialToolFeatureModule
         SpecialToolPurchaseService purchases =
                 new SpecialToolPurchaseService(
                         plugin.getEconomyService(),
-                        factory
+                        factory,
+                        roles
                 );
 
         menuController =
-                new SpecialToolMenuController(purchases);
+                new SpecialToolMenuController(purchases, roles);
 
         AreaMiningService mining =
                 new AreaMiningService(
@@ -90,16 +94,16 @@ public final class SpecialToolFeatureModule
         );
 
         PluginCommand command =
-                plugin.getCommand("specialtools");
+                plugin.getCommand("toolshop");
 
         if (command == null) {
             throw new IllegalStateException(
-                    "Command 'specialtools' is missing from plugin.yml."
+                    "Command 'toolshop' is missing from plugin.yml."
             );
         }
 
         command.setExecutor(
-                new SpecialToolCommand(menuController)
+                new SpecialToolCommand(menuController, roles)
         );
 
         // Xóa công cụ đã hết hạn trong túi người chơi
