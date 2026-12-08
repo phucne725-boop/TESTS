@@ -8,7 +8,6 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
-import vn.phuc.pscore.staff.StaffModeAccess;
 
 import java.util.Map;
 import java.util.Objects;
@@ -49,13 +48,6 @@ public final class ResetAccountCommand implements CommandExecutor {
         if (!roles.isAdmin(sender) && !hasResetPermission) {
             sender.sendMessage(
                     "§cChỉ Admin hoặc người có quyền reset tài khoản mới được dùng lệnh này."
-            );
-            return true;
-        }
-
-        if (!StaffModeAccess.hasActiveMode(sender)) {
-            sender.sendMessage(
-                    "§cBạn cần bật Staff Mode bằng /staffon trước khi dùng lệnh Staff."
             );
             return true;
         }
@@ -192,4 +184,4 @@ public final class ResetAccountCommand implements CommandExecutor {
             long expiresAtMillis
     ) {
     }
-}
+        }
