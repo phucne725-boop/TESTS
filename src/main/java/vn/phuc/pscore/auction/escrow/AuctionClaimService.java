@@ -21,6 +21,7 @@ import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.auction.AuctionListing;
 import vn.phuc.pscore.auction.AuctionListingRepository;
 import vn.phuc.pscore.auction.AuctionListingStatus;
+import vn.phuc.pscore.tool.SpecialToolExpiryGuard;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -76,6 +77,16 @@ public final class AuctionClaimService implements Listener {
                 continue;
             }
 
+            if (SpecialToolExpiryGuard.isExpired(listing.getItemData().toItemStack())) {
+                escrows.transition(
+                        escrow.getEscrowId(),
+                        AuctionEscrowState.CLAIMABLE,
+                        AuctionEscrowState.RELEASED,
+                        System.currentTimeMillis()
+                );
+                continue;
+            }
+
             result.add(listing);
         }
 
@@ -122,6 +133,25 @@ public final class AuctionClaimService implements Listener {
         }
 
         UUID escrowId = escrow.getEscrowId();
+
+        // A Special Tool expires even while held in AH escrow. Release its
+        // claim without delivering an already-expired item to the seller.
+        if (SpecialToolExpiryGuard.isExpired(listing.getItemData().toItemStack())) {
+            boolean released = escrows.transition(
+                    escrowId,
+                    AuctionEscrowState.CLAIMABLE,
+                    AuctionEscrowState.RELEASED,
+                    System.currentTimeMillis()
+            );
+            if (!released) {
+                AuctionEscrowRecord current = escrows.findById(escrowId).orElse(null);
+                if (current == null || current.getState() != AuctionEscrowState.RELEASED) {
+                    return false;
+                }
+            }
+            player.sendMessage("§cCông cụ đặc biệt trong AH đã hết hạn và bị xóa, không thể nhận lại.");
+            return true;
+        }
 
         /*
          * A previous attempt may already have saved the marked item.
