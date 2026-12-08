@@ -104,6 +104,7 @@ features:
 
     - vn.phuc.pscore.settings.SettingsMenuController
     - vn.phuc.pscore.settings.PaySettingsFeatureModule
+    - vn.phuc.pscore.settings.CommunicationSettingsFeatureModule
     - vn.phuc.pscore.chat.ChatBlockFeatureModule
     - vn.phuc.pscore.chat.PrivateMessageService
     - vn.phuc.pscore.bounty.BountyFeatureModule
