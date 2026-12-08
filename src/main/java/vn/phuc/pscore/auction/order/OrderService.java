@@ -3,6 +3,7 @@ package vn.phuc.pscore.auction.order;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryRecord;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryStage;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryStatus;
+import vn.phuc.pscore.role.RoleLimitService;
 
 import java.util.List;
 import java.util.Objects;
@@ -13,13 +14,23 @@ public final class OrderService {
 
     public static final long ORDER_LIFETIME_MILLIS =
             2L * 24 * 60 * 60 * 1000;
+    public static final int NORMAL_ACTIVE_ORDER_LIMIT = 10;
 
     private final OrderRepository repository;
     private final int pageSize;
+    private final RoleLimitService roleLimits;
 
     public OrderService(
             OrderRepository repository,
             int pageSize
+    ) {
+        this(repository, pageSize, null);
+    }
+
+    public OrderService(
+            OrderRepository repository,
+            int pageSize,
+            RoleLimitService roleLimits
     ) {
         this.repository = Objects.requireNonNull(
                 repository,
@@ -33,6 +44,7 @@ public final class OrderService {
         }
 
         this.pageSize = pageSize;
+        this.roleLimits = roleLimits;
     }
 
     public OrderListing create(
@@ -44,6 +56,17 @@ public final class OrderService {
         if (now < 0) {
             throw new IllegalArgumentException(
                     "Invalid creation timestamp."
+            );
+        }
+
+        int limit = roleLimits == null
+                ? NORMAL_ACTIVE_ORDER_LIMIT
+                : roleLimits.getOrderLimit(request.getOwnerUuid());
+        int currentCount = repository.countActiveByOwner(request.getOwnerUuid());
+        if (currentCount >= limit) {
+            throw new IllegalStateException(
+                    "Bạn đã đạt giới hạn " + limit
+                            + " đơn mua đang hoạt động của rank hiện tại."
             );
         }
 
