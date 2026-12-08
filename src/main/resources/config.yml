@@ -54,6 +54,12 @@ security:
   max-input-length: 64
   max-transaction-retries: 3
 
+# PS-SMP chỉ có đúng một Owner/OP.
+# PSCore tự lưu UUID nếu lúc khởi động chỉ có một OP,
+# hoặc sau khi console chạy /op <player>.
+owner:
+  uuid: ""
+
 sounds:
   enabled: true
   volume: 0.8
@@ -87,12 +93,11 @@ auth-lobby:
 
 features:
   modules:
+    - vn.phuc.pscore.staff.OwnerIdentityService
     - vn.phuc.pscore.role.RoleService
     - vn.phuc.pscore.role.RoleConfigLoader
     - vn.phuc.pscore.role.RoleDisplayService
     - vn.phuc.pscore.rank.RankFeatureModule
-
-    - vn.phuc.pscore.staff.StaffFeatureModule
 
     - vn.phuc.pscore.scoreboard.ScoreboardListener
 
@@ -102,6 +107,8 @@ features:
     - vn.phuc.pscore.teleport.TeleportListener
     - vn.phuc.pscore.teleport.RtpCommand
     - vn.phuc.pscore.teleport.CombatTagListener
+
+    - vn.phuc.pscore.staff.StaffFeatureModule
 
     - vn.phuc.pscore.settings.SettingsMenuController
     - vn.phuc.pscore.settings.PaySettingsFeatureModule
