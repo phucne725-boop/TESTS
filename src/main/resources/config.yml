@@ -103,7 +103,10 @@ features:
     - vn.phuc.pscore.teleport.CombatTagListener
 
     - vn.phuc.pscore.settings.SettingsMenuController
+    - vn.phuc.pscore.settings.PaySettingsFeatureModule
+    - vn.phuc.pscore.chat.ChatBlockFeatureModule
     - vn.phuc.pscore.chat.PrivateMessageService
+    - vn.phuc.pscore.bounty.BountyFeatureModule
     - vn.phuc.pscore.history.HistoryTrackingListener
     - vn.phuc.pscore.help.HelpMenuController
 
