@@ -11,6 +11,7 @@ import vn.phuc.pscore.sell.SellMaterialResolver;
 import vn.phuc.pscore.sell.SellPriceAdminService;
 import vn.phuc.pscore.sell.SellPriceChangeResult;
 import vn.phuc.pscore.sell.SellPriceMaterialPolicy;
+import vn.phuc.pscore.staff.StaffModeAccess;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -35,15 +36,31 @@ public final class PriceCommand implements CommandExecutor {
             String label,
             String[] args
     ) {
-        if (!sender.isOp() && !sender.hasPermission("pscore.admin")) {
-            sender.sendMessage("§cBạn không có quyền sử dụng lệnh này.");
+        if (!sender.isOp()
+                && !sender.hasPermission("pscore.admin")) {
+            sender.sendMessage(
+                    "§cBạn không có quyền sử dụng lệnh này."
+            );
+            return true;
+        }
+
+        if (!StaffModeAccess.hasActiveMode(sender)) {
+            sender.sendMessage(
+                    "§cBạn cần bật Staff Mode bằng /staffon trước khi dùng /price."
+            );
             return true;
         }
 
         if (args.length != 2) {
-            sender.sendMessage("§cCách dùng: /price <item> <giá>");
-            sender.sendMessage("§7Ví dụ: /price DIAMOND 220");
-            sender.sendMessage("§7Nhập 0 để ngừng bán vật phẩm.");
+            sender.sendMessage(
+                    "§cCách dùng: /price <item> <giá>"
+            );
+            sender.sendMessage(
+                    "§7Ví dụ: /price DIAMOND 220"
+            );
+            sender.sendMessage(
+                    "§7Nhập 0 để ngừng bán vật phẩm."
+            );
             return true;
         }
 
@@ -51,7 +68,9 @@ public final class PriceCommand implements CommandExecutor {
                 SellMaterialResolver.resolve(args[0]);
 
         if (resolved.isEmpty()) {
-            sender.sendMessage("§cVật phẩm không hợp lệ.");
+            sender.sendMessage(
+                    "§cVật phẩm không hợp lệ."
+            );
             return true;
         }
 
@@ -61,7 +80,9 @@ public final class PriceCommand implements CommandExecutor {
                 materialPolicy.validate(material);
 
         if (!validation.allowed()) {
-            sender.sendMessage("§c" + validation.reason());
+            sender.sendMessage(
+                    "§c" + validation.reason()
+            );
             return true;
         }
 
@@ -70,7 +91,9 @@ public final class PriceCommand implements CommandExecutor {
         try {
             amount = parsePrice(args[1]);
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage("§cGiá không hợp lệ: " + exception.getMessage());
+            sender.sendMessage(
+                    "§cGiá không hợp lệ: " + exception.getMessage()
+            );
             return true;
         }
 
@@ -90,18 +113,24 @@ public final class PriceCommand implements CommandExecutor {
             );
 
             if (!result.isChanged()) {
-                sender.sendMessage("§c" + result.getMessage());
+                sender.sendMessage(
+                        "§c" + result.getMessage()
+                );
                 return true;
             }
 
             if (amount == 0) {
-                sender.sendMessage("§aĐã tắt giá bán của §f"
-                        + material.name());
+                sender.sendMessage(
+                        "§aĐã tắt giá bán của §f"
+                                + material.name()
+                );
             } else {
-                sender.sendMessage("§aĐã đặt giá §f"
-                        + material.name()
-                        + " §alà §e"
-                        + MoneyFormatter.format(Money.of(amount)));
+                sender.sendMessage(
+                        "§aĐã đặt giá §f"
+                                + material.name()
+                                + " §alà §e"
+                                + MoneyFormatter.format(Money.of(amount))
+                );
             }
 
             if (!result.isAuditSaved()) {
@@ -109,8 +138,11 @@ public final class PriceCommand implements CommandExecutor {
                         "§cCảnh báo: Không lưu được nhật ký thay đổi giá."
                 );
             }
+
         } catch (RuntimeException exception) {
-            sender.sendMessage("§cKhông thể cập nhật giá vật phẩm.");
+            sender.sendMessage(
+                    "§cKhông thể cập nhật giá vật phẩm."
+            );
         }
 
         return true;
