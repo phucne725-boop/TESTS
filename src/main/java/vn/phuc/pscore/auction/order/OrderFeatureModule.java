@@ -4,6 +4,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.role.RoleLimitService;
+import vn.phuc.pscore.role.RoleService;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryMatcher;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryService;
 import vn.phuc.pscore.auction.order.delivery.SqliteOrderDeliveryRepository;
@@ -20,11 +22,16 @@ public final class OrderFeatureModule
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
 
+        RoleLimitService roleLimits = new RoleLimitService(
+                plugin.requireFeature(RoleService.class)
+        );
+
         OrderService orderService = new OrderService(
                 new SqliteOrderRepository(
                         plugin.getDatabaseManager()
                 ),
-                OrderMenuRenderer.PAGE_SIZE
+                OrderMenuRenderer.PAGE_SIZE,
+                roleLimits
         );
 
         OrderDeliveryService deliveryService =
@@ -147,4 +154,4 @@ public final class OrderFeatureModule
             controller = null;
         }
     }
-        }
+    }
