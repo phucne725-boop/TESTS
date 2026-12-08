@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import vn.phuc.pscore.tool.SpecialToolExpiryGuard;
 
 /** Executes AH purchases as a durable, retryable transaction. */
 public final class AuctionPurchaseService {
@@ -98,6 +99,11 @@ public final class AuctionPurchaseService {
         }
 
         ItemStack item = listing.item();
+        if (SpecialToolExpiryGuard.isExpired(item)) {
+            return AuctionPurchaseResult.failure(
+                    "Công cụ đặc biệt trong tin đăng đã hết hạn; không thể mua."
+            );
+        }
         long now = System.currentTimeMillis();
         AuctionPurchaseRecord record = new AuctionPurchaseRecord(
                 request.requestId(),
@@ -263,6 +269,12 @@ public final class AuctionPurchaseService {
                 }
 
                 case ITEM_DELIVERY_STARTED -> {
+                    if (SpecialToolExpiryGuard.isExpired(item)) {
+                        return requestRollback(
+                                record,
+                                "Công cụ đặc biệt đã hết hạn trước khi giao; giao dịch sẽ được hoàn tiền."
+                        );
+                    }
                     boolean delivered;
                     try {
                         delivered = gateway.deliverItem(
@@ -917,4 +929,4 @@ public final class AuctionPurchaseService {
             int needsReview
     ) {
     }
-                }
+                            }
