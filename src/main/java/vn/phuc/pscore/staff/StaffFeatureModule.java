@@ -9,7 +9,7 @@ import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.util.Objects;
 
-/** Registers staff commands and manages the session-scoped Staff Mode. */
+/** Registers staff commands and Owner-only Staff Mode. */
 public final class StaffFeatureModule implements PSCore.FeatureModule {
 
     private StaffModeService staffModeService;
@@ -17,35 +17,21 @@ public final class StaffFeatureModule implements PSCore.FeatureModule {
     @Override
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
-
-        RoleDisplayService roles = plugin.requireFeature(
-                RoleDisplayService.class
-        );
+        RoleDisplayService roles = plugin.requireFeature(RoleDisplayService.class);
 
         staffModeService = new StaffModeService(roles);
         StaffModeAccess.bind(staffModeService);
         Bukkit.getPluginManager().registerEvents(staffModeService, plugin);
 
-        register(
-                plugin,
-                "staffon",
-                new StaffModeCommand(plugin, staffModeService, true)
-        );
-
-        register(
-                plugin,
-                "staffoff",
-                new StaffModeCommand(plugin, staffModeService, false)
-        );
-
+        register(plugin, "staffon", new StaffModeCommand(plugin, staffModeService, true));
+        register(plugin, "staffoff", new StaffModeCommand(plugin, staffModeService, false));
         register(plugin, "announce", new AnnounceCommand(roles));
         register(plugin, "invsee", new InvseeCommand(roles));
 
-        plugin.getLogger().info(
-                "Staff commands and Staff Mode enabled."
-        );
+        plugin.getLogger().info("Staff commands and Owner-only Staff Mode enabled.");
     }
 
+    /** Admin/Owner have staff powers; other roles need the specific permission. */
     static boolean hasAccess(
             CommandSender sender,
             RoleDisplayService roles,
@@ -54,30 +40,7 @@ public final class StaffFeatureModule implements PSCore.FeatureModule {
         if (!(sender instanceof Player player)) {
             return true;
         }
-
-        if (!StaffModeAccess.isEligible(player)) {
-            sender.sendMessage(
-                    "§cBạn không có quyền sử dụng lệnh Staff này."
-            );
-            return false;
-        }
-
-        if (!StaffModeAccess.isEnabled(player)) {
-            sender.sendMessage(
-                    "§cBạn cần bật Staff Mode bằng /staffon để sử dụng lệnh Staff."
-            );
-            return false;
-        }
-
-        if (player.isOp()
-                || player.hasPermission("pscore.admin")
-                || player.hasPermission(permission)) {
-            return true;
-        }
-
-        return roles.getRole(player)
-                .map(role -> role.id().equalsIgnoreCase("admin"))
-                .orElse(false);
+        return roles.isAdmin(player) || player.hasPermission(permission);
     }
 
     private void register(
@@ -86,15 +49,10 @@ public final class StaffFeatureModule implements PSCore.FeatureModule {
             org.bukkit.command.CommandExecutor executor
     ) {
         PluginCommand command = plugin.getCommand(name);
-
         if (command == null) {
-            throw new IllegalStateException(
-                    "Command '" + name + "' is missing from plugin.yml."
-            );
+            throw new IllegalStateException("Command '" + name + "' is missing from plugin.yml.");
         }
-
         command.setExecutor(executor);
-
         if (executor instanceof org.bukkit.command.TabCompleter completer) {
             command.setTabCompleter(completer);
         }
