@@ -14,7 +14,6 @@ import org.bukkit.scoreboard.Team;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.staff.OwnerIdentityService;
-import vn.phuc.pscore.staff.StaffModeAccess;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,19 +21,21 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Applies rank labels to chat, tab and player name tags. */
-public final class RoleDisplayService implements PSCore.FeatureModule, Listener {
+/** Applies rank labels and centralizes role-based permissions. */
+public final class RoleDisplayService
+        implements PSCore.FeatureModule, Listener {
 
-    private static final AtomicReference<RoleDisplayService> ACTIVE = new AtomicReference<>();
+    private static final AtomicReference<RoleDisplayService> ACTIVE =
+            new AtomicReference<>();
 
     private PSCore plugin;
     private RoleService roleService;
     private RoleConfigLoader roleConfig;
     private BukkitTask expiryTask;
+
     private final Map<UUID, RoleDefinition> activeRoles = new HashMap<>();
 
     @Override
@@ -42,6 +43,7 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
         this.plugin = plugin;
         this.roleService = plugin.requireFeature(RoleService.class);
         this.roleConfig = plugin.requireFeature(RoleConfigLoader.class);
+
         ACTIVE.set(this);
 
         if (OwnerIdentityService.getOwnerUuid() == null) {
@@ -50,10 +52,15 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
             );
         }
 
-        registerCommand("staffrole", new StaffRoleCommand(
-                plugin, roleService, roleConfig, this));
-        registerCommand("staffunrole", new StaffUnroleCommand(
-                plugin, roleService, this));
+        registerCommand(
+                "staffrole",
+                new StaffRoleCommand(plugin, roleService, roleConfig, this)
+        );
+
+        registerCommand(
+                "staffunrole",
+                new StaffUnroleCommand(plugin, roleService, this)
+        );
 
         Bukkit.getPluginManager().registerEvents(this, plugin);
         refreshAllPlayers();
@@ -71,11 +78,15 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
             org.bukkit.command.CommandExecutor executor
     ) {
         PluginCommand command = plugin.getCommand(name);
+
         if (command == null) {
             throw new IllegalStateException(
-                    "Command '" + name + "' is missing from plugin.yml.");
+                    "Command '" + name + "' is missing from plugin.yml."
+            );
         }
+
         command.setExecutor(executor);
+
         if (executor instanceof org.bukkit.command.TabCompleter completer) {
             command.setTabCompleter(completer);
         }
@@ -83,20 +94,26 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
-        Bukkit.getScheduler().runTask(plugin, () -> refreshPlayer(event.getPlayer()));
+        Bukkit.getScheduler().runTask(
+                plugin,
+                () -> refreshPlayer(event.getPlayer())
+        );
     }
 
     private void removeExpiredRoles() {
         try {
             int removed = roleService.removeExpired();
+
             if (removed > 0) {
                 refreshAllPlayers();
                 plugin.getLogger().info(
-                        "Removed " + removed + " expired role assignment(s).");
+                        "Removed " + removed + " expired role assignment(s)."
+                );
             }
         } catch (RuntimeException exception) {
             plugin.getLogger().warning(
-                    "Could not remove expired roles: " + exception.getMessage());
+                    "Could not remove expired roles: " + exception.getMessage()
+            );
         }
     }
 
@@ -106,6 +123,7 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
         }
 
         RoleDefinition definition = loadRole(player);
+
         if (definition == null) {
             activeRoles.remove(player.getUniqueId());
         } else {
@@ -113,9 +131,11 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
         }
 
         applyName(player, definition);
+
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             applyRoleToBoard(viewer.getScoreboard(), player, definition);
         }
+
         refreshBoard(player);
     }
 
@@ -125,27 +145,36 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
                     ? roleConfig.find("owner").orElse(null)
                     : null;
         }
+
         try {
             return roleService.find(player.getUniqueId())
-                    .flatMap(assignment -> roleConfig.find(assignment.roleId()))
+                    .flatMap(assignment ->
+                            roleConfig.find(assignment.roleId())
+                    )
                     .orElse(null);
         } catch (RuntimeException exception) {
             plugin.getLogger().warning(
-                    "Could not load role for " + player.getName() + ": "
-                            + exception.getMessage());
+                    "Could not load role for " + player.getName()
+                            + ": " + exception.getMessage()
+            );
             return null;
         }
     }
 
-    private void applyName(Player player, RoleDefinition definition) {
+    private void applyName(
+            Player player,
+            RoleDefinition definition
+    ) {
         if (definition == null) {
             player.setDisplayName(player.getName());
             player.setPlayerListName(player.getName());
             return;
         }
 
-        String decorated = "[" + formatRole(definition) + ChatColor.RESET + "] "
-                + ChatColor.WHITE + player.getName();
+        String decorated =
+                "[" + formatRole(definition) + ChatColor.RESET + "] "
+                        + ChatColor.WHITE + player.getName();
+
         player.setDisplayName(decorated);
         player.setPlayerListName(decorated);
     }
@@ -156,6 +185,7 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
         }
 
         Scoreboard scoreboard = viewer.getScoreboard();
+
         for (Team team : new ArrayList<>(scoreboard.getTeams())) {
             if (team.getName().startsWith("psr_")) {
                 team.unregister();
@@ -163,7 +193,9 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
         }
 
         for (Player target : Bukkit.getOnlinePlayers()) {
-            RoleDefinition definition = activeRoles.get(target.getUniqueId());
+            RoleDefinition definition =
+                    activeRoles.get(target.getUniqueId());
+
             if (definition != null) {
                 addRoleToBoard(scoreboard, target, definition);
             }
@@ -176,6 +208,7 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
             RoleDefinition definition
     ) {
         removeRoleTeamEntries(scoreboard, target.getName());
+
         if (definition != null) {
             addRoleToBoard(scoreboard, target, definition);
         }
@@ -188,14 +221,21 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
     ) {
         String teamName = teamName(definition);
         Team team = scoreboard.getTeam(teamName);
+
         if (team == null) {
             team = scoreboard.registerNewTeam(teamName);
         }
-        team.setPrefix("[" + formatRole(definition) + ChatColor.RESET + "] ");
+
+        team.setPrefix(
+                "[" + formatRole(definition) + ChatColor.RESET + "] "
+        );
         team.addEntry(target.getName());
     }
 
-    private void removeRoleTeamEntries(Scoreboard scoreboard, String playerName) {
+    private void removeRoleTeamEntries(
+            Scoreboard scoreboard,
+            String playerName
+    ) {
         for (Team team : scoreboard.getTeams()) {
             if (team.getName().startsWith("psr_")
                     && team.getEntries().contains(playerName)) {
@@ -206,13 +246,17 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
 
     private void refreshAllPlayers() {
         activeRoles.clear();
+
         for (Player player : Bukkit.getOnlinePlayers()) {
             RoleDefinition definition = loadRole(player);
+
             if (definition != null) {
                 activeRoles.put(player.getUniqueId(), definition);
             }
+
             applyName(player, definition);
         }
+
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             refreshBoard(viewer);
         }
@@ -221,46 +265,74 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
     private String teamName(RoleDefinition definition) {
         List<RoleDefinition> ordered = roleConfig.getRoles();
         int index = 1;
+
         for (int i = 0; i < ordered.size(); i++) {
             if (ordered.get(i).id().equals(definition.id())) {
                 index = i + 1;
                 break;
             }
         }
-        String safeId = definition.id().replaceAll("[^a-zA-Z0-9_]", "_");
+
+        String safeId = definition.id()
+                .replaceAll("[^a-zA-Z0-9_]", "_");
+
         if (safeId.length() > 8) {
             safeId = safeId.substring(0, 8);
         }
-        return String.format(Locale.ROOT, "psr_%02d_%s", index, safeId);
+
+        return String.format(
+                Locale.ROOT,
+                "psr_%02d_%s",
+                index,
+                safeId
+        );
     }
 
     public String formatRole(RoleDefinition definition) {
-        String color = ChatColor.translateAlternateColorCodes('&', definition.color());
-        return color + (definition.bold() ? ChatColor.BOLD : "")
-                + definition.displayName() + ChatColor.RESET;
+        String color = ChatColor.translateAlternateColorCodes(
+                '&',
+                definition.color()
+        );
+
+        return color
+                + (definition.bold() ? ChatColor.BOLD : "")
+                + definition.displayName()
+                + ChatColor.RESET;
     }
 
     public Optional<RoleDefinition> getRole(Player player) {
         if (player == null) {
             return Optional.empty();
         }
+
         if (player.isOp()) {
-            return isOwner(player) ? roleConfig.find("owner") : Optional.empty();
+            return isOwner(player)
+                    ? roleConfig.find("owner")
+                    : Optional.empty();
         }
 
-        RoleDefinition previous = activeRoles.get(player.getUniqueId());
+        RoleDefinition previous =
+                activeRoles.get(player.getUniqueId());
+
         RoleDefinition current = roleService.find(player.getUniqueId())
-                .flatMap(assignment -> roleConfig.find(assignment.roleId()))
+                .flatMap(assignment ->
+                        roleConfig.find(assignment.roleId())
+                )
                 .orElse(null);
 
         if (current == null) {
             activeRoles.remove(player.getUniqueId());
+
             if (previous != null && plugin != null && player.isOnline()) {
-                Bukkit.getScheduler().runTask(plugin, () -> refreshPlayer(player));
+                Bukkit.getScheduler().runTask(
+                        plugin,
+                        () -> refreshPlayer(player)
+                );
             }
         } else {
             activeRoles.put(player.getUniqueId(), current);
         }
+
         return Optional.ofNullable(current);
     }
 
@@ -268,21 +340,26 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
         if (player == null) {
             return Optional.empty();
         }
+
         if (player.isOp()) {
             return isSoleOwner(player.getUniqueId())
                     ? roleConfig.find("owner")
                     : Optional.empty();
         }
+
         if (player.isOnline()) {
             return getRole(player.getPlayer());
         }
+
         return roleService.find(player.getUniqueId())
-                .flatMap(assignment -> roleConfig.find(assignment.roleId()));
+                .flatMap(assignment ->
+                        roleConfig.find(assignment.roleId())
+                );
     }
 
-    /** Only the designated Owner UUID stored by OwnerIdentityService is Owner. */
     public boolean isOwner(CommandSender sender) {
-        return sender instanceof Player player && isSoleOwner(player.getUniqueId());
+        return sender instanceof Player player
+                && isSoleOwner(player.getUniqueId());
     }
 
     public static boolean isSoleOwner(UUID playerId) {
@@ -294,7 +371,9 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
         if (!(sender instanceof Player player)) {
             return true;
         }
-        return isOwner(player) || getRole(player)
+
+        return isOwner(player)
+                || getRole(player)
                 .map(role -> role.id().equalsIgnoreCase("admin"))
                 .orElse(false);
     }
@@ -304,80 +383,173 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
         if (!(sender instanceof Player player)) {
             return true;
         }
-        return isOwner(player) || getRole(player)
-                .map(role -> role.id().equalsIgnoreCase("admin")
-                        || role.id().equalsIgnoreCase("helper"))
+
+        return isOwner(player)
+                || getRole(player)
+                .map(role ->
+                        role.id().equalsIgnoreCase("admin")
+                                || role.id().equalsIgnoreCase("helper")
+                )
                 .orElse(false);
     }
 
-    public boolean canAssignRole(CommandSender sender, RoleDefinition definition) {
-        if (definition == null || definition.id().equalsIgnoreCase("owner")) {
+    public boolean canAssignRole(
+            CommandSender sender,
+            RoleDefinition definition
+    ) {
+        if (definition == null
+                || definition.id().equalsIgnoreCase("owner")) {
             return false;
         }
+
         if (definition.id().equalsIgnoreCase("admin")) {
             return isOwner(sender);
         }
+
         if (!(sender instanceof Player player)) {
             return true;
         }
+
         if (isOwner(player)) {
             return true;
         }
+
         if (!canManageRoles(player)) {
             return false;
         }
+
         RoleDefinition actorRole = getRole(player).orElse(null);
-        return actorRole != null && actorRole.priority() > definition.priority();
+
+        return actorRole != null
+                && actorRole.priority() > definition.priority();
     }
 
-    public boolean canRevokeRole(CommandSender sender, String roleId) {
+    public boolean canRevokeRole(
+            CommandSender sender,
+            String roleId
+    ) {
         if (roleId == null || roleId.equalsIgnoreCase("owner")) {
             return false;
         }
+
         if (roleId.equalsIgnoreCase("admin")) {
             return isOwner(sender);
         }
+
         if (!(sender instanceof Player player)) {
             return true;
         }
+
         if (isOwner(player)) {
             return true;
         }
+
         if (!canManageRoles(player)) {
             return false;
         }
+
         RoleDefinition actorRole = getRole(player).orElse(null);
         RoleDefinition targetRole = roleConfig.find(roleId).orElse(null);
-        return actorRole != null && targetRole != null
+
+        return actorRole != null
+                && targetRole != null
                 && actorRole.priority() > targetRole.priority();
     }
 
+    /** Owner, Admin and System can edit Sell prices. */
     public boolean canEditPrices(CommandSender sender) {
         if (!(sender instanceof Player player)) {
             return true;
         }
+
         if (player.hasPermission("pscore.sell.price") || isOwner(player)) {
             return true;
         }
 
         RoleDefinition role = getRole(player).orElse(null);
+
         if (role == null) {
             return false;
         }
-        if (role.id().equalsIgnoreCase("admin")) {
-            return true;
-        }
-        return role.id().equalsIgnoreCase("system")
-                && StaffModeAccess.isGlobalModeEnabled();
+
+        return role.id().equalsIgnoreCase("admin")
+                || role.id().equalsIgnoreCase("system");
     }
 
-    /** Static bridge for the early-registered /price command. */
     public static boolean canEditPricesFor(CommandSender sender) {
         if (!(sender instanceof Player)) {
             return true;
         }
+
         RoleDisplayService service = ACTIVE.get();
+
         return service != null && service.canEditPrices(sender);
+    }
+
+    /** Owner/Admin and designated staff ranks may use staff teleport. */
+    public boolean canUseStaffTeleport(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            return true;
+        }
+
+        if (isAdmin(player)
+                || player.hasPermission("pscore.staff.teleport")) {
+            return true;
+        }
+
+        return getRole(player)
+                .map(role ->
+                        role.id().equalsIgnoreCase("helper")
+                                || role.id().equalsIgnoreCase("system")
+                                || role.id().equalsIgnoreCase("spectator")
+                )
+                .orElse(false);
+    }
+
+    /** Staff may review suspect evidence without receiving punishment powers. */
+    public boolean canReviewSuspects(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            return true;
+        }
+
+        if (isAdmin(player)
+                || player.hasPermission("pscore.staff.sus")) {
+            return true;
+        }
+
+        return getRole(player)
+                .map(role ->
+                        role.id().equalsIgnoreCase("helper")
+                                || role.id().equalsIgnoreCase("system")
+                                || role.id().equalsIgnoreCase("spectator")
+                )
+                .orElse(false);
+    }
+
+    /** Damage override is restricted to Admin/Owner, Helper or delegated staff. */
+    public boolean canUseDamage(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            return true;
+        }
+
+        if (isAdmin(player)
+                || player.hasPermission("pscore.staff.damage")) {
+            return true;
+        }
+
+        return getRole(player)
+                .map(role -> role.id().equalsIgnoreCase("helper"))
+                .orElse(false);
+    }
+
+    /** Ban power is restricted to Admin/Owner unless explicitly delegated. */
+    public boolean canBan(CommandSender sender) {
+        if (!(sender instanceof Player)) {
+            return true;
+        }
+
+        return isAdmin(sender)
+                || sender.hasPermission("pscore.staff.ban");
     }
 
     public boolean hasAnyRole(Player player) {
@@ -390,7 +562,8 @@ public final class RoleDisplayService implements PSCore.FeatureModule, Listener 
             expiryTask.cancel();
             expiryTask = null;
         }
+
         activeRoles.clear();
         ACTIVE.compareAndSet(this, null);
     }
-        }
+                    }
