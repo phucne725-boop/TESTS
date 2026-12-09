@@ -93,6 +93,10 @@ commands:
     description: Cấm người chơi theo thời hạn và lý do.
     usage: "/ban <người chơi> <thời hạn|vv> <lý do>"
 
+  unban:
+    description: Gỡ lệnh cấm của người chơi.
+    usage: "/unban <người chơi|UUID>"
+
   sus:
     description: Mở danh sách người chơi có dấu hiệu bất thường.
     usage: "/sus [reload]"
