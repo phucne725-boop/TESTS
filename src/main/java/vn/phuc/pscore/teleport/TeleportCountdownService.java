@@ -25,10 +25,6 @@ public final class TeleportCountdownService {
     private final Map<UUID, BukkitTask> tasks =
             new HashMap<>();
 
-    /*
-     * A callback is executed only when the final teleport succeeds.
-     * RTP uses this to start its cooldown after a successful teleport.
-     */
     private final Map<UUID, Runnable> successCallbacks =
             new HashMap<>();
 
@@ -36,29 +32,15 @@ public final class TeleportCountdownService {
         this.plugin = Objects.requireNonNull(plugin);
     }
 
-    /**
-     * Standard teleport entry point.
-     * Existing Home, TPA and other callers keep using this overload.
-     */
     public boolean start(
             Player player,
             Location destination,
             String destinationName
     ) {
-        return start(
-                player,
-                destination,
-                destinationName,
-                null
-        );
+        return start(player, destination, destinationName, null);
     }
 
-    /**
-     * Starts a teleport countdown.
-     *
-     * The optional callback runs only after the teleport succeeds.
-     * It is discarded when the countdown is cancelled or fails.
-     */
+    /** The callback runs only after the destination teleport succeeds. */
     public boolean start(
             Player player,
             Location destination,
@@ -79,12 +61,10 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cBạn đã có một lượt dịch chuyển đang chờ."
             );
-
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
-
             return false;
         }
 
@@ -95,12 +75,10 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cKhông tìm thấy thế giới đích."
             );
-
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
-
             return false;
         }
 
@@ -108,12 +86,10 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cBạn không thể bắt đầu dịch chuyển khi đang combat."
             );
-
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
-
             return false;
         }
 
@@ -217,7 +193,7 @@ public final class TeleportCountdownService {
 
             Runnable callback = successCallbacks.remove(playerId);
 
-            if (success && callback != null) {
+            if (success) {
                 runSuccessCallback(playerId, callback);
             }
 
@@ -247,12 +223,10 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cKhông thể dịch chuyển: thế giới đích không tồn tại."
             );
-
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
-
             return false;
         }
 
@@ -260,12 +234,10 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cDịch chuyển đã bị hủy vì bạn đang combat."
             );
-
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
-
             return false;
         }
 
@@ -278,12 +250,10 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cDịch chuyển thất bại."
             );
-
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
-
             return false;
         }
 
@@ -312,9 +282,7 @@ public final class TeleportCountdownService {
         } catch (RuntimeException exception) {
             plugin.getLogger().warning(
                     "Teleport success callback failed for "
-                            + playerId
-                            + ": "
-                            + exception.getMessage()
+                            + playerId + ": " + exception.getMessage()
             );
         }
     }
@@ -373,9 +341,8 @@ public final class TeleportCountdownService {
 
         PendingTeleport removed = pending.remove(playerId);
 
-        // Cancelled teleports must never run their success callback.
+        // A cancelled or failed countdown must not apply its success callback.
         successCallbacks.remove(playerId);
-
         cancelTask(playerId);
 
         return removed != null;
@@ -408,4 +375,4 @@ public final class TeleportCountdownService {
     public void shutdown() {
         cancelAll();
     }
-            }
+                }
