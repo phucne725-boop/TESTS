@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.auth;
 
 import org.bukkit.Bukkit;
@@ -9,8 +10,12 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.Plugin;
 
 import java.util.Objects;
+import java.util.UUID;
 
 public final class AuthFormJoinListener implements Listener {
+
+    private static final long INITIAL_DELAY_TICKS = 2L;
+    private static final long RETRY_DELAY_TICKS = 20L;
 
     private final Plugin plugin;
     private final AuthService authService;
@@ -35,31 +40,39 @@ public final class AuthFormJoinListener implements Listener {
 
         Bukkit.getScheduler().runTaskLater(
                 plugin,
-                () -> openForm(player),
-                2L
+                () -> attemptOpenForm(player),
+                INITIAL_DELAY_TICKS
         );
     }
 
-    private void openForm(Player player) {
-        if (player == null || !player.isOnline()) {
+    private void attemptOpenForm(Player player) {
+        if (!plugin.isEnabled()
+                || player == null
+                || !player.isOnline()) {
             return;
         }
 
-        if (authService.isAuthenticated(player.getUniqueId())) {
+        UUID playerId = player.getUniqueId();
+
+        if (authService.isAuthenticated(playerId)) {
             return;
         }
 
-        if (!stateManager.isPending(player.getUniqueId())) {
+        if (!stateManager.isPending(playerId)) {
             return;
         }
 
         boolean opened = formCoordinator.openInitialForm(player);
 
-        if (!opened) {
-            player.sendMessage(
-                    "§cKhông thể mở giao diện xác thực. "
-                            + "Vui lòng báo quản trị viên."
-            );
+        if (opened) {
+            return;
         }
+
+        // Keep retrying until the player is authenticated or leaves.
+        Bukkit.getScheduler().runTaskLater(
+                plugin,
+                () -> attemptOpenForm(player),
+                RETRY_DELAY_TICKS
+        );
     }
 }
