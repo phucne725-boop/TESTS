@@ -1,3 +1,4 @@
+
 name: Build PSCore
 
 on:
@@ -33,16 +34,21 @@ jobs:
           java -version
           mvn -version
 
-      - name: Build with Maven
+      - name: Validate Maven project
+        run: mvn --batch-mode --no-transfer-progress validate
+
+      - name: Build PSCore
         run: mvn --batch-mode --no-transfer-progress clean package
+
+      - name: Verify JAR
+        run: |
+          test -f target/PSCore.jar
+          jar tf target/PSCore.jar | grep -E 'plugin.yml|config.yml|sell-prices.yml'
 
       - name: Upload PSCore JAR
         uses: actions/upload-artifact@v4
         with:
           name: PSCore-JAR
-          path: |
-            target/*.jar
-            !target/*-sources.jar
-            !target/*-javadoc.jar
+          path: target/PSCore.jar
           if-no-files-found: error
           retention-days: 14
