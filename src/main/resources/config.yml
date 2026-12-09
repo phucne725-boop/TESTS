@@ -91,6 +91,25 @@ auth-lobby:
   platform-radius: 4
   timeout-seconds: 120
 
+sus:
+  enabled: true
+
+  detection:
+    speed:
+      maximum-blocks-per-second: 12.0
+      violations-to-flag: 4
+
+    hover:
+      seconds: 3.5
+
+    mining:
+      minimum-hardness: 1.5
+      blocks-per-two-seconds: 42
+
+    reach:
+      maximum-distance: 5.0
+      violations-to-flag: 2
+
 features:
   modules:
     - vn.phuc.pscore.staff.OwnerIdentityService
@@ -109,6 +128,7 @@ features:
     - vn.phuc.pscore.teleport.CombatTagListener
 
     - vn.phuc.pscore.staff.StaffFeatureModule
+    - vn.phuc.pscore.moderation.ModerationFeatureModule
 
     - vn.phuc.pscore.settings.SettingsMenuController
     - vn.phuc.pscore.settings.PaySettingsFeatureModule
