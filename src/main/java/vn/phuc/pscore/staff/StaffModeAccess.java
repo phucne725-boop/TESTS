@@ -5,7 +5,7 @@ import org.bukkit.entity.Player;
 
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Shared bridge for staff commands registered by different feature modules. */
+/** Shared bridge for features that must obey the Owner-controlled Staff Mode. */
 public final class StaffModeAccess {
 
     private static final AtomicReference<StaffModeService> ACTIVE =
@@ -16,11 +16,8 @@ public final class StaffModeAccess {
 
     public static void bind(StaffModeService service) {
         if (service == null) {
-            throw new IllegalArgumentException(
-                    "StaffModeService cannot be null."
-            );
+            throw new IllegalArgumentException("StaffModeService cannot be null.");
         }
-
         ACTIVE.set(service);
     }
 
@@ -30,23 +27,25 @@ public final class StaffModeAccess {
         }
     }
 
+    /** True only for the designated Owner while their session mode is enabled. */
     public static boolean isEnabled(Player player) {
         StaffModeService service = ACTIVE.get();
-
-        return service != null
-                && service.hasActiveMode(player);
+        return service != null && service.hasActiveMode(player);
     }
 
-    /** Console is not subject to a player Staff Mode session. */
+    /** Console is not subject to a player's session mode. */
     public static boolean hasActiveMode(CommandSender sender) {
-        return !(sender instanceof Player player)
-                || isEnabled(player);
+        return !(sender instanceof Player player) || isEnabled(player);
+    }
+
+    /** Global gate used by Spectator tools and System price management. */
+    public static boolean isGlobalModeEnabled() {
+        StaffModeService service = ACTIVE.get();
+        return service != null && service.isGlobalModeEnabled();
     }
 
     public static boolean isEligible(Player player) {
         StaffModeService service = ACTIVE.get();
-
-        return service != null
-                && service.isEligible(player);
+        return service != null && service.isEligible(player);
     }
 }
