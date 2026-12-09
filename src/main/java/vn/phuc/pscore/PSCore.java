@@ -257,9 +257,24 @@ public final class PSCore extends JavaPlugin {
     }
 
     private void initializeFeatureModules() {
-        List<String> configuredModules = getConfig().getStringList(
-                "features.modules"
+        List<String> configuredModules = new ArrayList<>(
+                getConfig().getStringList("features.modules")
         );
+
+        /*
+         * saveDefaultConfig() does not merge new defaults into an existing
+         * plugins/PSCore/config.yml. Therefore, ensure Moderation is loaded
+         * even when the server still has an older configuration.
+         */
+        String moderationModule =
+                "vn.phuc.pscore.moderation.ModerationFeatureModule";
+
+        if (!configuredModules.contains(moderationModule)) {
+            configuredModules.add(moderationModule);
+            getLogger().info(
+                    "Enabled the required moderation feature module."
+            );
+        }
 
         for (String className : configuredModules) {
             if (className == null || className.isBlank()) {
@@ -295,9 +310,6 @@ public final class PSCore extends JavaPlugin {
                         .getDeclaredConstructor()
                         .newInstance();
 
-                // Publish the module before enable() so dependencies that are
-                // already earlier in config.yml can be resolved by getFeature().
-                // If enable() fails, startup rollback can still call disable().
                 featureModules.add(module);
                 module.enable(this);
 
