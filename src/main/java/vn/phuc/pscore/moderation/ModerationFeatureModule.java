@@ -5,7 +5,7 @@ import org.bukkit.command.PluginCommand;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
 
-/** Enables persistent bans and the /sus staff review system. */
+/** Enables persistent bans, unbans and the /sus staff review system. */
 public final class ModerationFeatureModule
         implements PSCore.FeatureModule {
 
@@ -17,9 +17,7 @@ public final class ModerationFeatureModule
                 plugin.requireFeature(RoleDisplayService.class);
 
         PlayerBanRepository repository =
-                new PlayerBanRepository(
-                        plugin.getDatabaseManager()
-                );
+                new PlayerBanRepository(plugin.getDatabaseManager());
 
         BanService banService = new BanService(
                 plugin,
@@ -50,6 +48,19 @@ public final class ModerationFeatureModule
                 (sender, command, alias, args) ->
                         banExecutor.suggest(sender, args)
         );
+
+        UnbanCommand unbanExecutor = new UnbanCommand(
+                roles,
+                banService
+        );
+
+        PluginCommand unbanCommand = requireCommand(
+                plugin,
+                "unban"
+        );
+
+        unbanCommand.setExecutor(unbanExecutor);
+        unbanCommand.setTabCompleter(unbanExecutor);
 
         SuspectService suspectService =
                 new SuspectService(plugin);
