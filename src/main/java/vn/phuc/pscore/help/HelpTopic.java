@@ -49,13 +49,17 @@ public enum HelpTopic {
                     "§e/shop",
                     "§7Mở cửa hàng máy chủ.",
                     "§7Chọn vật phẩm, số lượng và xác nhận mua.",
+                    "§7Có các nút +1, +10, +64 và bảng nhập số lượng.",
                     " ",
                     "§e/sell",
-                    "§7Mở danh sách vật phẩm có thể bán.",
+                    "§7Mở menu bán vật phẩm.",
                     "§7Xem giá trước khi xác nhận bán.",
                     " ",
                     "§e/worth [vật phẩm] [số lượng]",
-                    "§7Xem giá trị bán của vật phẩm."
+                    "§7Xem giá trị bán của vật phẩm.",
+                    " ",
+                    "§e/toolshop",
+                    "§7Cửa hàng công cụ đặc biệt dành cho người có rank."
             )
     ),
 
@@ -97,7 +101,7 @@ public enum HelpTopic {
                     "§e/tpauto",
                     "§7Bật hoặc tắt tự động chấp nhận TPA.",
                     "§e/rtp",
-                    "§7Dịch chuyển đến vị trí ngẫu nhiên."
+                    "§7Mở menu chọn Overworld, Nether hoặc The End."
             )
     ),
 
@@ -109,13 +113,10 @@ public enum HelpTopic {
             List.of(
                     "§e/setting",
                     "§7Mở menu cài đặt.",
-                    "§7Tùy chỉnh các mục có trong menu,",
-                    "§7bao gồm scoreboard và Night Vision.",
+                    "§7Tùy chỉnh scoreboard, Mob Spawn và âm thanh.",
                     " ",
                     "§e/nv",
-                    "§7Bật Night Vision.",
-                    "§e/mv",
-                    "§7Tắt Night Vision."
+                    "§7Bật hoặc tắt Night Vision."
             )
     ),
 
@@ -130,7 +131,12 @@ public enum HelpTopic {
                     " ",
                     "§e/r <nội dung>",
                     "§7Trả lời người đã nhắn riêng",
-                    "§7cho bạn gần nhất."
+                    "§7cho bạn gần nhất.",
+                    " ",
+                    "§e/block <người chơi>",
+                    "§7Chặn pay, TPA, TPAHere và tin nhắn riêng.",
+                    "§e/unblock <người chơi>",
+                    "§7Bỏ chặn người chơi."
             )
     ),
 
@@ -169,11 +175,23 @@ public enum HelpTopic {
                     "§e/staffunrole <người chơi>",
                     "§7Thu hồi role của người chơi.",
                     " ",
-                    "§e/price <item> <giá>",
-                    "§7Đặt giá bán cho vật phẩm.",
-                    "§7Giá 0 dùng để tắt khả năng bán.",
+                    "§e/stafftp <người chơi>",
+                    "§7Dịch chuyển tức thì đến người chơi.",
+                    "§e/stafftphere <người chơi>",
+                    "§7Đưa người chơi đến vị trí của Staff.",
                     " ",
-                    "§cCác lệnh này cần quyền phù hợp."
+                    "§e/damage <sát thương>",
+                    "§7Nạp một cú đánh cận chiến kế tiếp khi Staff Mode bật.",
+                    "§e/sus",
+                    "§7Mở danh sách người chơi có dấu hiệu bất thường.",
+                    "§e/sus reload",
+                    "§7Tải lại cấu hình phát hiện.",
+                    "§e/ban <người chơi> <thời hạn|vv> <lý do>",
+                    "§7Ban tạm thời hoặc vĩnh viễn.",
+                    " ",
+                    "§e/price <item> <giá>",
+                    "§7Đặt giá bán; giá 0 để tắt bán.",
+                    "§cCác lệnh cần quyền phù hợp."
             )
     );
 
@@ -232,4 +250,4 @@ public enum HelpTopic {
 
         return Optional.empty();
     }
-      }
+                }
