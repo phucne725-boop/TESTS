@@ -102,12 +102,24 @@ public final class RtpService {
 
     /**
      * Compatibility method for internal callers.
-     * The public /rtp command always opens the world-selection menu.
+     * The public /rtp command opens the world-selection menu.
      */
     public boolean startRandomTeleport(Player player) {
         Objects.requireNonNull(player);
 
-        if (isInCombat(player) || !checkCooldown(player)) {
+        if (!player.isOnline() || player.isDead()) {
+            return false;
+        }
+
+        if (isInCombat(player)) {
+            player.sendMessage(
+                    "§cBạn không thể dùng RTP khi đang trong combat."
+            );
+            playFailure(player);
+            return false;
+        }
+
+        if (!checkCooldown(player)) {
             playFailure(player);
             return false;
         }
@@ -142,35 +154,37 @@ public final class RtpService {
         return false;
     }
 
+    /**
+     * Starts the five-second countdown.
+     *
+     * The 60-second cooldown begins only after a successful teleport.
+     * Movement cancellation, combat cancellation and teleport failure
+     * do not consume the cooldown.
+     */
     private boolean startCountdown(
             Player player,
             Location destination,
             String worldName
     ) {
-        boolean started = countdownService.start(
-                player,
-                destination,
-                "khu vực ngẫu nhiên tại " + worldName
-        );
-
-        if (!started) {
-            return false;
-        }
-
         int cooldownSeconds = Math.max(
                 0,
                 plugin.getConfigManager().getRtpCooldownSeconds()
         );
 
-        if (cooldownSeconds > 0) {
-            cooldownUntil.put(
-                    player.getUniqueId(),
-                    System.currentTimeMillis()
-                            + cooldownSeconds * 1000L
-            );
-        }
+        Runnable applyCooldown = cooldownSeconds == 0
+                ? null
+                : () -> cooldownUntil.put(
+                        player.getUniqueId(),
+                        System.currentTimeMillis()
+                                + cooldownSeconds * 1_000L
+                );
 
-        return true;
+        return countdownService.start(
+                player,
+                destination,
+                "khu vực ngẫu nhiên tại " + worldName,
+                applyCooldown
+        );
     }
 
     private boolean checkCooldown(Player player) {
@@ -226,7 +240,7 @@ public final class RtpService {
             return 0L;
         }
 
-        return (remainingMillis + 999L) / 1000L;
+        return (remainingMillis + 999L) / 1_000L;
     }
 
     public void clearCooldown(UUID playerId) {
@@ -238,4 +252,4 @@ public final class RtpService {
     public void shutdown() {
         cooldownUntil.clear();
     }
-            }
+                                       }
