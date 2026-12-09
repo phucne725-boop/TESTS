@@ -21,7 +21,7 @@ public final class StaffModeService implements Listener {
         this.roles = Objects.requireNonNull(roles, "roles");
     }
 
-    /** The unique server Owner (OP) alone may toggle Staff Mode. */
+    /** The single designated Owner alone may toggle Staff Mode. */
     public boolean isEligible(Player player) {
         return player != null && roles.isOwner(player);
     }
@@ -40,6 +40,9 @@ public final class StaffModeService implements Listener {
 
     public boolean disable(Player player) {
         Objects.requireNonNull(player, "player");
+        if (!isEligible(player)) {
+            return false;
+        }
         return enabledPlayers.remove(player.getUniqueId());
     }
 
@@ -54,9 +57,19 @@ public final class StaffModeService implements Listener {
         return true;
     }
 
+    /** Staff Mode is the Owner's live session toggle and gates selected staff tools globally. */
+    public boolean isGlobalModeEnabled() {
+        UUID ownerUuid = OwnerIdentityService.getOwnerUuid();
+        if (ownerUuid == null || !enabledPlayers.contains(ownerUuid)) {
+            return false;
+        }
+        Player owner = org.bukkit.Bukkit.getPlayer(ownerUuid);
+        return owner != null && owner.isOnline() && isEligible(owner);
+    }
+
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        disable(event.getPlayer());
+        enabledPlayers.remove(event.getPlayer().getUniqueId());
     }
 
     public void clear() {
