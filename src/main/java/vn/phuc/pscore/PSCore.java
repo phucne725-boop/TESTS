@@ -3,6 +3,7 @@ package vn.phuc.pscore;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 import vn.phuc.pscore.config.ConfigManager;
 import vn.phuc.pscore.database.DatabaseManager;
@@ -34,9 +35,13 @@ import vn.phuc.pscore.stats.PlayerStatisticsListener;
 import vn.phuc.pscore.stats.StatisticsManager;
 
 import java.io.File;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.logging.Level;
 
 public final class PSCore extends JavaPlugin {
@@ -262,47 +267,58 @@ public final class PSCore extends JavaPlugin {
         );
 
         /*
-         * saveDefaultConfig() does not merge new defaults into an existing
-         * plugins/PSCore/config.yml. Therefore, ensure Moderation is loaded
-         * even when the server still has an older configuration.
+         * saveDefaultConfig() does not merge defaults into an existing
+         * plugins/PSCore/config.yml. Merge the packaged module list ahead of
+         * user-added modules so required dependencies keep their boot order.
          */
-        String moderationModule =
-                "vn.phuc.pscore.moderation.ModerationFeatureModule";
+        List<String> defaultModules = loadPackagedFeatureModules();
+        LinkedHashSet<String> mergedModules = new LinkedHashSet<>();
 
-        if (!configuredModules.contains(moderationModule)) {
-            configuredModules.add(moderationModule);
-            getLogger().info(
-                    "Enabled the required moderation feature module."
-            );
+        for (String className : defaultModules) {
+            if (className != null && !className.isBlank()) {
+                mergedModules.add(className.trim());
+            }
         }
 
         for (String className : configuredModules) {
-            if (className == null || className.isBlank()) {
-                continue;
+            if (className != null && !className.isBlank()) {
+                mergedModules.add(className.trim());
             }
+        }
 
+        List<String> modulesToLoad = new ArrayList<>(mergedModules);
+
+        if (!modulesToLoad.equals(configuredModules)) {
+            getConfig().set("features.modules", modulesToLoad);
+            saveConfig();
+
+            getLogger().info(
+                    "Merged missing default PSCore feature modules into config.yml."
+            );
+        }
+
+        for (String className : modulesToLoad) {
             final Class<?> moduleClass;
 
             try {
                 moduleClass = Class.forName(
-                        className.trim(),
+                        className,
                         true,
                         getClass().getClassLoader()
                 );
             } catch (ClassNotFoundException exception) {
-                getLogger().fine(
-                        "Feature module is not present yet: " + className
+                getLogger().warning(
+                        "Configured feature module was not found and was skipped: "
+                                + className
                 );
                 continue;
             }
 
             if (!FeatureModule.class.isAssignableFrom(moduleClass)) {
-                getLogger().warning(
-                        "Configured feature does not implement "
-                                + "PSCore.FeatureModule; skipped: "
+                throw new IllegalStateException(
+                        "Configured feature does not implement PSCore.FeatureModule: "
                                 + className
                 );
-                continue;
             }
 
             try {
@@ -310,6 +326,7 @@ public final class PSCore extends JavaPlugin {
                         .getDeclaredConstructor()
                         .newInstance();
 
+                // Add before enable() so shutdown can clean up partially enabled modules.
                 featureModules.add(module);
                 module.enable(this);
 
@@ -323,6 +340,39 @@ public final class PSCore extends JavaPlugin {
                         exception
                 );
             }
+        }
+    }
+
+    private List<String> loadPackagedFeatureModules() {
+        InputStream resource = getResource("config.yml");
+
+        if (resource == null) {
+            throw new IllegalStateException(
+                    "Packaged config.yml is missing from the PSCore JAR."
+            );
+        }
+
+        try (InputStream input = resource;
+             InputStreamReader reader = new InputStreamReader(
+                     input,
+                     StandardCharsets.UTF_8
+             )) {
+
+            YamlConfiguration defaults =
+                    YamlConfiguration.loadConfiguration(reader);
+
+            return defaults.getStringList("features.modules");
+
+        } catch (RuntimeException exception) {
+            throw new IllegalStateException(
+                    "Could not read default feature modules from config.yml.",
+                    exception
+            );
+        } catch (java.io.IOException exception) {
+            throw new IllegalStateException(
+                    "Could not close the packaged config.yml resource.",
+                    exception
+            );
         }
     }
 
@@ -541,4 +591,4 @@ public final class PSCore extends JavaPlugin {
 
         return feature;
     }
-            }
+                }
