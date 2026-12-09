@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.scoreboard;
 
 import org.bukkit.Bukkit;
@@ -26,6 +27,8 @@ public final class ScoreboardRenderer {
 
     private static final String OBJECTIVE_NAME = "pscore";
     private static final int MAX_LINE_LENGTH = 40;
+    private static final String SCOREBOARD_TITLE =
+            ChatColor.GOLD + "ツ PS-Smp";
 
     private final PSCore plugin;
     private final RoleDisplayService roleDisplay;
@@ -91,13 +94,11 @@ public final class ScoreboardRenderer {
             objective = board.registerNewObjective(
                     OBJECTIVE_NAME,
                     "dummy",
-                    ChatColor.GOLD + "PS-Smp"
+                    SCOREBOARD_TITLE
             );
         }
 
-        objective.setDisplayName(
-                ChatColor.GOLD + "PS-Smp"
-        );
+        objective.setDisplayName(SCOREBOARD_TITLE);
         objective.setDisplaySlot(DisplaySlot.SIDEBAR);
 
         List<ScoreboardLine> lines = buildLines(
