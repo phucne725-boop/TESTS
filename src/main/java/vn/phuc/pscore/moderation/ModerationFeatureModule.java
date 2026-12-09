@@ -1,14 +1,11 @@
 package vn.phuc.pscore.moderation;
 
-import io.papermc.paper.command.brigadier.BasicCommand;
-import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.Bukkit;
+import org.bukkit.command.PluginCommand;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
 
-import java.util.Collection;
-
-/** Enables persistent bans and the non-punitive /sus review system. */
+/** Enables persistent bans and the /sus staff review system. */
 public final class ModerationFeatureModule
         implements PSCore.FeatureModule {
 
@@ -20,41 +17,51 @@ public final class ModerationFeatureModule
                 plugin.requireFeature(RoleDisplayService.class);
 
         PlayerBanRepository repository =
-                new PlayerBanRepository(plugin.getDatabaseManager());
+                new PlayerBanRepository(
+                        plugin.getDatabaseManager()
+                );
 
-        BanService banService = new BanService(plugin, repository);
-        Bukkit.getPluginManager().registerEvents(banService, plugin);
-
-        BanCommand banCommand = new BanCommand(roles, banService);
-
-        plugin.registerCommand(
-                "ban",
-                "Cấm người chơi theo thời hạn và lý do.",
-                new BasicCommand() {
-                    @Override
-                    public void execute(
-                            CommandSourceStack source,
-                            String[] args
-                    ) {
-                        banCommand.execute(source.getSender(), args);
-                    }
-
-                    @Override
-                    public Collection<String> suggest(
-                            CommandSourceStack source,
-                            String[] args
-                    ) {
-                        return banCommand.suggest(source.getSender(), args);
-                    }
-                }
+        BanService banService = new BanService(
+                plugin,
+                repository
         );
 
-        SuspectService suspectService = new SuspectService(plugin);
+        Bukkit.getPluginManager().registerEvents(
+                banService,
+                plugin
+        );
+
+        BanCommand banExecutor = new BanCommand(
+                roles,
+                banService
+        );
+
+        PluginCommand banCommand = requireCommand(
+                plugin,
+                "ban"
+        );
+
+        banCommand.setExecutor((sender, command, label, args) -> {
+            banExecutor.execute(sender, args);
+            return true;
+        });
+
+        banCommand.setTabCompleter(
+                (sender, command, alias, args) ->
+                        banExecutor.suggest(sender, args)
+        );
+
+        SuspectService suspectService =
+                new SuspectService(plugin);
+
         suspectDetector =
                 new SuspectDetectionListener(suspectService);
 
         SuspectMenuController suspectMenu =
-                new SuspectMenuController(plugin, suspectService);
+                new SuspectMenuController(
+                        plugin,
+                        suspectService
+                );
 
         Bukkit.getPluginManager().registerEvents(
                 suspectDetector,
@@ -66,15 +73,6 @@ public final class ModerationFeatureModule
                 plugin
         );
 
-        org.bukkit.command.PluginCommand suspectCommand =
-                plugin.getCommand("sus");
-
-        if (suspectCommand == null) {
-            throw new IllegalStateException(
-                    "Command 'sus' is missing from plugin.yml."
-            );
-        }
-
         SuspectCommand suspectExecutor = new SuspectCommand(
                 plugin,
                 roles,
@@ -83,8 +81,28 @@ public final class ModerationFeatureModule
                 suspectMenu
         );
 
+        PluginCommand suspectCommand = requireCommand(
+                plugin,
+                "sus"
+        );
+
         suspectCommand.setExecutor(suspectExecutor);
         suspectCommand.setTabCompleter(suspectExecutor);
+    }
+
+    private PluginCommand requireCommand(
+            PSCore plugin,
+            String name
+    ) {
+        PluginCommand command = plugin.getCommand(name);
+
+        if (command == null) {
+            throw new IllegalStateException(
+                    "Command '" + name + "' is missing from plugin.yml."
+            );
+        }
+
+        return command;
     }
 
     @Override
