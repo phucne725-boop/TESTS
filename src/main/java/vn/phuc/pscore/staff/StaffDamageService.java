@@ -5,6 +5,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.Map;
@@ -36,6 +37,13 @@ public final class StaffDamageService implements Listener {
             ignoreCancelled = true
     )
     public void onMeleeDamage(EntityDamageByEntityEvent event) {
+        EntityDamageEvent.DamageCause cause = event.getCause();
+
+        if (cause != EntityDamageEvent.DamageCause.ENTITY_ATTACK
+                && cause != EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK) {
+            return;
+        }
+
         if (!(event.getDamager() instanceof Player attacker)) {
             return;
         }
@@ -78,4 +86,4 @@ public final class StaffDamageService implements Listener {
 
         return Double.toString(amount);
     }
-    }
+}
