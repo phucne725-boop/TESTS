@@ -1,7 +1,7 @@
 package vn.phuc.pscore.moderation;
 
-import vn.phuc.pscore.database.DatabaseManager;
 import vn.phuc.pscore.database.DatabaseException;
+import vn.phuc.pscore.database.DatabaseManager;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -36,6 +36,7 @@ public final class PlayerBanRepository {
 
         try (Connection connection = database.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
+
             statement.setString(1, ban.playerId().toString());
             statement.setString(2, ban.playerName());
 
@@ -56,6 +57,7 @@ public final class PlayerBanRepository {
             }
 
             statement.executeUpdate();
+
         } catch (SQLException exception) {
             throw new DatabaseException(
                     "Could not save player ban.",
@@ -74,6 +76,7 @@ public final class PlayerBanRepository {
 
         try (Connection connection = database.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
+
             statement.setString(1, playerId.toString());
 
             try (ResultSet result = statement.executeQuery()) {
@@ -95,9 +98,58 @@ public final class PlayerBanRepository {
                         expiry
                 ));
             }
+
         } catch (SQLException exception) {
             throw new DatabaseException(
                     "Could not read player ban.",
+                    exception
+            );
+        }
+    }
+
+    /** Finds the most recent ban record for a stored player name. */
+    public Optional<PlayerBan> findByName(String playerName) {
+        if (playerName == null || playerName.isBlank()) {
+            return Optional.empty();
+        }
+
+        String sql = """
+                SELECT player_uuid, player_name, banned_by_uuid, banned_by_name,
+                       reason, created_at, expires_at
+                FROM player_bans
+                WHERE player_name = ? COLLATE NOCASE
+                ORDER BY created_at DESC
+                LIMIT 1
+                """;
+
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+
+            statement.setString(1, playerName.trim());
+
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    return Optional.empty();
+                }
+
+                String bannedBy = result.getString("banned_by_uuid");
+                long expiryValue = result.getLong("expires_at");
+                Long expiry = result.wasNull() ? null : expiryValue;
+
+                return Optional.of(new PlayerBan(
+                        UUID.fromString(result.getString("player_uuid")),
+                        result.getString("player_name"),
+                        bannedBy == null ? null : UUID.fromString(bannedBy),
+                        result.getString("banned_by_name"),
+                        result.getString("reason"),
+                        result.getLong("created_at"),
+                        expiry
+                ));
+            }
+
+        } catch (SQLException exception) {
+            throw new DatabaseException(
+                    "Could not find player ban by name.",
                     exception
             );
         }
@@ -108,8 +160,10 @@ public final class PlayerBanRepository {
              PreparedStatement statement = connection.prepareStatement(
                      "DELETE FROM player_bans WHERE player_uuid = ?"
              )) {
+
             statement.setString(1, playerId.toString());
             return statement.executeUpdate() > 0;
+
         } catch (SQLException exception) {
             throw new DatabaseException(
                     "Could not remove player ban.",
