@@ -36,6 +36,7 @@ public final class CombatTagListener
             "tphere",
             "stafftp",
             "stafftphere",
+            "ghost",
             "teleport"
     );
 
@@ -340,4 +341,4 @@ public final class CombatTagListener
         countdownService = null;
         plugin = null;
     }
-                }
+        }
