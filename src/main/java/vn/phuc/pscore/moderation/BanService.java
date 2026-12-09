@@ -1,16 +1,17 @@
 package vn.phuc.pscore.moderation;
 
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
-import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
 
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -38,9 +39,34 @@ public final class BanService implements Listener {
         repository.save(ban);
 
         Player online = Bukkit.getPlayer(ban.playerId());
+
         if (online != null && online.isOnline()) {
             online.kickPlayer(buildKickMessage(ban));
         }
+    }
+
+    /** Removes a ban by UUID. */
+    public Optional<PlayerBan> unban(UUID playerId) {
+        Optional<PlayerBan> existing = repository.find(playerId);
+
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+
+        return repository.delete(playerId)
+                ? existing
+                : Optional.empty();
+    }
+
+    /** Removes a ban by the player name stored when the ban was issued. */
+    public Optional<PlayerBan> unbanByName(String playerName) {
+        Optional<PlayerBan> existing = repository.findByName(playerName);
+
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+
+        return unban(existing.get().playerId());
     }
 
     public boolean unbanExpired(UUID playerId, long nowMillis) {
@@ -72,6 +98,7 @@ public final class BanService implements Listener {
                     AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
                     buildKickMessage(ban)
             );
+
         } catch (RuntimeException exception) {
             plugin.getLogger().severe(
                     "Could not validate ban for " + event.getName()
