@@ -53,16 +53,20 @@ commands:
     description: Thu hồi role của người chơi.
     usage: "/staffunrole <người chơi>"
 
+  tp:
+    description: Dịch chuyển quản trị tức thì đến người chơi.
+    usage: "/tp <người chơi>"
+
   tphere:
     description: Đưa người chơi đến vị trí của bạn.
     usage: "/tphere <người chơi>"
 
   stafftp:
-    description: Lệnh dịch chuyển dành cho Staff khi Staff Mode bật.
+    description: Dịch chuyển Staff tức thì đến người chơi.
     usage: "/stafftp <người chơi>"
 
   stafftphere:
-    description: Đưa người chơi đến vị trí của bạn khi Staff Mode bật.
+    description: Đưa người chơi đến vị trí của Staff tức thì.
     usage: "/stafftphere <người chơi>"
 
   ghost:
@@ -80,6 +84,18 @@ commands:
   staffoff:
     description: Tắt Staff Mode nhưng giữ nguyên role.
     usage: "/staffoff"
+
+  damage:
+    description: Nạp một đòn đánh cận chiến có sát thương tùy chọn.
+    usage: "/damage <sát thương>"
+
+  ban:
+    description: Cấm người chơi theo thời hạn và lý do.
+    usage: "/ban <người chơi> <thời hạn|vv> <lý do>"
+
+  sus:
+    description: Mở danh sách người chơi có dấu hiệu bất thường.
+    usage: "/sus [reload]"
 
   announce:
     description: Gửi thông báo toàn máy chủ.
@@ -232,4 +248,20 @@ permissions:
 
   pscore.staff.reset-account:
     description: Quyền đặt lại tài khoản người chơi.
+    default: false
+
+  pscore.staff.damage:
+    description: Quyền sử dụng cú đánh sát thương đặc biệt.
+    default: false
+
+  pscore.staff.ban:
+    description: Quyền ban người chơi được cấp riêng.
+    default: false
+
+  pscore.staff.sus:
+    description: Quyền xem và xử lý danh sách nghi vấn.
+    default: false
+
+  pscore.sus.bypass:
+    description: Không ghi nhận dấu hiệu nghi vấn cho người chơi này.
     default: false
