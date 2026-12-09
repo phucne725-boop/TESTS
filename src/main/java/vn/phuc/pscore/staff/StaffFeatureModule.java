@@ -1,73 +1,120 @@
 package vn.phuc.pscore.staff;
 
-import io.papermc.paper.command.brigadier.BasicCommand;
-import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.Bukkit;
-import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.util.Objects;
 
-/** Registers staff commands, Owner-only Staff Mode and role-gated staff utilities. */
+/** Registers staff commands, Owner-only Staff Mode and one-hit damage override. */
 public final class StaffFeatureModule implements PSCore.FeatureModule {
 
     private StaffModeService staffModeService;
+    private StaffDamageService damageService;
     private GhostStateService ghostStateService;
 
     @Override
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
-        RoleDisplayService roles = plugin.requireFeature(RoleDisplayService.class);
+
+        RoleDisplayService roles =
+                plugin.requireFeature(RoleDisplayService.class);
 
         staffModeService = new StaffModeService(roles);
         StaffModeAccess.bind(staffModeService);
-        Bukkit.getPluginManager().registerEvents(staffModeService, plugin);
+
+        Bukkit.getPluginManager().registerEvents(
+                staffModeService,
+                plugin
+        );
+
+        damageService = new StaffDamageService();
+
+        Bukkit.getPluginManager().registerEvents(
+                damageService,
+                plugin
+        );
 
         ghostStateService = new GhostStateService();
-        Bukkit.getPluginManager().registerEvents(ghostStateService, plugin);
 
-        register(plugin, "staffon", new StaffModeCommand(plugin, staffModeService, true));
-        register(plugin, "staffoff", new StaffModeCommand(plugin, staffModeService, false));
-        register(plugin, "announce", new AnnounceCommand(roles));
-        register(plugin, "invsee", new InvseeCommand(roles));
+        Bukkit.getPluginManager().registerEvents(
+                ghostStateService,
+                plugin
+        );
 
-        StaffTeleportCommand teleportCommand = new StaffTeleportCommand(roles);
-        plugin.registerCommand("tp", "Dịch chuyển quản trị đến người chơi.", new BasicCommand() {
-            @Override
-            public void execute(CommandSourceStack source, String[] args) {
-                teleportCommand.execute("tp", source.getSender(), args);
-            }
+        register(
+                plugin,
+                "staffon",
+                new StaffModeCommand(
+                        plugin,
+                        staffModeService,
+                        damageService,
+                        true
+                )
+        );
 
-            @Override
-            public java.util.Collection<String> suggest(
-                    CommandSourceStack source,
-                    String[] args
-            ) {
-                return teleportCommand.suggest("tp", source.getSender(), args);
-            }
-        });
+        register(
+                plugin,
+                "staffoff",
+                new StaffModeCommand(
+                        plugin,
+                        staffModeService,
+                        damageService,
+                        false
+                )
+        );
+
+        register(
+                plugin,
+                "announce",
+                new AnnounceCommand(roles)
+        );
+
+        register(
+                plugin,
+                "invsee",
+                new InvseeCommand(roles)
+        );
+
+        StaffTeleportCommand teleportCommand =
+                new StaffTeleportCommand(roles);
+
+        register(plugin, "tp", teleportCommand);
         register(plugin, "tphere", teleportCommand);
         register(plugin, "stafftp", teleportCommand);
         register(plugin, "stafftphere", teleportCommand);
-        register(plugin, "ghost", new GhostCommand(plugin, roles, ghostStateService));
-        register(plugin, "unghosts", new GhostCommand(plugin, roles, ghostStateService));
+
+        register(
+                plugin,
+                "ghost",
+                new GhostCommand(plugin, roles, ghostStateService)
+        );
+
+        register(
+                plugin,
+                "unghosts",
+                new GhostCommand(plugin, roles, ghostStateService)
+        );
+
+        StaffDamageCommand damageCommand =
+                new StaffDamageCommand(roles, damageService);
+
+        PluginCommand damage = requireCommand(plugin, "damage");
+
+        damage.setExecutor((sender, command, label, args) -> {
+            damageCommand.execute(sender, args);
+            return true;
+        });
+
+        damage.setTabCompleter(
+                (sender, command, alias, args) ->
+                        damageCommand.suggest(args)
+        );
 
         plugin.getLogger().info(
-                "Staff commands enabled: Owner Staff Mode, administrative teleport and Ghost."
+                "Staff commands enabled: Owner Staff Mode, administrative teleport, Ghost and one-hit damage."
         );
-    }
-
-    /** Admin/Owner have staff powers; other roles need the explicit permission. */
-    static boolean hasAccess(
-            CommandSender sender,
-            RoleDisplayService roles,
-            String permission
-    ) {
-        if (!(sender instanceof org.bukkit.entity.Player player)) {
-            return true;
-        }
-        return roles.isAdmin(player) || player.hasPermission(permission);
     }
 
     private void register(
@@ -75,28 +122,46 @@ public final class StaffFeatureModule implements PSCore.FeatureModule {
             String name,
             org.bukkit.command.CommandExecutor executor
     ) {
-        org.bukkit.command.PluginCommand command = plugin.getCommand(name);
-        if (command == null) {
-            throw new IllegalStateException(
-                    "Command '" + name + "' is missing from plugin.yml."
-            );
-        }
+        PluginCommand command = requireCommand(plugin, name);
+
         command.setExecutor(executor);
+
         if (executor instanceof org.bukkit.command.TabCompleter completer) {
             command.setTabCompleter(completer);
         }
     }
 
+    private PluginCommand requireCommand(
+            PSCore plugin,
+            String name
+    ) {
+        PluginCommand command = plugin.getCommand(name);
+
+        if (command == null) {
+            throw new IllegalStateException(
+                    "Command '" + name + "' is missing from plugin.yml."
+            );
+        }
+
+        return command;
+    }
+
     @Override
     public void disable() {
+        if (damageService != null) {
+            damageService.clearAll();
+            damageService = null;
+        }
+
         if (ghostStateService != null) {
             ghostStateService.restoreAll();
             ghostStateService = null;
         }
+
         if (staffModeService != null) {
             StaffModeAccess.unbind(staffModeService);
             staffModeService.clear();
             staffModeService = null;
         }
     }
-}
+    }
