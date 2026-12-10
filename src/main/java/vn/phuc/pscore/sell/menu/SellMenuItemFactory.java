@@ -5,8 +5,6 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import vn.phuc.pscore.economy.Money;
-import vn.phuc.pscore.sell.SellPriceEntry;
 import vn.phuc.pscore.sell.SellQuote;
 
 import java.util.ArrayList;
@@ -35,32 +33,12 @@ public final class SellMenuItemFactory {
         meta.displayName(LEGACY.deserialize(name));
 
         if (lore != null && !lore.isEmpty()) {
-            meta.lore(lore.stream()
-                    .map(LEGACY::deserialize)
-                    .toList());
+            meta.lore(
+                    lore.stream()
+                            .map(LEGACY::deserialize)
+                            .toList()
+            );
         }
-
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    public static ItemStack sellable(SellPriceEntry entry) {
-        ItemStack item = new ItemStack(entry.getMaterial());
-        ItemMeta meta = item.getItemMeta();
-
-        if (meta == null) {
-            return item;
-        }
-
-        meta.displayName(LEGACY.deserialize(
-                "§f" + SellMenuText.materialName(entry.getMaterial())
-        ));
-
-        meta.lore(List.of(
-                LEGACY.deserialize("§7Giá mỗi vật phẩm: §a"
-                        + SellMenuText.money(entry.getUnitPrice())),
-                LEGACY.deserialize("§eNhấn để chọn số lượng trong túi")
-        ));
 
         item.setItemMeta(meta);
         return item;
@@ -69,23 +47,40 @@ public final class SellMenuItemFactory {
     public static ItemStack quote(SellQuote quote) {
         List<Component> lore = new ArrayList<>();
 
-        quote.getLines().forEach(line -> lore.add(
-                LEGACY.deserialize(
-                        "§7" + SellMenuText.materialName(line.getMaterial())
-                                + " x" + line.getAmount()
-                                + " §8| §a"
-                                + SellMenuText.money(line.getTotalPrice())
+        quote.getLines().forEach(line ->
+                lore.add(
+                        LEGACY.deserialize(
+                                "§7"
+                                        + SellMenuText.materialName(
+                                                line.getMaterial()
+                                        )
+                                        + " x"
+                                        + line.getAmount()
+                                        + " §8| §a"
+                                        + SellMenuText.money(
+                                                line.getTotalPrice()
+                                        )
+                        )
                 )
-        ));
+        );
 
-        lore.add(LEGACY.deserialize("§7Tổng nhận: §a"
-                + SellMenuText.money(quote.getTotalPrice())));
+        lore.add(
+                LEGACY.deserialize(
+                        "§7Tổng nhận: §a"
+                                + SellMenuText.money(
+                                        quote.getTotalPrice()
+                                )
+                )
+        );
 
         ItemStack item = new ItemStack(Material.GOLD_INGOT);
         ItemMeta meta = item.getItemMeta();
 
         if (meta != null) {
-            meta.displayName(LEGACY.deserialize("§aXác nhận bán"));
+            meta.displayName(
+                    LEGACY.deserialize("§aBáo giá bán")
+            );
+
             meta.lore(lore);
             item.setItemMeta(meta);
         }
