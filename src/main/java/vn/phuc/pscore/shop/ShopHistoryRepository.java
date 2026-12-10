@@ -1,5 +1,6 @@
 package vn.phuc.pscore.shop;
 
+import org.bukkit.Material;
 import vn.phuc.pscore.database.DatabaseManager;
 
 import java.sql.Connection;
@@ -7,12 +8,18 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 public final class ShopHistoryRepository {
+
+    private static final DateTimeFormatter DISPLAY_TIME =
+            DateTimeFormatter.ofPattern("dd/MM HH:mm")
+                    .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private final DatabaseManager database;
 
@@ -26,7 +33,7 @@ public final class ShopHistoryRepository {
     public void record(
             UUID playerId,
             String playerName,
-            org.bukkit.Material material,
+            Material material,
             int amount,
             long unitPrice
     ) {
@@ -51,14 +58,8 @@ public final class ShopHistoryRepository {
         );
 
         UUID purchaseId = UUID.randomUUID();
+        long createdAt = Instant.now().getEpochSecond();
 
-        long createdAtSeconds = Instant.now().getEpochSecond();
-        long createdAtMillis = createdAtSeconds * 1000L;
-
-        /*
-         * Ghi lịch sử Shop cũ và History chung trong cùng transaction.
-         * Nếu một trong hai câu lệnh lỗi, cả hai đều rollback.
-         */
         database.getTransactions().execute(connection -> {
             insertLegacyHistory(
                     connection,
@@ -69,7 +70,7 @@ public final class ShopHistoryRepository {
                     amount,
                     unitPrice,
                     total,
-                    createdAtSeconds
+                    createdAt
             );
 
             insertUnifiedHistory(
@@ -79,7 +80,7 @@ public final class ShopHistoryRepository {
                     material,
                     amount,
                     total,
-                    createdAtMillis
+                    createdAt * 1000L
             );
 
             return null;
@@ -91,7 +92,7 @@ public final class ShopHistoryRepository {
             UUID purchaseId,
             UUID playerId,
             String playerName,
-            org.bukkit.Material material,
+            Material material,
             int amount,
             long unitPrice,
             long total,
@@ -113,6 +114,7 @@ public final class ShopHistoryRepository {
 
         try (PreparedStatement statement =
                      connection.prepareStatement(sql)) {
+
             statement.setString(1, purchaseId.toString());
             statement.setString(2, playerId.toString());
             statement.setString(3, playerName);
@@ -129,7 +131,7 @@ public final class ShopHistoryRepository {
             Connection connection,
             UUID purchaseId,
             UUID playerId,
-            org.bukkit.Material material,
+            Material material,
             int amount,
             long total,
             long occurredAt
@@ -149,6 +151,7 @@ public final class ShopHistoryRepository {
 
         try (PreparedStatement statement =
                      connection.prepareStatement(sql)) {
+
             statement.setString(1, purchaseId.toString());
             statement.setString(2, playerId.toString());
             statement.setString(3, "Mua vật phẩm trong Shop");
@@ -164,10 +167,7 @@ public final class ShopHistoryRepository {
         }
     }
 
-    public List<String> recent(
-            UUID playerId,
-            int limit
-    ) {
+    public List<String> recent(UUID playerId, int limit) {
         Objects.requireNonNull(playerId, "playerId");
 
         String sql = """
@@ -192,6 +192,8 @@ public final class ShopHistoryRepository {
 
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
+                    long timestamp = result.getLong("created_at");
+
                     rows.add(
                             result.getInt("amount")
                                     + "x "
@@ -199,8 +201,8 @@ public final class ShopHistoryRepository {
                                     + " - "
                                     + result.getLong("total_price")
                                     + "$ - "
-                                    + Instant.ofEpochSecond(
-                                            result.getLong("created_at")
+                                    + DISPLAY_TIME.format(
+                                            Instant.ofEpochSecond(timestamp)
                                     )
                     );
                 }
@@ -215,4 +217,4 @@ public final class ShopHistoryRepository {
             );
         }
     }
-            }
+}
