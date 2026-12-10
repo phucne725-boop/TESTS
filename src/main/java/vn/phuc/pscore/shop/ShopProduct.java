@@ -23,33 +23,28 @@ public final class ShopProduct {
             ShopPricingPolicy pricingPolicy
     ) {
         this.id = requireText(id, "id");
-        this.category = Objects.requireNonNull(category);
-        this.material = Objects.requireNonNull(material);
+        this.category = Objects.requireNonNull(category, "category");
+        this.material = Objects.requireNonNull(material, "material");
         this.displayName = requireText(displayName, "displayName");
-        this.sellPrice = Objects.requireNonNull(sellPrice);
+        this.sellPrice = Objects.requireNonNull(sellPrice, "sellPrice");
+        Objects.requireNonNull(pricingPolicy, "pricingPolicy");
 
-        Objects.requireNonNull(pricingPolicy);
-
-        if (material.isAir()) {
+        if (!material.isItem() || material.isAir()) {
             throw new IllegalArgumentException(
-                    "AIR cannot be a shop product."
+                    "Invalid shop item: " + material
             );
         }
 
         if (sellPrice.isZero()) {
             throw new IllegalArgumentException(
-                    "A shop product needs a configured sell price."
+                    "A shop product needs a sell price."
             );
         }
 
-        this.buyPrice =
-                pricingPolicy.calculateBuyPrice(sellPrice);
+        this.buyPrice = pricingPolicy.calculateBuyPrice(sellPrice);
     }
 
-    private static String requireText(
-            String value,
-            String field
-    ) {
+    private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(
                     field + " cannot be blank."
