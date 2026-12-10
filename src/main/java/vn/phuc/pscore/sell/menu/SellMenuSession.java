@@ -1,20 +1,20 @@
 package vn.phuc.pscore.sell.menu;
 
-import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 
-import java.util.Collections;
-import java.util.EnumMap;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 public final class SellMenuSession {
 
     private final UUID playerId;
-    private final Map<Material, Integer> selected =
-            new EnumMap<>(Material.class);
+    private SellMenuType type = SellMenuType.DEPOSIT;
 
-    private int page;
-    private SellMenuType type = SellMenuType.LIST;
+    private final List<ItemStack> pendingItems =
+            new ArrayList<>();
+
+    private boolean transitioning;
 
     public SellMenuSession(UUID playerId) {
         this.playerId = playerId;
@@ -24,46 +24,49 @@ public final class SellMenuSession {
         return playerId;
     }
 
-    public int getPage() {
-        return page;
-    }
-
-    public void setPage(int page) {
-        this.page = Math.max(0, page);
-    }
-
-    public void nextPage(int totalPages) {
-        if (page + 1 < totalPages) {
-            page++;
-        }
-    }
-
-    public void previousPage() {
-        page = Math.max(0, page - 1);
-    }
-
     public SellMenuType getType() {
         return type;
     }
 
-    public void setType(SellMenuType type) {
-        this.type = type;
+    public void setType(SellMenuType value) {
+        type = value;
     }
 
-    public void select(Material material, int amount) {
-        if (material == null || material.isAir() || amount <= 0) {
-            return;
+    public List<ItemStack> getPendingItems() {
+        return pendingItems.stream()
+                .map(ItemStack::clone)
+                .toList();
+    }
+
+    public void setPendingItems(List<ItemStack> items) {
+        pendingItems.clear();
+
+        if (items != null) {
+            for (ItemStack item : items) {
+                if (item != null
+                        && !item.getType().isAir()
+                        && item.getAmount() > 0) {
+                    pendingItems.add(item.clone());
+                }
+            }
         }
-        selected.put(material, amount);
     }
 
-    public Map<Material, Integer> getSelected() {
-        return Collections.unmodifiableMap(
-                new EnumMap<>(selected)
-        );
+    public List<ItemStack> takePendingItems() {
+        List<ItemStack> copy = getPendingItems();
+        pendingItems.clear();
+        return copy;
     }
 
-    public void clearSelection() {
-        selected.clear();
+    public boolean hasPendingItems() {
+        return !pendingItems.isEmpty();
+    }
+
+    public boolean isTransitioning() {
+        return transitioning;
+    }
+
+    public void setTransitioning(boolean value) {
+        transitioning = value;
     }
 }
