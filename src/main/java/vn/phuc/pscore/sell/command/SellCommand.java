@@ -8,6 +8,7 @@ import vn.phuc.pscore.sell.menu.SellMenuController;
 
 import java.util.Objects;
 
+/** Opens the deposit-style Sell GUI. Items must be placed into the GUI. */
 public final class SellCommand implements CommandExecutor {
 
     private final SellMenuController menu;
