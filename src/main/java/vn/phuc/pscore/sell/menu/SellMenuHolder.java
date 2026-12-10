@@ -12,12 +12,16 @@ public final class SellMenuHolder implements InventoryHolder {
 
     private final UUID playerId;
     private final SellMenuType type;
+
     private final Map<Integer, SellMenuAction> actions =
             new HashMap<>();
 
     private Inventory inventory;
 
-    public SellMenuHolder(UUID playerId, SellMenuType type) {
+    public SellMenuHolder(
+            UUID playerId,
+            SellMenuType type
+    ) {
         this.playerId = playerId;
         this.type = type;
     }
@@ -30,8 +34,8 @@ public final class SellMenuHolder implements InventoryHolder {
         return type;
     }
 
-    public void bind(Inventory inventory) {
-        this.inventory = inventory;
+    public void bind(Inventory value) {
+        inventory = value;
     }
 
     @Override
