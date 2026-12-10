@@ -13,8 +13,8 @@ public final class SellMenuText {
 
     public static String title(SellMenuType type) {
         return type == SellMenuType.CONFIRM
-                ? "§8Xác nhận bán"
-                : "§8Cửa hàng bán vật phẩm";
+                ? "§8PS-Smp » Xác nhận bán"
+                : "§8PS-Smp » Bỏ vật phẩm để bán";
     }
 
     public static String materialName(Material material) {
@@ -29,8 +29,11 @@ public final class SellMenuText {
                 result.append(' ');
             }
 
-            result.append(Character.toUpperCase(word.charAt(0)))
-                    .append(word.substring(1));
+            if (!word.isEmpty()) {
+                result.append(
+                        Character.toUpperCase(word.charAt(0))
+                ).append(word.substring(1));
+            }
         }
 
         return result.toString();
@@ -38,10 +41,5 @@ public final class SellMenuText {
 
     public static String money(Money money) {
         return MoneyFormatter.format(money);
-    }
-
-    public static String page(int current, int total) {
-        return "§7Trang: §f" + (current + 1) + "§7/§f"
-                + Math.max(1, total);
     }
 }
