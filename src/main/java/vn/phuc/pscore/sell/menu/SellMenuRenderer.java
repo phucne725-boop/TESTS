@@ -4,93 +4,98 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import vn.phuc.pscore.economy.MoneyFormatter;
+import org.bukkit.inventory.ItemStack;
 import vn.phuc.pscore.sell.SellPriceCatalog;
-import vn.phuc.pscore.sell.SellPriceEntry;
 import vn.phuc.pscore.sell.SellQuote;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 public final class SellMenuRenderer {
 
     private final SellPriceCatalog catalog;
 
     public SellMenuRenderer(SellPriceCatalog catalog) {
-        this.catalog = catalog;
+        this.catalog = Objects.requireNonNull(catalog);
     }
 
-    public Inventory renderList(
+    public Inventory renderDeposit(
             Player player,
             SellMenuSession session
     ) {
         SellMenuHolder holder = new SellMenuHolder(
                 player.getUniqueId(),
-                SellMenuType.LIST
+                SellMenuType.DEPOSIT
         );
 
         Inventory inventory = Bukkit.createInventory(
                 holder,
-                SellMenuSettings.LIST_SIZE,
-                SellMenuText.title(SellMenuType.LIST)
+                SellMenuSettings.INVENTORY_SIZE,
+                SellMenuText.title(SellMenuType.DEPOSIT)
         );
+
         holder.bind(inventory);
 
-        List<SellPriceEntry> entries = catalog.getAll().stream()
-                .filter(SellPriceEntry::isSellable)
-                .toList();
+        for (int slot = SellMenuSettings.DEPOSIT_SLOT_COUNT;
+             slot < SellMenuSettings.INVENTORY_SIZE;
+             slot++) {
 
-        int start = session.getPage() * SellMenuSettings.PAGE_SIZE;
-        int end = Math.min(start + SellMenuSettings.PAGE_SIZE,
-                entries.size());
-
-        for (int index = start; index < end; index++) {
-            SellPriceEntry entry = entries.get(index);
-            int slot = index - start;
-
-            inventory.setItem(slot,
-                    SellMenuItemFactory.sellable(entry));
-            holder.setAction(slot, SellMenuAction.SELECT_ITEM);
+            inventory.setItem(
+                    slot,
+                    SellMenuItemFactory.button(
+                            Material.GRAY_STAINED_GLASS_PANE,
+                            "§r ",
+                            List.of()
+                    )
+            );
         }
 
-        inventory.setItem(SellMenuSettings.PREVIOUS_SLOT,
+        inventory.setItem(
+                SellMenuSettings.RETURN_SLOT,
                 SellMenuItemFactory.button(
-                        Material.ARROW,
-                        "§eTrang trước",
-                        List.of()
-                ));
-        holder.setAction(
-                SellMenuSettings.PREVIOUS_SLOT,
-                SellMenuAction.PREVIOUS_PAGE
+                        Material.CHEST,
+                        "§eLấy vật phẩm ra",
+                        List.of(
+                                "§7Đưa toàn bộ vật phẩm về túi đồ"
+                        )
+                )
         );
 
-        inventory.setItem(SellMenuSettings.PREVIEW_SLOT,
+        holder.setAction(
+                SellMenuSettings.RETURN_SLOT,
+                SellMenuAction.RETURN_ITEMS
+        );
+
+        inventory.setItem(
+                SellMenuSettings.PREVIEW_SLOT,
                 SellMenuItemFactory.button(
-                        Material.EMERALD,
-                        "§aXem và xác nhận bán",
-                        List.of("§7Vật phẩm đã chọn: §f"
-                                + session.getSelected().size())
-                ));
+                        Material.GOLD_INGOT,
+                        "§aXem báo giá",
+                        List.of(
+                                "§7Kiểm tra các vật phẩm đã bỏ vào"
+                        )
+                )
+        );
+
         holder.setAction(
                 SellMenuSettings.PREVIEW_SLOT,
                 SellMenuAction.PREVIEW
         );
 
-        inventory.setItem(SellMenuSettings.NEXT_SLOT,
+        inventory.setItem(
+                SellMenuSettings.CLOSE_SLOT,
                 SellMenuItemFactory.button(
-                        Material.ARROW,
-                        "§eTrang tiếp",
-                        List.of(SellMenuText.page(
-                                session.getPage(),
-                                (int) Math.ceil(
-                                        entries.size()
-                                                / (double) SellMenuSettings.PAGE_SIZE
-                                )
-                        ))
-                ));
+                        Material.BARRIER,
+                        "§cĐóng",
+                        List.of(
+                                "§7Vật phẩm sẽ được trả về túi"
+                        )
+                )
+        );
+
         holder.setAction(
-                SellMenuSettings.NEXT_SLOT,
-                SellMenuAction.NEXT_PAGE
+                SellMenuSettings.CLOSE_SLOT,
+                SellMenuAction.CLOSE
         );
 
         return inventory;
@@ -108,31 +113,57 @@ public final class SellMenuRenderer {
 
         Inventory inventory = Bukkit.createInventory(
                 holder,
-                SellMenuSettings.CONFIRM_SIZE,
+                SellMenuSettings.INVENTORY_SIZE,
                 SellMenuText.title(SellMenuType.CONFIRM)
         );
+
         holder.bind(inventory);
 
-        inventory.setItem(13, SellMenuItemFactory.quote(quote));
+        ItemStack filler = SellMenuItemFactory.button(
+                Material.GRAY_STAINED_GLASS_PANE,
+                "§r ",
+                List.of()
+        );
 
-        inventory.setItem(SellMenuSettings.CONFIRM_SLOT,
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            inventory.setItem(slot, filler.clone());
+        }
+
+        inventory.setItem(
+                13,
+                SellMenuItemFactory.quote(quote)
+        );
+
+        inventory.setItem(
+                SellMenuSettings.CONFIRM_SLOT,
                 SellMenuItemFactory.button(
                         Material.LIME_CONCRETE,
-                        "§aXác nhận",
-                        List.of("§7Nhận: §a"
-                                + MoneyFormatter.format(quote.getTotalPrice()))
-                ));
+                        "§aXÁC NHẬN BÁN",
+                        List.of(
+                                "§7Nhận: §a"
+                                        + SellMenuText.money(
+                                                quote.getTotalPrice()
+                                        )
+                        )
+                )
+        );
+
         holder.setAction(
                 SellMenuSettings.CONFIRM_SLOT,
                 SellMenuAction.CONFIRM
         );
 
-        inventory.setItem(SellMenuSettings.CANCEL_SLOT,
+        inventory.setItem(
+                SellMenuSettings.CANCEL_SLOT,
                 SellMenuItemFactory.button(
                         Material.RED_CONCRETE,
-                        "§cHủy",
-                        List.of("§7Quay lại danh sách")
-                ));
+                        "§cQUAY LẠI",
+                        List.of(
+                                "§7Tiếp tục chỉnh vật phẩm"
+                        )
+                )
+        );
+
         holder.setAction(
                 SellMenuSettings.CANCEL_SLOT,
                 SellMenuAction.CANCEL
@@ -140,4 +171,8 @@ public final class SellMenuRenderer {
 
         return inventory;
     }
-                          }
+
+    public SellPriceCatalog getCatalog() {
+        return catalog;
+    }
+}
