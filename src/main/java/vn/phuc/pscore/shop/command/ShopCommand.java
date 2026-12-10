@@ -24,7 +24,12 @@ public final class ShopCommand implements CommandExecutor {
             String[] args
     ) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
+            sender.sendMessage("§cLệnh này chỉ dành cho người chơi.");
+            return true;
+        }
+
+        if (args.length != 0) {
+            player.sendMessage("§cCách dùng: /shop");
             return true;
         }
 
