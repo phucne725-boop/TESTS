@@ -15,10 +15,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
 
-/** Builds Shop products only from configured, enabled Sell prices. */
+/** Creates Shop products from enabled entries in sell-prices.yml/database. */
 public final class ShopProductCatalog {
 
-    private static final List<Material> PVP_CRYSTAL_ORDER = List.of(
+    private static final List<Material> PVP_ORDER = List.of(
             Material.OBSIDIAN,
             Material.END_CRYSTAL,
             Material.RESPAWN_ANCHOR,
@@ -26,17 +26,69 @@ public final class ShopProductCatalog {
             Material.GOLDEN_APPLE,
             Material.ENDER_PEARL,
             Material.TOTEM_OF_UNDYING,
-            Material.EXPERIENCE_BOTTLE,
-            Material.SHIELD
+            Material.SHIELD,
+            Material.CRYING_OBSIDIAN
     );
 
-    // Only fish that can actually be eaten are placed in Food.
-    private static final List<Material> FOOD_FISH_ORDER = List.of(
-            Material.COD,
-            Material.SALMON,
+    private static final List<Material> NETHER_ORDER = List.of(
+            Material.BLAZE_ROD,
+            Material.NETHER_WART,
+            Material.MAGMA_CREAM,
+            Material.GLOWSTONE_DUST,
+            Material.GHAST_TEAR,
+            Material.QUARTZ,
+            Material.NETHERRACK,
+            Material.MAGMA_BLOCK,
+            Material.GLOWSTONE
+    );
+
+    private static final List<Material> GEAR_ORDER = List.of(
+            Material.TOTEM_OF_UNDYING,
+            Material.SHIELD,
+            Material.ELYTRA,
+            Material.BOW,
+            Material.CROSSBOW,
+            Material.TRIDENT,
+            Material.MACE,
+            Material.NETHERITE_INGOT,
+            Material.NETHERITE_SCRAP
+    );
+
+    // Food contains fish and light foods, not beef or chicken.
+    private static final List<Material> FOOD_ORDER = List.of(
+            Material.BAKED_POTATO,
+            Material.SWEET_BERRIES,
+            Material.MELON_SLICE,
+            Material.CARROT,
+            Material.APPLE,
             Material.COOKED_COD,
             Material.COOKED_SALMON,
-            Material.PUFFERFISH
+            Material.GOLDEN_CARROT,
+            Material.GOLDEN_APPLE
+    );
+
+    private static final List<Material> END_ORDER = List.of(
+            Material.ENDER_CHEST,
+            Material.ENDER_PEARL,
+            Material.END_STONE,
+            Material.END_CRYSTAL,
+            Material.END_ROD,
+            Material.ENDER_EYE,
+            Material.CHORUS_FLOWER,
+            Material.CHORUS_FRUIT,
+            Material.PURPUR_BLOCK
+    );
+
+    private static final List<Material> QUICK_BUY_ORDER = List.of(
+            Material.OBSIDIAN,
+            Material.END_CRYSTAL,
+            Material.GOLDEN_APPLE,
+            Material.ENDER_PEARL,
+            Material.TOTEM_OF_UNDYING,
+            Material.SHIELD,
+            Material.CRYING_OBSIDIAN,
+            Material.RESPAWN_ANCHOR,
+            Material.GLOWSTONE
     );
 
     private final SellPriceCatalog sellPrices;
@@ -54,31 +106,24 @@ public final class ShopProductCatalog {
 
         Map<Material, SellPriceEntry> configured = configuredPrices();
 
-        if (category == ShopCategory.PVP_CRYSTAL) {
-            return productsInOrder(
-                    PVP_CRYSTAL_ORDER,
-                    configured,
-                    category
-            );
-        }
+        List<Material> order = switch (category) {
+            case PVP_CRYSTAL -> PVP_ORDER;
+            case NETHER -> NETHER_ORDER;
+            case GEAR -> GEAR_ORDER;
+            case FOOD -> FOOD_ORDER;
+            case END -> END_ORDER;
+            case QUICK_BUY -> QUICK_BUY_ORDER;
+        };
 
-        if (category == ShopCategory.FOOD) {
-            return productsInOrder(
-                    FOOD_FISH_ORDER,
-                    configured,
-                    category
-            );
-        }
+        return productsInOrder(order, configured, category);
+    }
 
-        if (category == ShopCategory.QUICK_BUY) {
-            return quickBuyProducts(configured);
-        }
-
+    public List<ShopProduct> getAll() {
         List<ShopProduct> products = new ArrayList<>();
 
-        for (SellPriceEntry entry : configured.values()) {
-            if (classify(entry.getMaterial()) == category) {
-                products.add(create(entry, category));
+        for (ShopCategory category : ShopCategory.values()) {
+            if (category != ShopCategory.QUICK_BUY) {
+                products.addAll(get(category));
             }
         }
 
@@ -109,7 +154,7 @@ public final class ShopProductCatalog {
             Map<Material, SellPriceEntry> configured,
             ShopCategory category
     ) {
-        List<ShopProduct> products = new ArrayList<>();
+        List<ShopProduct> products = new ArrayList<>(order.size());
 
         for (Material material : order) {
             SellPriceEntry entry = configured.get(material);
@@ -118,29 +163,6 @@ public final class ShopProductCatalog {
                 products.add(create(entry, category));
             }
         }
-
-        return List.copyOf(products);
-    }
-
-    private List<ShopProduct> quickBuyProducts(
-            Map<Material, SellPriceEntry> configured
-    ) {
-        List<ShopProduct> products = new ArrayList<>();
-
-        for (SellPriceEntry entry : configured.values()) {
-            ShopCategory actualCategory =
-                    classify(entry.getMaterial());
-
-            if (actualCategory != null) {
-                products.add(
-                        create(entry, ShopCategory.QUICK_BUY)
-                );
-            }
-        }
-
-        products.sort(
-                Comparator.comparing(ShopProduct::getDisplayName)
-        );
 
         return List.copyOf(products);
     }
@@ -162,49 +184,13 @@ public final class ShopProductCatalog {
         );
     }
 
-    private ShopCategory classify(Material material) {
-        if (PVP_CRYSTAL_ORDER.contains(material)) {
-            return ShopCategory.PVP_CRYSTAL;
-        }
-
-        String name = material.name();
-
-        if (name.contains("NETHER")
-                || name.contains("BASALT")
-                || name.contains("BLACKSTONE")
-                || name.contains("CRIMSON")
-                || name.contains("WARPED")
-                || name.contains("GLOWSTONE")
-                || name.contains("MAGMA")
-                || name.contains("SOUL_")) {
-            return ShopCategory.NETHER;
-        }
-
-        if (name.contains("END_")
-                || name.startsWith("ENDER_")
-                || name.startsWith("PURPUR")
-                || name.contains("CHORUS")
-                || name.contains("SHULKER")
-                || name.contains("ELYTRA")
-                || name.contains("DRAGON")) {
-            return ShopCategory.END;
-        }
-
-        if (FOOD_FISH_ORDER.contains(material)) {
-            return ShopCategory.FOOD;
-        }
-
-        return null;
-    }
-
     private String niceName(Material material) {
-        String[] words = material.name()
-                .toLowerCase(Locale.ROOT)
-                .split("_");
-
         StringJoiner joiner = new StringJoiner(" ");
 
-        for (String word : words) {
+        for (String word : material.name()
+                .toLowerCase(Locale.ROOT)
+                .split("_")) {
+
             if (!word.isEmpty()) {
                 joiner.add(
                         Character.toUpperCase(word.charAt(0))
@@ -215,4 +201,4 @@ public final class ShopProductCatalog {
 
         return joiner.toString();
     }
-            }
+                }
