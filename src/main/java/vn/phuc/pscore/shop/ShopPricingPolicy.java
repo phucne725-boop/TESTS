@@ -4,31 +4,34 @@ import vn.phuc.pscore.economy.Money;
 
 import java.util.Objects;
 
+/** Shop purchase price is 110% of the configured sell price, rounded up. */
 public final class ShopPricingPolicy {
 
-    private static final long PRICE_PERCENT = 110L;
+    private static final long BUY_PERCENT = 110L;
     private static final long BASE_PERCENT = 100L;
 
-    /**
-     * Giá shop bằng 110% giá bán lại.
-     * Kết quả được làm tròn lên đến đơn vị tiền nguyên.
-     */
     public Money calculateBuyPrice(Money sellPrice) {
-        Objects.requireNonNull(sellPrice);
+        Objects.requireNonNull(sellPrice, "sellPrice");
 
         long base = sellPrice.getAmount();
+
+        if (base < 0) {
+            throw new IllegalArgumentException(
+                    "Sell price cannot be negative."
+            );
+        }
 
         if (base == 0) {
             return Money.ZERO;
         }
 
-        long multiplied = Math.multiplyExact(
+        long numerator = Math.multiplyExact(
                 base,
-                PRICE_PERCENT
+                BUY_PERCENT
         );
 
         long roundedUp = Math.addExact(
-                multiplied,
+                numerator,
                 BASE_PERCENT - 1
         ) / BASE_PERCENT;
 
