@@ -5,6 +5,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
@@ -17,16 +18,17 @@ import vn.phuc.pscore.history.HistoryCategory;
 import vn.phuc.pscore.history.HistoryService;
 import vn.phuc.pscore.sell.SellPriceCatalog;
 import vn.phuc.pscore.sell.SellQuote;
-import vn.phuc.pscore.sell.SellQuoteLine;
 import vn.phuc.pscore.sell.SellQuoteService;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
+/** Players place actual inventory items into this GUI before selling them. */
 public final class SellMenuController implements Listener {
 
     private final SellPriceCatalog catalog;
@@ -59,38 +61,97 @@ public final class SellMenuController implements Listener {
                 new SellMenuSession(player.getUniqueId());
 
         sessions.put(player.getUniqueId(), session);
-        showList(player, session);
+        showDeposit(player, session, List.of());
     }
 
-    private void showList(
+    private void showDeposit(
             Player player,
-            SellMenuSession session
+            SellMenuSession session,
+            List<ItemStack> restoreItems
     ) {
-        session.setType(SellMenuType.LIST);
-        player.openInventory(
-                renderer.renderList(player, session)
+        session.setType(SellMenuType.DEPOSIT);
+
+        Inventory inventory = renderer.renderDeposit(
+                player,
+                session
         );
+
+        int slot = 0;
+
+        if (restoreItems != null) {
+            for (ItemStack item : restoreItems) {
+                if (item == null || item.getType().isAir()) {
+                    continue;
+                }
+
+                while (slot < SellMenuSettings.DEPOSIT_SLOT_COUNT
+                        && inventory.getItem(slot) != null) {
+                    slot++;
+                }
+
+                if (slot >= SellMenuSettings.DEPOSIT_SLOT_COUNT) {
+                    returnItems(player, List.of(item));
+                } else {
+                    inventory.setItem(slot++, item.clone());
+                }
+            }
+        }
+
+        boolean replacingSellMenu =
+                player.getOpenInventory()
+                        .getTopInventory()
+                        .getHolder() instanceof SellMenuHolder;
+
+        session.setTransitioning(replacingSellMenu);
+        player.openInventory(inventory);
     }
 
     private void showConfirm(
             Player player,
             SellMenuSession session
     ) {
+        Inventory current = player.getOpenInventory().getTopInventory();
+        List<ItemStack> items = collectDeposit(current);
+
+        if (items.isEmpty()) {
+            player.sendMessage(
+                    "§cBạn hãy bỏ vật phẩm vào khung bán trước."
+            );
+            return;
+        }
+
         try {
             SellQuote quote = quotes.createQuote(
-                    session.getSelected()
+                    toAmounts(items)
             );
 
+            for (ItemStack item : items) {
+                if (catalog.getSellPrice(item.getType()).isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Vật phẩm "
+                                    + item.getType().name()
+                                    + " không có giá bán."
+                    );
+                }
+            }
+
+            session.setPendingItems(items);
+            clearDeposit(current);
             session.setType(SellMenuType.CONFIRM);
+            session.setTransitioning(true);
 
             player.openInventory(
-                    renderer.renderConfirm(player, session, quote)
+                    renderer.renderConfirm(
+                            player,
+                            session,
+                            quote
+                    )
             );
+
         } catch (IllegalArgumentException exception) {
             player.sendMessage(
-                    "§cBạn chưa chọn vật phẩm có thể bán."
+                    "§cKhông thể bán: " + exception.getMessage()
             );
-            showList(player, session);
         }
     }
 
@@ -101,12 +162,9 @@ public final class SellMenuController implements Listener {
             return;
         }
 
-        event.setCancelled(true);
-
         if (!(event.getWhoClicked() instanceof Player player)
-                || !holder.getPlayerId().equals(player.getUniqueId())
-                || event.getClickedInventory()
-                != event.getView().getTopInventory()) {
+                || !holder.getPlayerId().equals(player.getUniqueId())) {
+            event.setCancelled(true);
             return;
         }
 
@@ -115,130 +173,127 @@ public final class SellMenuController implements Listener {
         );
 
         if (session == null) {
+            event.setCancelled(true);
             return;
         }
 
-        holder.getAction(event.getRawSlot()).ifPresent(action ->
-                handle(
-                        player,
-                        session,
-                        action,
-                        event.getRawSlot()
-                )
-        );
+        Inventory top = event.getView().getTopInventory();
+
+        if (event.getClickedInventory() == top) {
+            int rawSlot = event.getRawSlot();
+
+            if (holder.getType() == SellMenuType.DEPOSIT
+                    && SellMenuLayout.isDepositSlot(rawSlot)) {
+                // Allow normal cursor placement/removal in deposit slots.
+                return;
+            }
+
+            event.setCancelled(true);
+
+            holder.getAction(rawSlot).ifPresent(action ->
+                    handle(player, session, action)
+            );
+
+            return;
+        }
+
+        if (event.getClickedInventory() instanceof PlayerInventory
+                && holder.getType() == SellMenuType.DEPOSIT
+                && event.isShiftClick()) {
+            event.setCancelled(true);
+            moveShiftClickedStack(
+                    player,
+                    top,
+                    event.getSlot()
+            );
+            return;
+        }
+
+        if (holder.getType() == SellMenuType.CONFIRM) {
+            event.setCancelled(true);
+        }
     }
 
     private void handle(
             Player player,
             SellMenuSession session,
-            SellMenuAction action,
-            int slot
+            SellMenuAction action
     ) {
         switch (action) {
-            case SELECT_ITEM -> selectItem(
-                    player,
-                    session,
-                    slot
-            );
-
-            case PREVIOUS_PAGE -> {
-                session.previousPage();
-                showList(player, session);
-            }
-
-            case NEXT_PAGE -> {
-                int pages = Math.max(
-                        1,
-                        (int) Math.ceil(
-                                catalog.getAll().stream()
-                                        .filter(entry -> entry.isSellable())
-                                        .count()
-                                        / (double) SellMenuSettings.PAGE_SIZE
-                        )
-                );
-
-                session.nextPage(pages);
-                showList(player, session);
-            }
-
             case PREVIEW -> showConfirm(player, session);
 
             case CONFIRM -> confirm(player, session);
 
-            case CANCEL -> showList(player, session);
+            case CANCEL -> showDeposit(
+                    player,
+                    session,
+                    session.takePendingItems()
+            );
+
+            case RETURN_ITEMS -> {
+                Inventory top = player.getOpenInventory().getTopInventory();
+                List<ItemStack> items = collectDeposit(top);
+
+                clearDeposit(top);
+                sessions.remove(player.getUniqueId());
+                player.closeInventory();
+
+                returnItems(player, items);
+
+                player.sendMessage(
+                        "§aĐã trả vật phẩm về túi đồ."
+                );
+            }
 
             case CLOSE -> player.closeInventory();
         }
-    }
-
-    private void selectItem(
-            Player player,
-            SellMenuSession session,
-            int slot
-    ) {
-        Inventory top = player.getOpenInventory().getTopInventory();
-        ItemStack displayed = top.getItem(slot);
-
-        if (displayed == null || displayed.getType().isAir()) {
-            return;
-        }
-
-        Material material = displayed.getType();
-        int amount = count(player.getInventory(), material);
-
-        if (amount <= 0) {
-            player.sendMessage(
-                    "§cBạn không có vật phẩm này trong túi."
-            );
-            return;
-        }
-
-        session.select(material, amount);
-
-        player.sendMessage(
-                "§aĐã chọn §f" + amount + "x "
-                        + SellMenuText.materialName(material)
-        );
     }
 
     private void confirm(
             Player player,
             SellMenuSession session
     ) {
-        SellQuote quote;
+        List<ItemStack> items = session.getPendingItems();
 
-        try {
-            quote = quotes.createQuote(session.getSelected());
-        } catch (RuntimeException exception) {
+        if (items.isEmpty()) {
             player.sendMessage(
-                    "§cKhông thể tạo báo giá bán."
+                    "§cPhiên bán đã hết vật phẩm. Hãy thử lại."
             );
-            showList(player, session);
+
+            showDeposit(player, session, List.of());
             return;
         }
 
-        List<ItemStack> removed = new ArrayList<>();
+        SellQuote quote;
 
         try {
-            for (SellQuoteLine line : quote.getLines()) {
-                if (!removeExact(
-                        player.getInventory(),
-                        line.getMaterial(),
-                        line.getAmount(),
-                        removed
-                )) {
-                    restore(player, removed);
+            quote = quotes.createQuote(toAmounts(items));
 
-                    player.sendMessage(
-                            "§cSố lượng vật phẩm đã thay đổi. "
-                                    + "Giao dịch bị hủy."
+            for (ItemStack item : items) {
+                if (catalog.getSellPrice(item.getType()).isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Vật phẩm "
+                                    + item.getType().name()
+                                    + " không còn giá bán."
                     );
-
-                    showList(player, session);
-                    return;
                 }
             }
 
+        } catch (RuntimeException exception) {
+            player.sendMessage(
+                    "§cKhông thể tạo báo giá bán: "
+                            + exception.getMessage()
+            );
+
+            showDeposit(
+                    player,
+                    session,
+                    session.takePendingItems()
+            );
+            return;
+        }
+
+        try {
             EconomyOperationResult result = economy.deposit(
                     player.getUniqueId(),
                     player.getName(),
@@ -267,15 +322,13 @@ public final class SellMenuController implements Listener {
                             details,
                             quote.getTotalPrice().getAmount()
                     );
+
                 } catch (RuntimeException ignored) {
-                    /*
-                     * Tiền đã được cộng thành công.
-                     * Không hoàn lại vật phẩm và không chạy lại giao dịch
-                     * chỉ vì thao tác ghi History gặp lỗi.
-                     */
+                    // The money transaction already succeeded.
                 }
             }
 
+            session.takePendingItems();
             sessions.remove(player.getUniqueId());
             player.closeInventory();
 
@@ -287,88 +340,144 @@ public final class SellMenuController implements Listener {
             );
 
         } catch (RuntimeException exception) {
-            restore(player, removed);
+            sessions.remove(player.getUniqueId());
+            player.closeInventory();
 
-            player.sendMessage(
-                    "§cGiao dịch thất bại. "
-                            + "Vật phẩm đã được hoàn lại."
+            returnItems(
+                    player,
+                    session.takePendingItems()
             );
 
-            showList(player, session);
+            player.sendMessage(
+                    "§cGiao dịch thất bại. Vật phẩm đã được trả lại."
+            );
         }
     }
 
-    private static int count(
-            PlayerInventory inventory,
-            Material material
+    private void moveShiftClickedStack(
+            Player player,
+            Inventory top,
+            int playerSlot
     ) {
-        int total = 0;
+        ItemStack source = player.getInventory().getItem(playerSlot);
 
-        for (ItemStack item : inventory.getStorageContents()) {
-            if (item != null && item.getType() == material) {
-                total = Math.addExact(
-                        total,
-                        item.getAmount()
+        if (source == null || source.getType().isAir()) {
+            return;
+        }
+
+        ItemStack remaining = source.clone();
+
+        for (int slot = 0;
+             slot < SellMenuSettings.DEPOSIT_SLOT_COUNT;
+             slot++) {
+
+            ItemStack target = top.getItem(slot);
+
+            if (target == null || target.getType().isAir()) {
+                int moved = Math.min(
+                        remaining.getAmount(),
+                        remaining.getMaxStackSize()
                 );
+
+                ItemStack placed = remaining.clone();
+                placed.setAmount(moved);
+                top.setItem(slot, placed);
+
+                remaining.setAmount(
+                        remaining.getAmount() - moved
+                );
+
+                if (remaining.getAmount() <= 0) {
+                    break;
+                }
+
+            } else if (target.isSimilar(remaining)
+                    && target.getAmount() < target.getMaxStackSize()) {
+
+                int moved = Math.min(
+                        remaining.getAmount(),
+                        target.getMaxStackSize() - target.getAmount()
+                );
+
+                target.setAmount(target.getAmount() + moved);
+                remaining.setAmount(
+                        remaining.getAmount() - moved
+                );
+
+                top.setItem(slot, target);
+
+                if (remaining.getAmount() <= 0) {
+                    break;
+                }
             }
         }
 
-        return total;
+        if (remaining.getAmount() <= 0) {
+            player.getInventory().setItem(playerSlot, null);
+        } else {
+            player.getInventory().setItem(playerSlot, remaining);
+
+            player.sendMessage(
+                    "§eKhung bán đã đầy; một phần vật phẩm vẫn ở trong túi."
+            );
+        }
     }
 
-    private static boolean removeExact(
-            PlayerInventory inventory,
-            Material material,
-            int amount,
-            List<ItemStack> removed
-    ) {
-        if (count(inventory, material) < amount) {
-            return false;
-        }
-
-        int remaining = amount;
-        ItemStack[] contents = inventory.getStorageContents();
+    private List<ItemStack> collectDeposit(Inventory inventory) {
+        List<ItemStack> items = new ArrayList<>();
 
         for (int slot = 0;
-             slot < contents.length && remaining > 0;
+             slot < SellMenuSettings.DEPOSIT_SLOT_COUNT;
              slot++) {
 
-            ItemStack item = contents[slot];
+            ItemStack item = inventory.getItem(slot);
 
-            if (item == null || item.getType() != material) {
+            if (item != null && !item.getType().isAir()) {
+                items.add(item.clone());
+            }
+        }
+
+        return items;
+    }
+
+    private void clearDeposit(Inventory inventory) {
+        for (int slot = 0;
+             slot < SellMenuSettings.DEPOSIT_SLOT_COUNT;
+             slot++) {
+            inventory.setItem(slot, null);
+        }
+    }
+
+    private Map<Material, Integer> toAmounts(List<ItemStack> items) {
+        Map<Material, Integer> amounts =
+                new EnumMap<>(Material.class);
+
+        for (ItemStack item : items) {
+            if (item == null || item.getType().isAir()) {
                 continue;
             }
 
-            int take = Math.min(
-                    remaining,
-                    item.getAmount()
+            amounts.merge(
+                    item.getType(),
+                    item.getAmount(),
+                    (left, right) -> Math.addExact(left, right)
             );
-
-            ItemStack copy = item.clone();
-            copy.setAmount(take);
-            removed.add(copy);
-
-            remaining -= take;
-
-            if (take == item.getAmount()) {
-                contents[slot] = null;
-            } else {
-                item.setAmount(item.getAmount() - take);
-                contents[slot] = item;
-            }
         }
 
-        inventory.setStorageContents(contents);
-        return remaining == 0;
+        return amounts;
     }
 
-    private static void restore(
+    private void returnItems(
             Player player,
-            List<ItemStack> removed
+            List<ItemStack> items
     ) {
-        for (ItemStack item : removed) {
+        for (ItemStack item : items) {
+            if (item == null || item.getType().isAir()) {
+                continue;
+            }
+
             Map<Integer, ItemStack> leftovers =
-                    player.getInventory().addItem(item);
+                    player.getInventory().addItem(item.clone());
 
             leftovers.values().forEach(leftover ->
                     player.getWorld().dropItemNaturally(
@@ -381,14 +490,90 @@ public final class SellMenuController implements Listener {
 
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
-        if (event.getView().getTopInventory().getHolder()
-                instanceof SellMenuHolder) {
+        if (!(event.getView().getTopInventory().getHolder()
+                instanceof SellMenuHolder holder)) {
+            return;
+        }
+
+        if (holder.getType() != SellMenuType.DEPOSIT) {
+            event.setCancelled(true);
+            return;
+        }
+
+        boolean onlyDepositSlots = event.getRawSlots()
+                .stream()
+                .allMatch(SellMenuLayout::isDepositSlot);
+
+        if (!onlyDepositSlots) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
-    public void onQuit(PlayerQuitEvent event) {
-        sessions.remove(event.getPlayer().getUniqueId());
+    public void onClose(InventoryCloseEvent event) {
+        if (!(event.getInventory().getHolder()
+                instanceof SellMenuHolder holder)) {
+            return;
+        }
+
+        SellMenuSession session = sessions.get(
+                holder.getPlayerId()
+        );
+
+        if (session == null) {
+            return;
+        }
+
+        if (session.isTransitioning()) {
+            session.setTransitioning(false);
+            return;
+        }
+
+        if (event.getPlayer() instanceof Player player) {
+            if (holder.getType() == SellMenuType.DEPOSIT) {
+                returnItems(
+                        player,
+                        collectDeposit(event.getInventory())
+                );
+            } else {
+                returnItems(
+                        player,
+                        session.takePendingItems()
+                );
+            }
+        }
+
+        sessions.remove(holder.getPlayerId());
     }
-                    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        Player player = event.getPlayer();
+
+        SellMenuSession session = sessions.remove(
+                player.getUniqueId()
+        );
+
+        if (session == null) {
+            return;
+        }
+
+        if (player.getOpenInventory()
+                .getTopInventory()
+                .getHolder() instanceof SellMenuHolder holder
+                && holder.getType() == SellMenuType.DEPOSIT) {
+
+            returnItems(
+                    player,
+                    collectDeposit(
+                            player.getOpenInventory().getTopInventory()
+                    )
+            );
+        }
+
+        returnItems(
+                player,
+                session.takePendingItems()
+        );
+    }
+    }
