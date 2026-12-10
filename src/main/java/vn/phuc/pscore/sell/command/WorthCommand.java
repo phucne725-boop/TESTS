@@ -14,6 +14,7 @@ import vn.phuc.pscore.sell.SellPriceCatalog;
 import java.util.Objects;
 import java.util.Optional;
 
+/** Shows the configured unit price only; it never calculates a stack total. */
 public final class WorthCommand implements CommandExecutor {
 
     private final SellPriceCatalog catalog;
@@ -30,7 +31,6 @@ public final class WorthCommand implements CommandExecutor {
             String[] args
     ) {
         Material material;
-        int amount = 1;
 
         if (args.length == 0) {
             if (!(sender instanceof Player player)) {
@@ -41,13 +41,20 @@ public final class WorthCommand implements CommandExecutor {
             ItemStack hand = player.getInventory().getItemInMainHand();
 
             if (hand.getType().isAir()) {
-                sender.sendMessage("§cBạn cần cầm vật phẩm muốn xem giá.");
+                sender.sendMessage(
+                        "§cBạn cần cầm vật phẩm muốn xem giá."
+                );
                 return true;
             }
 
             material = hand.getType();
-            amount = hand.getAmount();
+
         } else {
+            if (args.length != 1) {
+                sender.sendMessage("§cCách dùng: /worth [item]");
+                return true;
+            }
+
             Optional<Material> resolved =
                     SellMaterialResolver.resolve(args[0]);
 
@@ -57,44 +64,23 @@ public final class WorthCommand implements CommandExecutor {
             }
 
             material = resolved.get();
-
-            if (args.length >= 2) {
-                try {
-                    amount = Integer.parseInt(args[1]);
-                } catch (NumberFormatException exception) {
-                    sender.sendMessage("§cSố lượng không hợp lệ.");
-                    return true;
-                }
-            }
-
-            if (args.length > 2 || amount <= 0) {
-                sender.sendMessage("§cCách dùng: /worth [item] [số lượng]");
-                return true;
-            }
         }
 
-        Optional<Money> unitPrice = catalog.getSellPrice(material);
+        Optional<Money> price = catalog.getSellPrice(material);
 
-        if (unitPrice.isEmpty()) {
-            sender.sendMessage("§cVật phẩm này hiện không thể bán.");
+        if (price.isEmpty()) {
+            sender.sendMessage(
+                    "§cVật phẩm này hiện không thể bán."
+            );
             return true;
         }
 
-        try {
-            Money total = Money.of(
-                    Math.multiplyExact(unitPrice.get().getAmount(), amount)
-            );
-
-            sender.sendMessage("§8[§aPS-SMP§8] §f"
-                    + material.name()
-                    + " x" + amount
-                    + " §7| Đơn giá: §a"
-                    + MoneyFormatter.format(unitPrice.get())
-                    + " §7| Tổng: §a"
-                    + MoneyFormatter.format(total));
-        } catch (ArithmeticException exception) {
-            sender.sendMessage("§cGiá trị quá lớn.");
-        }
+        sender.sendMessage(
+                "§8[§aPS-SMP§8] §f"
+                        + material.name()
+                        + " §7| Giá: §a"
+                        + MoneyFormatter.format(price.get())
+        );
 
         return true;
     }
