@@ -20,8 +20,8 @@ public final class ShopMenuHolder implements InventoryHolder {
         CATEGORY,
         PRODUCT,
         BACK,
-        NEXT,
         PREVIOUS,
+        NEXT,
         MINUS_64,
         MINUS_10,
         MINUS_1,
@@ -29,11 +29,9 @@ public final class ShopMenuHolder implements InventoryHolder {
         PLUS_10,
         PLUS_64,
         SIGN,
-        MAX,
         CONFIRM,
         CANCEL,
-        HISTORY,
-        CLOSE
+        HISTORY
     }
 
     private final UUID playerId;
@@ -59,8 +57,8 @@ public final class ShopMenuHolder implements InventoryHolder {
         return screen;
     }
 
-    public void bind(Inventory inventory) {
-        this.inventory = inventory;
+    public void bind(Inventory value) {
+        inventory = value;
     }
 
     @Override
@@ -80,31 +78,31 @@ public final class ShopMenuHolder implements InventoryHolder {
         return category;
     }
 
-    public void category(String category) {
-        this.category = category;
+    public void category(String value) {
+        category = value;
     }
 
     public String material() {
         return material;
     }
 
-    public void material(String material) {
-        this.material = material;
+    public void material(String value) {
+        material = value;
     }
 
     public int page() {
         return page;
     }
 
-    public void page(int page) {
-        this.page = Math.max(0, page);
+    public void page(int value) {
+        page = Math.max(0, value);
     }
 
     public int amount() {
         return amount;
     }
 
-    public void amount(int amount) {
-        this.amount = Math.max(1, Math.min(2304, amount));
+    public void amount(int value) {
+        amount = Math.max(1, Math.min(2304, value));
     }
 }
