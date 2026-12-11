@@ -56,9 +56,6 @@ public final class AuctionMenuController implements Listener {
     private final Set<UUID> awaitingSearch =
             ConcurrentHashMap.newKeySet();
 
-    private final Map<UUID, UUID> pendingCancellation =
-            new ConcurrentHashMap<>();
-
     private final Map<UUID, UUID> pendingPurchases =
             new ConcurrentHashMap<>();
 
@@ -93,18 +90,10 @@ public final class AuctionMenuController implements Listener {
 
         sessions.put(player.getUniqueId(), session);
 
-        plugin.getSoundService().play(
-                player,
-                SoundCue.GUI_OPEN
-        );
-
+        plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
         show(player, session);
     }
 
-    /**
-     * The command route /ah sell <price> lists only the main-hand stack.
-     * It is intentionally separate from the six-slot GUI route.
-     */
     public void sellHeldItem(Player player, String priceInput) {
         if (player == null || !player.isOnline()) {
             return;
@@ -122,6 +111,7 @@ public final class AuctionMenuController implements Listener {
         }
 
         ItemStack hand = player.getInventory().getItemInMainHand();
+
         if (hand == null || hand.getType().isAir() || hand.getAmount() <= 0) {
             player.sendMessage(
                     "§cBạn cần cầm vật phẩm muốn bán ở tay chính."
@@ -129,15 +119,21 @@ public final class AuctionMenuController implements Listener {
             plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
+
         if (vn.phuc.pscore.tool.SpecialToolExpiryGuard.isExpired(hand)) {
-            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
-            player.sendMessage("§cCông cụ đặc biệt đã hết hạn và không thể đăng bán AH.");
+            player.getInventory().setItemInMainHand(
+                    new ItemStack(Material.AIR)
+            );
+            player.sendMessage(
+                    "§cCông cụ đặc biệt đã hết hạn và không thể đăng bán AH."
+            );
             plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
         UUID playerId = player.getUniqueId();
         int limit = listingService.getListingLimit(playerId);
+
         if (listingService.countActive(playerId) >= limit) {
             player.sendMessage(
                     "§cBạn đã đạt giới hạn " + limit + " tin đăng AH."
@@ -155,8 +151,6 @@ public final class AuctionMenuController implements Listener {
                     price
             );
 
-            // The command is handled on the server thread, so the main-hand
-            // stack cannot change between the snapshot and this removal.
             player.getInventory().setItemInMainHand(
                     new ItemStack(Material.AIR)
             );
@@ -172,13 +166,8 @@ public final class AuctionMenuController implements Listener {
     }
 
     private ParsedSearch parseSearch(String rawQuery) {
-        String query = rawQuery == null
-                ? ""
-                : rawQuery.trim();
-
-        String normalized = query.toLowerCase(
-                java.util.Locale.ROOT
-        );
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        String normalized = query.toLowerCase(java.util.Locale.ROOT);
 
         String[] prefixes = {
                 "single item",
@@ -212,10 +201,7 @@ public final class AuctionMenuController implements Listener {
             }
         }
 
-        return new ParsedSearch(
-                AuctionListingFilter.ALL,
-                query
-        );
+        return new ParsedSearch(AuctionListingFilter.ALL, query);
     }
 
     public void refresh(Player player) {
@@ -230,6 +216,7 @@ public final class AuctionMenuController implements Listener {
     public void shutdown() {
         for (Player player : Bukkit.getOnlinePlayers()) {
             Inventory top = player.getOpenInventory().getTopInventory();
+
             if (top.getHolder() instanceof AuctionSellMenuHolder holder
                     && holder.getPlayerUuid().equals(player.getUniqueId())) {
                 returnSellMenuItems(player, top, holder);
@@ -240,7 +227,6 @@ public final class AuctionMenuController implements Listener {
         pendingSellPricing.clear();
         processingSellPrice.clear();
         awaitingSearch.clear();
-        pendingCancellation.clear();
         pendingPurchases.clear();
     }
 
@@ -248,9 +234,7 @@ public final class AuctionMenuController implements Listener {
             Player player,
             AuctionMenuSession session
     ) {
-        player.openInventory(
-                renderer.render(player, session)
-        );
+        player.openInventory(renderer.render(player, session));
     }
 
     private void openSellMenu(Player player) {
@@ -263,6 +247,7 @@ public final class AuctionMenuController implements Listener {
                 AuctionMenuSettings.SELL_MENU_SIZE,
                 LEGACY.deserialize(AuctionMenuSettings.SELL_MENU_TITLE)
         );
+
         holder.bindInventory(inventory);
 
         ItemStack filler = AuctionMenuItemFactory.button(
@@ -299,7 +284,9 @@ public final class AuctionMenuController implements Listener {
                 AuctionMenuItemFactory.button(
                         Material.BARRIER,
                         "§cHủy / Trở lại",
-                        List.of("§7Đóng menu và trả lại vật phẩm chưa đăng")
+                        List.of(
+                                "§7Đóng menu và trả lại vật phẩm chưa đăng"
+                        )
                 )
         );
 
@@ -336,12 +323,14 @@ public final class AuctionMenuController implements Listener {
         }
 
         Inventory clicked = event.getClickedInventory();
+
         if (clicked == null) {
             return;
         }
 
         if (clicked == top) {
             int slot = event.getRawSlot();
+
             if (holder.isItemSlot(slot)) {
                 if (event.getClick() == ClickType.LEFT
                         || event.getClick() == ClickType.RIGHT) {
@@ -352,10 +341,7 @@ public final class AuctionMenuController implements Listener {
 
             if (slot == AuctionMenuSettings.SELL_CONFIRM_SLOT) {
                 beginSellPricing(player, top);
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.GUI_CLICK
-                );
+                plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
                 return;
             }
 
@@ -366,50 +352,45 @@ public final class AuctionMenuController implements Listener {
                             if (!player.isOnline()) {
                                 return;
                             }
+
                             player.closeInventory();
+
                             AuctionMenuSession session =
                                     sessions.get(player.getUniqueId());
+
                             if (session != null) {
                                 show(player, session);
                             }
                         }
                 );
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.GUI_CLICK
-                );
+
+                plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
             }
+
             return;
         }
 
         if (clicked.equals(player.getInventory()) && event.isShiftClick()) {
             ItemStack source = event.getCurrentItem();
+
             if (source == null || source.getType().isAir()) {
                 return;
             }
 
             int emptySlot = findFirstEmptySellSlot(top);
+
             if (emptySlot < 0) {
                 player.sendMessage("§cĐã đủ 6 ô đăng bán.");
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.FAILURE
-                );
+                plugin.getSoundService().play(player, SoundCue.FAILURE);
                 return;
             }
 
             top.setItem(emptySlot, source.clone());
             event.setCurrentItem(new ItemStack(Material.AIR));
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.GUI_CLICK
-            );
+            plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
             return;
         }
 
-        // Allow only ordinary left/right clicks in the lower inventory.
-        // Shift-click was handled above; number-key, double-click and other
-        // special click modes stay cancelled to protect the six-slot menu.
         if (clicked.equals(player.getInventory())
                 && (event.getClick() == ClickType.LEFT
                 || event.getClick() == ClickType.RIGHT)) {
@@ -420,32 +401,38 @@ public final class AuctionMenuController implements Listener {
     private int findFirstEmptySellSlot(Inventory inventory) {
         for (int slot : AuctionMenuSettings.SELL_ITEM_SLOTS) {
             ItemStack item = inventory.getItem(slot);
+
             if (item == null || item.getType().isAir()) {
                 return slot;
             }
         }
+
         return -1;
     }
 
     private void beginSellPricing(Player player, Inventory inventory) {
         UUID playerId = player.getUniqueId();
-
         List<Integer> filledSlots = new ArrayList<>();
+
         for (int slot : AuctionMenuSettings.SELL_ITEM_SLOTS) {
             ItemStack item = inventory.getItem(slot);
+
             if (item != null && !item.getType().isAir()) {
                 filledSlots.add(slot);
             }
         }
 
         if (filledSlots.isEmpty()) {
-            player.sendMessage("§cBạn chưa đặt vật phẩm vào 6 ô đăng bán.");
+            player.sendMessage(
+                    "§cBạn chưa đặt vật phẩm vào 6 ô đăng bán."
+            );
             plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
         int limit = listingService.getListingLimit(playerId);
         int remaining = limit - listingService.countActive(playerId);
+
         if (filledSlots.size() > remaining) {
             player.sendMessage(
                     "§cBạn còn " + Math.max(0, remaining)
@@ -465,7 +452,9 @@ public final class AuctionMenuController implements Listener {
         );
 
         if (pendingSellPricing.putIfAbsent(playerId, pending) != null) {
-            player.sendMessage("§cBạn đang có một lượt đăng bán chưa hoàn tất.");
+            player.sendMessage(
+                    "§cBạn đang có một lượt đăng bán chưa hoàn tất."
+            );
             return;
         }
 
@@ -482,6 +471,7 @@ public final class AuctionMenuController implements Listener {
                         + "§e/§f" + pending.getSlots().size()
                         + "§e. Giá áp dụng cho toàn bộ stack."
         );
+
         player.sendMessage(
                 "§7Ví dụ: §f100k, 1m, 1b§7. Nhập §chuy§7 để dừng đăng bán."
         );
@@ -516,9 +506,7 @@ public final class AuctionMenuController implements Listener {
         }
 
         if (event.getClickedInventory() != top
-                || !holder.getPlayerUuid().equals(
-                        player.getUniqueId()
-                )) {
+                || !holder.getPlayerUuid().equals(player.getUniqueId())) {
             return;
         }
 
@@ -532,10 +520,7 @@ public final class AuctionMenuController implements Listener {
         int slot = event.getRawSlot();
 
         holder.getAction(slot).ifPresent(action -> {
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.GUI_CLICK
-            );
+            plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
 
             handleAction(
                     player,
@@ -566,6 +551,7 @@ public final class AuctionMenuController implements Listener {
                     return;
                 }
             }
+
             return;
         }
 
@@ -577,6 +563,7 @@ public final class AuctionMenuController implements Listener {
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
         Inventory top = event.getView().getTopInventory();
+
         if (!(top.getHolder() instanceof AuctionSellMenuHolder holder)) {
             return;
         }
@@ -593,6 +580,7 @@ public final class AuctionMenuController implements Listener {
             AuctionSellMenuHolder holder
     ) {
         UUID playerId = player.getUniqueId();
+
         pendingSellPricing.remove(playerId);
         processingSellPrice.remove(playerId);
 
@@ -602,11 +590,13 @@ public final class AuctionMenuController implements Listener {
 
         for (int slot : AuctionMenuSettings.SELL_ITEM_SLOTS) {
             ItemStack item = inventory.getItem(slot);
+
             if (item == null || item.getType().isAir()) {
                 continue;
             }
 
             inventory.setItem(slot, new ItemStack(Material.AIR));
+
             Map<Integer, ItemStack> overflow =
                     player.getInventory().addItem(item.clone());
 
@@ -626,6 +616,7 @@ public final class AuctionMenuController implements Listener {
         String message = event.getMessage().trim();
 
         PendingSellPricing pending = pendingSellPricing.get(playerId);
+
         if (pending != null) {
             event.setCancelled(true);
 
@@ -634,13 +625,18 @@ public final class AuctionMenuController implements Listener {
                         plugin,
                         () -> {
                             try {
-                                completeSellPrice(player, pending, message);
+                                completeSellPrice(
+                                        player,
+                                        pending,
+                                        message
+                                );
                             } finally {
                                 processingSellPrice.remove(playerId);
                             }
                         }
                 );
             }
+
             return;
         }
 
@@ -660,12 +656,14 @@ public final class AuctionMenuController implements Listener {
             String input
     ) {
         UUID playerId = player.getUniqueId();
+
         if (!player.isOnline()
                 || pendingSellPricing.get(playerId) != pending) {
             return;
         }
 
         Inventory top = player.getOpenInventory().getTopInventory();
+
         if (top != pending.getInventory()
                 || !(top.getHolder() instanceof AuctionSellMenuHolder holder)
                 || !holder.getPlayerUuid().equals(playerId)) {
@@ -682,6 +680,7 @@ public final class AuctionMenuController implements Listener {
         }
 
         final Money price;
+
         try {
             price = MoneyParser.parsePositive(input);
         } catch (IllegalArgumentException exception) {
@@ -693,6 +692,7 @@ public final class AuctionMenuController implements Listener {
 
         int slot = pending.getCurrentSlot();
         ItemStack source = top.getItem(slot);
+
         if (source == null || source.getType().isAir()) {
             pending.advance();
             continueOrFinishSellPricing(player, pending);
@@ -700,6 +700,7 @@ public final class AuctionMenuController implements Listener {
         }
 
         int limit = listingService.getListingLimit(playerId);
+
         if (listingService.countActive(playerId) >= limit) {
             pendingSellPricing.remove(playerId, pending);
             player.sendMessage(
@@ -717,27 +718,26 @@ public final class AuctionMenuController implements Listener {
                     price
             );
 
-            // Remove the stack from the temporary GUI only after the
-            // listing and escrow have committed in one database transaction.
             top.setItem(slot, new ItemStack(Material.AIR));
             pending.advance();
 
             player.sendMessage(
                     "§aĐã đăng stack " + pending.getIndex()
-                            + "/" + pending.getSlots().size()
-                            + ". Mã tin: §f" + listing.getListingId()
+                            + "/" + pending.getSlots().size() + "."
             );
-            plugin.getSoundService().play(player, SoundCue.SUCCESS);
 
+            plugin.getSoundService().play(player, SoundCue.SUCCESS);
             continueOrFinishSellPricing(player, pending);
 
         } catch (RuntimeException exception) {
             player.sendMessage(
                     "§cKhông thể tạo tin đăng: " + safeMessage(exception)
             );
+
             player.sendMessage(
                     "§7Stack vẫn còn trong menu. Hãy nhập lại giá hoặc đóng menu để lấy lại."
             );
+
             plugin.getSoundService().play(player, SoundCue.FAILURE);
         }
     }
@@ -752,10 +752,14 @@ public final class AuctionMenuController implements Listener {
         }
 
         pendingSellPricing.remove(player.getUniqueId(), pending);
-        player.sendMessage("§aĐã hoàn tất đăng bán các stack đã xác nhận.");
+        player.sendMessage(
+                "§aĐã hoàn tất đăng bán các stack đã xác nhận."
+        );
+
         player.closeInventory();
 
         AuctionMenuSession session = sessions.get(player.getUniqueId());
+
         if (session != null && player.isOnline()) {
             show(player, session);
         }
@@ -771,6 +775,7 @@ public final class AuctionMenuController implements Listener {
                     "Công cụ đặc biệt đã hết hạn và không thể đăng bán AH."
             );
         }
+
         AuctionItemData itemData = AuctionItemData.fromItemStack(source);
         UUID listingId = UUID.randomUUID();
         long now = System.currentTimeMillis();
@@ -805,16 +810,18 @@ public final class AuctionMenuController implements Listener {
             AuctionListing listing
     ) {
         player.sendMessage("§aĐã đăng bán vật phẩm thành công!");
-        player.sendMessage("§7Mã tin: §f" + listing.getListingId());
+
         player.sendMessage(
                 "§7Số lượng: §f" + listing.getQuantity()
         );
+
         player.sendMessage(
                 "§7Giá cho cả stack: §e"
                         + AuctionMenuText.formatMoney(
                                 listing.getPrice().getAmount()
                         )
         );
+
         plugin.getSoundService().play(player, SoundCue.SUCCESS);
     }
 
@@ -844,9 +851,7 @@ public final class AuctionMenuController implements Listener {
             return;
         }
 
-        session.setMenuType(
-                AuctionMenuType.PUBLIC_LISTINGS
-        );
+        session.setMenuType(AuctionMenuType.PUBLIC_LISTINGS);
         session.setSearchQuery(query);
         show(player, session);
     }
@@ -857,6 +862,7 @@ public final class AuctionMenuController implements Listener {
         UUID playerId = player.getUniqueId();
 
         Inventory top = player.getOpenInventory().getTopInventory();
+
         if (top.getHolder() instanceof AuctionSellMenuHolder holder
                 && holder.getPlayerUuid().equals(playerId)) {
             returnSellMenuItems(player, top, holder);
@@ -866,7 +872,6 @@ public final class AuctionMenuController implements Listener {
         pendingSellPricing.remove(playerId);
         processingSellPrice.remove(playerId);
         awaitingSearch.remove(playerId);
-        pendingCancellation.remove(playerId);
         pendingPurchases.remove(playerId);
     }
 
@@ -878,20 +883,16 @@ public final class AuctionMenuController implements Listener {
             AuctionMenuAction action
     ) {
         switch (action) {
-            case PREVIOUS_PAGE ->
-                    session.previousPage();
+            case PREVIOUS_PAGE -> session.previousPage();
 
             case NEXT_PAGE -> {
-                AuctionListingPage page =
-                        listingService.getActivePage(
-                                session.getFilter(),
-                                session.getSortOrder(),
-                                new AuctionListingSearch(
-                                        session.getSearchQuery()
-                                ),
-                                session.getPageIndex(),
-                                AuctionMenuSettings.PAGE_SIZE
-                        );
+                AuctionListingPage page = listingService.getActivePage(
+                        session.getFilter(),
+                        session.getSortOrder(),
+                        new AuctionListingSearch(session.getSearchQuery()),
+                        session.getPageIndex(),
+                        AuctionMenuSettings.PAGE_SIZE
+                );
 
                 session.nextPage(page.getTotalPages());
             }
@@ -919,9 +920,9 @@ public final class AuctionMenuController implements Listener {
                 player.closeInventory();
 
                 player.sendMessage(
-                        "§eNhập tên vật phẩm cần tìm. "
-                                + "Nhập §chuy§e để hủy."
+                        "§eNhập tên vật phẩm cần tìm. Nhập §chuy§e để hủy."
                 );
+
                 return;
             }
 
@@ -943,6 +944,7 @@ public final class AuctionMenuController implements Listener {
                             }
                         }
                 );
+
                 return;
             }
 
@@ -962,7 +964,6 @@ public final class AuctionMenuController implements Listener {
             }
 
             case REFRESH -> {
-                // Render current data again from SQLite.
             }
 
             case LISTING -> {
@@ -978,6 +979,7 @@ public final class AuctionMenuController implements Listener {
                         );
                     }
                 });
+
                 return;
             }
         }
@@ -993,42 +995,15 @@ public final class AuctionMenuController implements Listener {
                 listingService.findListing(listingId).orElse(null);
 
         if (listing == null
-                || !listing.getSellerUuid().equals(
-                        player.getUniqueId()
-                )
+                || !listing.getSellerUuid().equals(player.getUniqueId())
                 || !listing.isActive()) {
-
-            pendingCancellation.remove(player.getUniqueId());
-            player.sendMessage("§cTin đăng không còn khả dụng.");
+            player.sendMessage(
+                    "§cTin đăng không còn hoạt động hoặc không thuộc về bạn."
+            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             refresh(player);
             return;
         }
-
-        UUID previous = pendingCancellation.put(
-                player.getUniqueId(),
-                listingId
-        );
-
-        if (!listingId.equals(previous)) {
-            Bukkit.getScheduler().runTaskLater(
-                    plugin,
-                    () -> pendingCancellation.remove(
-                            player.getUniqueId(),
-                            listingId
-                    ),
-                    100L
-            );
-
-            player.sendMessage(
-                    "§eNhấn lại đúng tin đăng trong 5 giây để hủy."
-            );
-            return;
-        }
-
-        pendingCancellation.remove(
-                player.getUniqueId(),
-                listingId
-        );
 
         try {
             boolean cancelled = escrowStore.cancelToClaimable(
@@ -1039,31 +1014,27 @@ public final class AuctionMenuController implements Listener {
 
             if (cancelled) {
                 player.sendMessage(
-                        "§aĐã hủy tin. Vật phẩm đã được chuyển vào kho claim."
+                        "§aĐã hủy bán. Vật phẩm đã được chuyển vào kho nhận đồ."
                 );
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.SUCCESS
-                );
+                plugin.getSoundService().play(player, SoundCue.SUCCESS);
             } else {
                 player.sendMessage(
-                        "§cTin đã thay đổi hoặc không còn hoạt động."
+                        "§cTin đăng đã thay đổi hoặc không còn hoạt động."
                 );
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.FAILURE
-                );
+                plugin.getSoundService().play(player, SoundCue.FAILURE);
             }
 
         } catch (RuntimeException exception) {
             player.sendMessage(
-                    "§cKhông thể hủy tin: "
-                            + safeMessage(exception)
+                    "§cKhông thể hủy tin đăng: " + safeMessage(exception)
             );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
+
+            plugin.getLogger().warning(
+                    "Could not cancel auction listing " + listingId
+                            + ": " + exception.getMessage()
             );
+
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
         }
 
         refresh(player);
@@ -1078,9 +1049,7 @@ public final class AuctionMenuController implements Listener {
                 listingService.findListing(listingId).orElse(null);
 
         if (listing == null || !listing.isActive()) {
-            player.sendMessage(
-                    "§cTin đăng không còn khả dụng."
-            );
+            player.sendMessage("§cTin đăng không còn khả dụng.");
             refresh(player);
             return;
         }
@@ -1107,6 +1076,7 @@ public final class AuctionMenuController implements Listener {
                     player.getUniqueId(),
                     listingId
             );
+
             purchaseListing(player, listingId);
             return;
         }
@@ -1121,21 +1091,25 @@ public final class AuctionMenuController implements Listener {
         );
 
         player.sendMessage("§6===== Tin đăng AH =====");
+
         player.sendMessage(
                 "§7Vật phẩm: §f"
                         + AuctionMenuText.materialName(
                                 listing.getItemData().getMaterialKey()
                         )
         );
+
         player.sendMessage(
                 "§7Số lượng: §f" + listing.getQuantity()
         );
+
         player.sendMessage(
                 "§7Giá: §a"
                         + AuctionMenuText.formatMoney(
                                 listing.getPrice().getAmount()
                         )
         );
+
         player.sendMessage(
                 "§eNhấn lại cùng tin đăng trong 5 giây để mua."
         );
@@ -1150,18 +1124,15 @@ public final class AuctionMenuController implements Listener {
         }
 
         try {
-            AuctionPurchaseResult result =
-                    purchaseService.purchase(
-                            AuctionPurchaseRequest.create(
-                                    listingId,
-                                    player.getUniqueId()
-                            )
-                    );
+            AuctionPurchaseResult result = purchaseService.purchase(
+                    AuctionPurchaseRequest.create(
+                            listingId,
+                            player.getUniqueId()
+                    )
+            );
 
             if (result.successful()) {
-                player.sendMessage(
-                        "§aMua vật phẩm thành công!"
-                );
+                player.sendMessage("§aMua vật phẩm thành công!");
 
                 if (result.record() != null) {
                     player.sendMessage(
@@ -1172,16 +1143,10 @@ public final class AuctionMenuController implements Listener {
                     );
                 }
 
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.SUCCESS
-                );
+                plugin.getSoundService().play(player, SoundCue.SUCCESS);
 
-            } else if (result.status()
-                    == AuctionPurchaseStatus.NEEDS_REVIEW
-                    || result.status()
-                    == AuctionPurchaseStatus.PENDING) {
-
+            } else if (result.status() == AuctionPurchaseStatus.NEEDS_REVIEW
+                    || result.status() == AuctionPurchaseStatus.PENDING) {
                 player.sendMessage(
                         "§eGiao dịch đang cần đối soát. "
                                 + "Vui lòng không thử mua lại tin này."
@@ -1192,26 +1157,16 @@ public final class AuctionMenuController implements Listener {
 
             } else {
                 player.sendMessage(
-                        "§cKhông thể mua vật phẩm: "
-                                + result.message()
+                        "§cKhông thể mua vật phẩm: " + result.message()
                 );
-
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.FAILURE
-                );
+                plugin.getSoundService().play(player, SoundCue.FAILURE);
             }
 
         } catch (RuntimeException exception) {
             player.sendMessage(
-                    "§cGiao dịch gặp lỗi: "
-                            + safeMessage(exception)
+                    "§cGiao dịch gặp lỗi: " + safeMessage(exception)
             );
-
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
         }
 
         refresh(player);
@@ -1276,4 +1231,4 @@ public final class AuctionMenuController implements Listener {
             index++;
         }
     }
-    }
+            }
