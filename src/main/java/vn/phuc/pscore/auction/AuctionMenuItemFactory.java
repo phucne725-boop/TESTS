@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auction;
 
 import net.kyori.adventure.text.Component;
@@ -30,9 +29,7 @@ public final class AuctionMenuItemFactory {
             return item;
         }
 
-        meta.displayName(
-                LEGACY.deserialize(name)
-        );
+        meta.displayName(LEGACY.deserialize(name));
 
         if (lore != null && !lore.isEmpty()) {
             List<Component> lines = new ArrayList<>();
@@ -83,25 +80,47 @@ public final class AuctionMenuItemFactory {
                 )
         ));
 
-        lore.add(LEGACY.deserialize(
-                "§7Người bán: §f" + listing.getSellerUuid()
-                        .toString().substring(0, 8)
-        ));
-
         if (quickBuyEnabled) {
-            lore.add(LEGACY.deserialize(
-                    "§aNhấn để mua ngay"
-            ));
+            lore.add(LEGACY.deserialize("§aNhấn để mua ngay"));
         } else {
-            lore.add(LEGACY.deserialize(
-                    "§eNhấn 2 lần để mua"
-            ));
+            lore.add(LEGACY.deserialize("§eNhấn 2 lần để mua"));
         }
 
-        item.setItemMeta(meta);
         meta.lore(lore);
         item.setItemMeta(meta);
+        return item;
+    }
 
+    public static ItemStack ownListing(AuctionListing listing) {
+        ItemStack item = listing.getItemData().toItemStack();
+        ItemMeta meta = item.getItemMeta();
+
+        if (meta == null) {
+            return item;
+        }
+
+        meta.displayName(
+                LEGACY.deserialize(
+                        "§f" + AuctionMenuText.materialName(
+                                listing.getItemData().getMaterialKey()
+                        )
+                )
+        );
+
+        meta.lore(List.of(
+                LEGACY.deserialize(
+                        "§7Số lượng: §f" + listing.getQuantity()
+                ),
+                LEGACY.deserialize(
+                        "§7Giá: §a" + AuctionMenuText.formatMoney(
+                                listing.getPrice().getAmount()
+                        )
+                ),
+                LEGACY.deserialize("§eNhấn một lần để hủy bán"),
+                LEGACY.deserialize("§7Vật phẩm được chuyển vào kho nhận đồ")
+        ));
+
+        item.setItemMeta(meta);
         return item;
     }
 }
