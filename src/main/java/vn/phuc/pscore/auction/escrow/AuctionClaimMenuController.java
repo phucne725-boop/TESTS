@@ -35,7 +35,6 @@ public final class AuctionClaimMenuController implements Listener {
             LegacyComponentSerializer.legacySection();
 
     private static final int MAIN_MENU_CLAIM_SLOT = 8;
-
     private static final int INVENTORY_SIZE = 54;
     private static final int PAGE_SIZE = AuctionMenuSettings.PAGE_SIZE;
 
@@ -63,11 +62,6 @@ public final class AuctionClaimMenuController implements Listener {
         );
     }
 
-    /**
-     * Adds the claim button to the existing /ah inventory.
-     *
-     * Slot 8 is outside the existing listing grid and control row.
-     */
     @EventHandler
     public void onMainMenuOpen(InventoryOpenEvent event) {
         Inventory inventory = event.getInventory();
@@ -94,9 +88,6 @@ public final class AuctionClaimMenuController implements Listener {
         );
     }
 
-    /**
-     * Opens the claim GUI from the main AH menu.
-     */
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onMainMenuClaimClick(InventoryClickEvent event) {
         Inventory top = event.getView().getTopInventory();
@@ -127,9 +118,6 @@ public final class AuctionClaimMenuController implements Listener {
         );
     }
 
-    /**
-     * Handles claim GUI buttons and listing selections.
-     */
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onClaimMenuClick(InventoryClickEvent event) {
         Inventory top = event.getView().getTopInventory();
@@ -177,7 +165,6 @@ public final class AuctionClaimMenuController implements Listener {
                         holder.getPageIndex() + 1
                 );
             }
-
             return;
         }
 
@@ -198,42 +185,23 @@ public final class AuctionClaimMenuController implements Listener {
             );
 
             player.sendMessage(
-                    "§cKhông thể nhận vật phẩm lúc này. "
-                            + "Hãy thử lại sau."
+                    "§cKhông thể nhận vật phẩm lúc này. Hãy thử lại sau."
             );
 
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
-
-            openClaimMenu(
-                    player,
-                    holder.getPageIndex()
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
+            openClaimMenu(player, holder.getPageIndex());
             return;
         }
 
         if (claimed) {
-            player.sendMessage(
-                    "§aĐã nhận vật phẩm thành công!"
-            );
-
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.SUCCESS
-            );
+            player.sendMessage("§aĐã nhận vật phẩm thành công!");
+            plugin.getSoundService().play(player, SoundCue.SUCCESS);
         } else {
             player.sendMessage(
-                    "§cChưa thể nhận vật phẩm. "
-                            + "Hãy kiểm tra chỗ trống trong túi đồ "
-                            + "hoặc thử lại sau."
+                    "§cChưa thể nhận vật phẩm. Hãy kiểm tra chỗ trống "
+                            + "trong túi đồ hoặc thử lại sau."
             );
-
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
         }
 
         int remaining = claimService.getClaimableListings(
@@ -293,19 +261,8 @@ public final class AuctionClaimMenuController implements Listener {
 
         holder.bindInventory(inventory);
 
-        renderListings(
-                inventory,
-                holder,
-                listings,
-                pageIndex
-        );
-
-        renderControls(
-                inventory,
-                pageIndex,
-                totalPages,
-                listings.size()
-        );
+        renderListings(inventory, holder, listings, pageIndex);
+        renderControls(inventory, pageIndex, totalPages, listings.size());
 
         player.openInventory(inventory);
     }
@@ -319,10 +276,7 @@ public final class AuctionClaimMenuController implements Listener {
         List<Integer> slots = AuctionMenuLayout.getListingSlots();
 
         int start = pageIndex * PAGE_SIZE;
-        int end = Math.min(
-                listings.size(),
-                start + PAGE_SIZE
-        );
+        int end = Math.min(listings.size(), start + PAGE_SIZE);
 
         int visibleIndex = 0;
 
@@ -330,15 +284,8 @@ public final class AuctionClaimMenuController implements Listener {
             AuctionListing listing = listings.get(index);
             int slot = slots.get(visibleIndex++);
 
-            inventory.setItem(
-                    slot,
-                    createClaimItem(listing)
-            );
-
-            holder.setListing(
-                    slot,
-                    listing.getListingId()
-            );
+            inventory.setItem(slot, createClaimItem(listing));
+            holder.setListing(slot, listing.getListingId());
         }
 
         if (listings.isEmpty()) {
@@ -377,11 +324,6 @@ public final class AuctionClaimMenuController implements Listener {
 
         lore.add(LEGACY.deserialize(
                 "§7Số lượng: §f" + listing.getQuantity()
-        ));
-
-        lore.add(LEGACY.deserialize(
-                "§7Mã tin: §f"
-                        + listing.getListingId()
         ));
 
         lore.add(LEGACY.deserialize(
@@ -449,9 +391,7 @@ public final class AuctionClaimMenuController implements Listener {
     private int getTotalPages(int totalItems) {
         return Math.max(
                 1,
-                (int) Math.ceil(
-                        (double) totalItems / PAGE_SIZE
-                )
+                (int) Math.ceil((double) totalItems / PAGE_SIZE)
         );
     }
-            }
+    }
