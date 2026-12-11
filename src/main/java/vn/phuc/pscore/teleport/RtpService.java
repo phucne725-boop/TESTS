@@ -70,8 +70,7 @@ public final class RtpService {
 
         if (selectedWorld.isEmpty()) {
             player.sendMessage(
-                    "§cThế giới bạn chọn chưa được tải "
-                            + "hoặc cấu hình sai."
+                    "§cThế giới bạn chọn chưa được tải hoặc cấu hình sai."
             );
             playFailure(player);
             return false;
@@ -100,10 +99,6 @@ public final class RtpService {
         );
     }
 
-    /**
-     * Compatibility method for internal callers.
-     * The public /rtp command always opens the world-selection menu.
-     */
     public boolean startRandomTeleport(Player player) {
         Objects.requireNonNull(player);
 
@@ -172,6 +167,32 @@ public final class RtpService {
         );
     }
 
+    /**
+     * Finds the death-respawn destination without using the regular RTP
+     * countdown and without consuming the manual RTP cooldown.
+     */
+    public Optional<Location> findDeathDestination(
+            World.Environment respawnEnvironment,
+            boolean sameEnvironment
+    ) {
+        Optional<World> targetWorld =
+                worldResolver.resolveDeathWorld(
+                        respawnEnvironment,
+                        sameEnvironment
+                );
+
+        if (targetWorld.isEmpty()) {
+            return Optional.empty();
+        }
+
+        World world = targetWorld.get();
+
+        return locationFinder.findSafeLocation(
+                world,
+                worldResolver.getSearchRadius(world)
+        );
+    }
+
     private boolean checkCooldown(Player player) {
         long remaining = getRemainingCooldownSeconds(
                 player.getUniqueId()
@@ -237,4 +258,4 @@ public final class RtpService {
     public void shutdown() {
         cooldownUntil.clear();
     }
-    }
+            }
