@@ -1,5 +1,6 @@
 package vn.phuc.pscore.teleport;
 
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -16,6 +17,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 public final class TeleportCountdownService {
+
+    private static final LegacyComponentSerializer LEGACY =
+            LegacyComponentSerializer.legacySection();
 
     private final PSCore plugin;
 
@@ -40,7 +44,6 @@ public final class TeleportCountdownService {
         return start(player, destination, destinationName, null);
     }
 
-    /** The callback runs only after the destination teleport succeeds. */
     public boolean start(
             Player player,
             Location destination,
@@ -61,10 +64,12 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cBạn đã có một lượt dịch chuyển đang chờ."
             );
+
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
+
             return false;
         }
 
@@ -75,10 +80,12 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cKhông tìm thấy thế giới đích."
             );
+
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
+
             return false;
         }
 
@@ -86,10 +93,12 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cBạn không thể bắt đầu dịch chuyển khi đang combat."
             );
+
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
+
             return false;
         }
 
@@ -136,9 +145,11 @@ public final class TeleportCountdownService {
                         + " giây§e. Đừng di chuyển!"
         );
 
+        sendCountdownHud(player, seconds);
+
         plugin.getSoundService().play(
                 player,
-                SoundCue.GUI_CLICK
+                SoundCue.TELEPORT_COUNTDOWN
         );
 
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(
@@ -205,6 +216,26 @@ public final class TeleportCountdownService {
                         + remaining
                         + " giây§e..."
         );
+
+        sendCountdownHud(player, remaining);
+
+        plugin.getSoundService().play(
+                player,
+                SoundCue.TELEPORT_COUNTDOWN
+        );
+    }
+
+    private void sendCountdownHud(
+            Player player,
+            int remainingSeconds
+    ) {
+        player.sendActionBar(
+                LEGACY.deserialize(
+                        "§eDịch chuyển sau §f"
+                                + remainingSeconds
+                                + "s"
+                )
+        );
     }
 
     private boolean performTeleport(
@@ -223,10 +254,12 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cKhông thể dịch chuyển: thế giới đích không tồn tại."
             );
+
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
+
             return false;
         }
 
@@ -234,10 +267,12 @@ public final class TeleportCountdownService {
             player.sendMessage(
                     "§cDịch chuyển đã bị hủy vì bạn đang combat."
             );
+
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
+
             return false;
         }
 
@@ -247,19 +282,21 @@ public final class TeleportCountdownService {
         );
 
         if (!success) {
-            player.sendMessage(
-                    "§cDịch chuyển thất bại."
-            );
+            player.sendMessage("§cDịch chuyển thất bại.");
+
             plugin.getSoundService().play(
                     player,
                     SoundCue.FAILURE
             );
+
             return false;
         }
 
-        player.sendMessage(
-                "§aDịch chuyển thành công!"
+        player.sendActionBar(
+                net.kyori.adventure.text.Component.empty()
         );
+
+        player.sendMessage("§aDịch chuyển thành công!");
 
         plugin.getSoundService().play(
                 player,
@@ -288,9 +325,7 @@ public final class TeleportCountdownService {
     }
 
     private SoundCue resolveSuccessCue(String destinationName) {
-        String normalized = destinationName.toLowerCase(
-                Locale.ROOT
-        );
+        String normalized = destinationName.toLowerCase(Locale.ROOT);
 
         if (normalized.contains("ngẫu nhiên")) {
             return SoundCue.RTP;
@@ -341,9 +376,18 @@ public final class TeleportCountdownService {
 
         PendingTeleport removed = pending.remove(playerId);
 
-        // A cancelled or failed countdown must not apply its success callback.
         successCallbacks.remove(playerId);
         cancelTask(playerId);
+
+        if (removed != null) {
+            Player player = Bukkit.getPlayer(playerId);
+
+            if (player != null && player.isOnline()) {
+                player.sendActionBar(
+                        net.kyori.adventure.text.Component.empty()
+                );
+            }
+        }
 
         return removed != null;
     }
@@ -375,4 +419,4 @@ public final class TeleportCountdownService {
     public void shutdown() {
         cancelAll();
     }
-                }
+    }
