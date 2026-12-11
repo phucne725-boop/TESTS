@@ -6,6 +6,7 @@ import vn.phuc.pscore.PSCore;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,14 +16,11 @@ import java.util.UUID;
 /** Tracks evidence without automatically punishing suspected players. */
 public final class SuspectService {
 
-    public static final long DISMISS_MILLIS = 30L * 60L * 1_000L;
+    public static final long DISMISS_MILLIS = 10L * 60L * 1_000L;
 
     private final PSCore plugin;
-
-    private final Map<UUID, SuspectEntry> suspects =
-            new LinkedHashMap<>();
-
-    private final Map<UUID, Long> dismissedUntil = new HashMap<>();
+    private final Map<UUID, SuspectEntry> suspects = new LinkedHashMap<>();
+    private final Map<UUID, DismissedSuspect> dismissed = new HashMap<>();
 
     private boolean enabled;
 
@@ -31,9 +29,11 @@ public final class SuspectService {
         reload();
     }
 
+    /** Reloads detection settings and immediately restores hidden suspects. */
     public void reload() {
         plugin.reloadConfig();
         enabled = plugin.getConfig().getBoolean("sus.enabled", true);
+        restoreAllDismissed();
     }
 
     public boolean isEnabled() {
@@ -61,22 +61,18 @@ public final class SuspectService {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        restoreExpiredDismissals();
 
-        Long until = dismissedUntil.get(player.getUniqueId());
-
-        if (until != null) {
-            if (now < until) {
-                return;
-            }
-
-            dismissedUntil.remove(player.getUniqueId());
+        UUID playerId = player.getUniqueId();
+        if (dismissed.containsKey(playerId)) {
+            return;
         }
 
+        long now = System.currentTimeMillis();
         SuspectEntry entry = suspects.computeIfAbsent(
-                player.getUniqueId(),
+                playerId,
                 ignored -> new SuspectEntry(
-                        player.getUniqueId(),
+                        playerId,
                         player.getName(),
                         player.getWorld().getName(),
                         now
@@ -94,15 +90,14 @@ public final class SuspectService {
     }
 
     public List<SuspectEntry> getSuspects() {
-        List<SuspectEntry> result =
-                new ArrayList<>(suspects.values());
+        restoreExpiredDismissals();
 
+        List<SuspectEntry> result = new ArrayList<>(suspects.values());
         result.sort(
                 Comparator.comparingInt(SuspectEntry::score).reversed()
                         .thenComparing(
-                                Comparator.comparingLong(
-                                        SuspectEntry::lastDetectedAt
-                                ).reversed()
+                                Comparator.comparingLong(SuspectEntry::lastDetectedAt)
+                                        .reversed()
                         )
         );
 
@@ -110,32 +105,64 @@ public final class SuspectService {
     }
 
     public SuspectEntry find(UUID playerId) {
-        return suspects.get(playerId);
+        restoreExpiredDismissals();
+        return playerId == null ? null : suspects.get(playerId);
     }
 
     public boolean dismiss(UUID playerId) {
-        if (playerId == null || suspects.remove(playerId) == null) {
+        if (playerId == null) {
             return false;
         }
 
-        dismissedUntil.put(
-                playerId,
-                System.currentTimeMillis() + DISMISS_MILLIS
-        );
+        SuspectEntry entry = suspects.remove(playerId);
+        if (entry == null) {
+            return false;
+        }
 
+        dismissed.put(
+                playerId,
+                new DismissedSuspect(
+                        entry,
+                        System.currentTimeMillis() + DISMISS_MILLIS
+                )
+        );
         return true;
     }
 
+    /** Kept for the detection listener; expired entries are restored, not discarded. */
     public void removeOfflineDismissals() {
-        long now = System.currentTimeMillis();
-
-        dismissedUntil.entrySet().removeIf(
-                entry -> entry.getValue() <= now
-        );
+        restoreExpiredDismissals();
     }
 
     public int getDismissedCount() {
-        removeOfflineDismissals();
-        return dismissedUntil.size();
+        restoreExpiredDismissals();
+        return dismissed.size();
     }
-  }
+
+    private void restoreExpiredDismissals() {
+        long now = System.currentTimeMillis();
+        Iterator<Map.Entry<UUID, DismissedSuspect>> iterator =
+                dismissed.entrySet().iterator();
+
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, DismissedSuspect> item = iterator.next();
+            DismissedSuspect hidden = item.getValue();
+            if (hidden.expiresAtMillis() > now) {
+                continue;
+            }
+
+            suspects.putIfAbsent(item.getKey(), hidden.entry());
+            iterator.remove();
+        }
+    }
+
+    private void restoreAllDismissed() {
+        for (Map.Entry<UUID, DismissedSuspect> item : dismissed.entrySet()) {
+            suspects.putIfAbsent(item.getKey(), item.getValue().entry());
+        }
+        dismissed.clear();
+    }
+
+    private record DismissedSuspect(SuspectEntry entry, long expiresAtMillis) {
+    }
+}
