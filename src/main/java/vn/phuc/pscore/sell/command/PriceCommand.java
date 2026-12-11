@@ -28,8 +28,14 @@ public final class PriceCommand implements CommandExecutor {
             SellPriceAdminService adminService,
             SellPriceMaterialPolicy materialPolicy
     ) {
-        this.adminService = Objects.requireNonNull(adminService, "adminService");
-        this.materialPolicy = Objects.requireNonNull(materialPolicy, "materialPolicy");
+        this.adminService = Objects.requireNonNull(
+                adminService,
+                "adminService"
+        );
+        this.materialPolicy = Objects.requireNonNull(
+                materialPolicy,
+                "materialPolicy"
+        );
     }
 
     @Override
@@ -39,8 +45,11 @@ public final class PriceCommand implements CommandExecutor {
             String label,
             String[] args
     ) {
-        if (sender instanceof Player && !RoleDisplayService.canEditPricesFor(sender)) {
-            sender.sendMessage("§cLệnh /price chỉ dành cho Owner, Admin, System hoặc người được cấp quyền riêng.");
+        if (sender instanceof Player
+                && !RoleDisplayService.canEditPricesFor(sender)) {
+            sender.sendMessage(
+                    "§cLệnh /price chỉ dành cho Owner, Admin, System hoặc người được cấp quyền riêng."
+            );
             return true;
         }
 
@@ -51,29 +60,40 @@ public final class PriceCommand implements CommandExecutor {
             return true;
         }
 
-        Optional<Material> resolved = SellMaterialResolver.resolve(args[0]);
+        Optional<Material> resolved =
+                SellMaterialResolver.resolve(args[0]);
+
         if (resolved.isEmpty()) {
             sender.sendMessage("§cVật phẩm không hợp lệ.");
             return true;
         }
 
         Material material = resolved.get();
-        SellPriceMaterialPolicy.Validation validation = materialPolicy.validate(material);
+
+        SellPriceMaterialPolicy.Validation validation =
+                materialPolicy.validate(material);
+
         if (!validation.allowed()) {
             sender.sendMessage("§c" + validation.reason());
             return true;
         }
 
         final long amount;
+
         try {
             amount = parsePrice(args[1]);
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage("§cGiá không hợp lệ: " + exception.getMessage());
+            sender.sendMessage(
+                    "§cGiá không hợp lệ: " + exception.getMessage()
+            );
             return true;
         }
 
         try {
-            UUID actorId = sender instanceof Player player ? player.getUniqueId() : null;
+            UUID actorId = sender instanceof Player player
+                    ? player.getUniqueId()
+                    : null;
+
             SellPriceChangeResult result = adminService.setPrice(
                     material,
                     Money.of(amount),
@@ -87,19 +107,33 @@ public final class PriceCommand implements CommandExecutor {
             }
 
             if (amount == 0) {
-                sender.sendMessage("§aĐã tắt giá bán của §f" + material.name());
+                sender.sendMessage(
+                        "§aĐã tắt giá bán của §f" + material.name()
+                );
             } else {
-                sender.sendMessage("§aĐã đặt giá §f" + material.name()
-                        + " §alà §e" + MoneyFormatter.format(Money.of(amount)));
+                sender.sendMessage(
+                        "§aĐã đặt giá §f" + material.name()
+                                + " §alà §e"
+                                + MoneyFormatter.format(Money.of(amount))
+                );
             }
+
             if (!result.isAuditSaved()) {
-                sender.sendMessage("§cCảnh báo: Không lưu được nhật ký thay đổi giá.");
+                sender.sendMessage(
+                        "§cCảnh báo: Không lưu được nhật ký thay đổi giá."
+                );
             }
         } catch (RuntimeException exception) {
-            Bukkit.getLogger().warning("[PSCore] Price command failed for " + sender.getName()
-                    + ": " + exception.getMessage());
-            sender.sendMessage("§cKhông thể cập nhật giá vật phẩm. Vui lòng kiểm tra console.");
+            Bukkit.getLogger().warning(
+                    "[PSCore] Price command failed for " + sender.getName()
+                            + ": " + exception.getMessage()
+            );
+
+            sender.sendMessage(
+                    "§cKhông thể cập nhật giá vật phẩm. Vui lòng kiểm tra console."
+            );
         }
+
         return true;
     }
 
@@ -107,6 +141,9 @@ public final class PriceCommand implements CommandExecutor {
         if ("0".equals(input.trim())) {
             return 0L;
         }
-        return vn.phuc.pscore.economy.MoneyParser.parsePositive(input).getAmount();
+
+        return vn.phuc.pscore.economy.MoneyParser
+                .parsePositive(input)
+                .getAmount();
     }
-                }
+}
