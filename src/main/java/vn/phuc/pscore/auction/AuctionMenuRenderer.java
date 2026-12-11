@@ -43,25 +43,12 @@ public final class AuctionMenuRenderer {
 
         if (session.getMenuType()
                 == AuctionMenuType.PUBLIC_LISTINGS) {
-            renderPublicListings(
-                    inventory,
-                    holder,
-                    session
-            );
+            renderPublicListings(inventory, holder, session);
         } else {
-            renderOwnListings(
-                    inventory,
-                    holder,
-                    player
-            );
+            renderOwnListings(inventory, holder, player);
         }
 
-        renderControls(
-                inventory,
-                holder,
-                session
-        );
-
+        renderControls(inventory, holder, session);
         return inventory;
     }
 
@@ -73,9 +60,7 @@ public final class AuctionMenuRenderer {
         AuctionListingPage page = listingService.getActivePage(
                 session.getFilter(),
                 session.getSortOrder(),
-                new AuctionListingSearch(
-                        session.getSearchQuery()
-                ),
+                new AuctionListingSearch(session.getSearchQuery()),
                 session.getPageIndex(),
                 AuctionMenuSettings.PAGE_SIZE
         );
@@ -98,10 +83,7 @@ public final class AuctionMenuRenderer {
                     )
             );
 
-            holder.setListing(
-                    slot,
-                    listing.getListingId()
-            );
+            holder.setListing(slot, listing.getListingId());
         }
 
         inventory.setItem(
@@ -112,10 +94,8 @@ public final class AuctionMenuRenderer {
                         List.of(
                                 "§7Trang: §f"
                                         + (page.getPageIndex() + 1)
-                                        + "§7/§f"
-                                        + page.getTotalPages(),
-                                "§7Tin đăng: §f"
-                                        + page.getTotalItems(),
+                                        + "§7/§f" + page.getTotalPages(),
+                                "§7Tin đăng: §f" + page.getTotalItems(),
                                 session.getSearchQuery().isBlank()
                                         ? "§7Tìm kiếm: §fKhông có"
                                         : "§7Tìm kiếm: §f"
@@ -154,16 +134,10 @@ public final class AuctionMenuRenderer {
 
             inventory.setItem(
                     slot,
-                    AuctionMenuItemFactory.listing(
-                            listing,
-                            false
-                    )
+                    AuctionMenuItemFactory.ownListing(listing)
             );
 
-            holder.setListing(
-                    slot,
-                    listing.getListingId()
-            );
+            holder.setListing(slot, listing.getListingId());
         }
 
         inventory.setItem(
@@ -173,8 +147,8 @@ public final class AuctionMenuRenderer {
                         "§6Tin đăng của tôi",
                         List.of(
                                 "§7Đang bán: §f" + listings.size(),
-                                "§eNhấn cùng một tin 2 lần trong 5 giây",
-                                "§eđể hủy đăng và chuyển vật phẩm vào kho claim"
+                                "§eNhấn một lần vào vật phẩm để hủy bán",
+                                "§7Vật phẩm sẽ chuyển vào kho nhận đồ"
                         )
                 )
         );
@@ -320,13 +294,8 @@ public final class AuctionMenuRenderer {
     ) {
         inventory.setItem(
                 slot,
-                AuctionMenuItemFactory.button(
-                        material,
-                        name,
-                        lore
-                )
+                AuctionMenuItemFactory.button(material, name, lore)
         );
-
         holder.setAction(slot, action);
     }
-    }
+}
