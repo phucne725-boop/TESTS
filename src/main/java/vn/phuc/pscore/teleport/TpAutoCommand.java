@@ -4,13 +4,20 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import vn.phuc.pscore.sound.SoundCue;
+import vn.phuc.pscore.sound.SoundService;
 
 public final class TpAutoCommand implements CommandExecutor {
 
     private final TeleportRequestManager requestManager;
+    private final SoundService soundService;
 
-    public TpAutoCommand(TeleportRequestManager requestManager) {
+    public TpAutoCommand(
+            TeleportRequestManager requestManager,
+            SoundService soundService
+    ) {
         this.requestManager = requestManager;
+        this.soundService = soundService;
     }
 
     @Override
@@ -31,11 +38,18 @@ public final class TpAutoCommand implements CommandExecutor {
         }
 
         boolean enabled = requestManager.toggleAutoAccept(player);
+
         player.sendMessage(
                 enabled
-                        ? "§aĐã bật tự động chấp nhận yêu cầu TPA và TPAHere."
-                        : "§eĐã tắt tự động chấp nhận yêu cầu TPA và TPAHere."
+                        ? "§aĐã bật TP Auto. Trạng thái hiện gần thanh đồ."
+                        : "§eĐã tắt TP Auto. Trạng thái đã được ẩn."
         );
+
+        soundService.play(
+                player,
+                enabled ? SoundCue.SUCCESS : SoundCue.GUI_CLICK
+        );
+
         return true;
     }
 }
