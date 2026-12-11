@@ -8,6 +8,7 @@ import java.util.UUID;
 public final class SettingsService {
 
     private final PlayerSettingsRepository repository;
+    private final MobSpawnPolicy mobSpawnPolicy = new MobSpawnPolicy();
     private final Map<UUID, PlayerSettings> cache = new HashMap<>();
 
     public SettingsService(PlayerSettingsRepository repository) {
@@ -16,13 +17,18 @@ public final class SettingsService {
 
     public PlayerSettings get(UUID playerId) {
         Objects.requireNonNull(playerId, "playerId");
+
         return cache.computeIfAbsent(
                 playerId,
-                id -> repository.load(id).orElseGet(() -> PlayerSettings.defaults(id))
+                id -> repository.load(id)
+                        .orElseGet(() -> PlayerSettings.defaults(id))
         );
     }
 
-    private PlayerSettings update(UUID playerId, PlayerSettings updated) {
+    private PlayerSettings update(
+            UUID playerId,
+            PlayerSettings updated
+    ) {
         if (!playerId.equals(updated.playerId())) {
             throw new IllegalArgumentException(
                     "Settings belong to another player."
@@ -34,60 +40,94 @@ public final class SettingsService {
         return updated;
     }
 
-    /** All Mob Spawn: controls natural spawning of every mob type. */
     public boolean toggleMobSpawning(UUID playerId) {
         PlayerSettings current = get(playerId);
         boolean enabled = !current.mobSpawningEnabled();
-        update(playerId, current.withMobSpawningEnabled(enabled));
+
+        update(
+                playerId,
+                current.withMobSpawningEnabled(enabled)
+        );
+
         return enabled;
     }
 
-    /** Monster: an additional filter for naturally spawned hostile mobs. */
     public boolean toggleMonsterSpawning(UUID playerId) {
         PlayerSettings current = get(playerId);
         boolean enabled = !current.monsterSpawningEnabled();
-        update(playerId, current.withMonsterSpawningEnabled(enabled));
+
+        update(
+                playerId,
+                current.withMonsterSpawningEnabled(enabled)
+        );
+
         return enabled;
     }
 
     public boolean toggleQuickBuy(UUID playerId) {
-        return setQuickBuyEnabled(playerId, !get(playerId).quickBuyEnabled());
+        return setQuickBuyEnabled(
+                playerId,
+                !get(playerId).quickBuyEnabled()
+        );
     }
 
     public boolean setQuickBuyEnabled(UUID playerId, boolean enabled) {
-        update(playerId, get(playerId).withQuickBuyEnabled(enabled));
+        update(
+                playerId,
+                get(playerId).withQuickBuyEnabled(enabled)
+        );
         return enabled;
     }
 
     public boolean toggleScoreboard(UUID playerId) {
         PlayerSettings current = get(playerId);
         boolean enabled = !current.scoreboardEnabled();
-        update(playerId, current.withScoreboardEnabled(enabled));
+
+        update(
+                playerId,
+                current.withScoreboardEnabled(enabled)
+        );
+
         return enabled;
     }
 
     public boolean setNightVision(UUID playerId, boolean enabled) {
-        update(playerId, get(playerId).withNightVisionEnabled(enabled));
+        update(
+                playerId,
+                get(playerId).withNightVisionEnabled(enabled)
+        );
         return enabled;
     }
 
-    public boolean toggleSpawnEgg(UUID playerId, String materialName) {
+    public boolean toggleSpawnEgg(
+            UUID playerId,
+            String materialName
+    ) {
         PlayerSettings current = get(playerId);
         boolean disabled = !current.isSpawnEggDisabled(materialName);
+
         update(
                 playerId,
                 current.withSpawnEggDisabled(materialName, disabled)
         );
+
         return !disabled;
     }
 
     public boolean toggleTpAutoEnabled(UUID playerId) {
         PlayerSettings current = get(playerId);
-        return setTpAutoEnabled(playerId, !current.tpAutoEnabled());
+
+        return setTpAutoEnabled(
+                playerId,
+                !current.tpAutoEnabled()
+        );
     }
 
     public boolean setTpAutoEnabled(UUID playerId, boolean enabled) {
-        update(playerId, get(playerId).withTpAutoEnabled(enabled));
+        update(
+                playerId,
+                get(playerId).withTpAutoEnabled(enabled)
+        );
         return enabled;
     }
 
@@ -99,7 +139,10 @@ public final class SettingsService {
     }
 
     public boolean setReceiveTpaRequests(UUID playerId, boolean enabled) {
-        update(playerId, get(playerId).withReceiveTpaRequests(enabled));
+        update(
+                playerId,
+                get(playerId).withReceiveTpaRequests(enabled)
+        );
         return enabled;
     }
 
@@ -110,8 +153,14 @@ public final class SettingsService {
         );
     }
 
-    public boolean setReceiveTpahereRequests(UUID playerId, boolean enabled) {
-        update(playerId, get(playerId).withReceiveTpahereRequests(enabled));
+    public boolean setReceiveTpahereRequests(
+            UUID playerId,
+            boolean enabled
+    ) {
+        update(
+                playerId,
+                get(playerId).withReceiveTpahereRequests(enabled)
+        );
         return enabled;
     }
 
@@ -121,6 +170,16 @@ public final class SettingsService {
 
     public boolean isMonsterSpawningEnabled(UUID playerId) {
         return get(playerId).monsterSpawningEnabled();
+    }
+
+    public boolean allowsNaturalMobSpawn(
+            UUID playerId,
+            boolean hostileMob
+    ) {
+        return mobSpawnPolicy.allows(
+                get(playerId),
+                hostileMob
+        );
     }
 
     public boolean isQuickBuyEnabled(UUID playerId) {
@@ -135,8 +194,14 @@ public final class SettingsService {
         return get(playerId).nightVisionEnabled();
     }
 
-    public boolean isSpawnEggAllowed(UUID playerId, String materialName) {
-        return get(playerId).isSpawnEggAllowed(materialName);
+    public boolean isSpawnEggAllowed(
+            UUID playerId,
+            String materialName
+    ) {
+        return mobSpawnPolicy.allowsSpawnEgg(
+                get(playerId),
+                materialName
+        );
     }
 
     public boolean isTpAutoEnabled(UUID playerId) {
