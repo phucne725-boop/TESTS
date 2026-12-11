@@ -27,6 +27,12 @@ teleport:
   cancel-in-combat: true
   rtp-cooldown-seconds: 60
 
+  death-rtp:
+    enabled: true
+    same-environment: true
+    # false: Death RTP cũng thay thế điểm hồi sinh từ giường/Respawn Anchor.
+    only-when-no-bed-or-anchor: false
+
   # Tên thế giới và bán kính tìm kiếm RTP.
   # search-radius: 0 nghĩa là dùng toàn bộ phạm vi World Border.
   rtp-worlds:
@@ -72,6 +78,7 @@ sounds:
     home: "ENTITY_ENDERMAN_TELEPORT"
     teleport: "ENTITY_ENDERMAN_TELEPORT"
     rtp: "ENTITY_ENDERMAN_TELEPORT"
+    teleport-countdown: "BLOCK_NOTE_BLOCK_HAT"
     combat-start: "ENTITY_EXPERIENCE_ORB_PICKUP"
     combat-end: "BLOCK_NOTE_BLOCK_PLING"
 
