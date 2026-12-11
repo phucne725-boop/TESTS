@@ -2,6 +2,7 @@ package vn.phuc.pscore.teleport;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -9,7 +10,12 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
+
+import java.util.Optional;
+import java.util.UUID;
 
 public final class TeleportListener
         implements PSCore.FeatureModule, Listener {
@@ -22,10 +28,7 @@ public final class TeleportListener
         this.plugin = plugin;
         this.countdownService = new TeleportCountdownService(plugin);
 
-        Bukkit.getPluginManager().registerEvents(
-                this,
-                plugin
-        );
+        Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
     public TeleportCountdownService getCountdownService() {
@@ -52,9 +55,7 @@ public final class TeleportListener
 
         Player player = event.getPlayer();
 
-        if (!countdownService.isPending(
-                player.getUniqueId()
-        )) {
+        if (!countdownService.isPending(player.getUniqueId())) {
             return;
         }
 
@@ -65,8 +66,7 @@ public final class TeleportListener
             return;
         }
 
-        boolean changedWorld =
-                from.getWorld() != to.getWorld();
+        boolean changedWorld = from.getWorld() != to.getWorld();
 
         boolean changedPosition = !changedWorld
                 && from.distanceSquared(to) > 0.0001;
@@ -79,20 +79,105 @@ public final class TeleportListener
         }
     }
 
-    @EventHandler(
-            priority = EventPriority.MONITOR
-    )
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent event) {
-        countdownService.cancel(
-                event.getEntity().getUniqueId()
+        countdownService.cancel(event.getEntity().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onRespawn(PlayerRespawnEvent event) {
+        if (plugin == null || !plugin.getConfig().getBoolean(
+                "teleport.death-rtp.enabled",
+                true
+        )) {
+            return;
+        }
+
+        DeathRtpSettings settings = DeathRtpSettings.from(
+                plugin.getConfig()
+        );
+
+        if (!settings.enabled()) {
+            return;
+        }
+
+        if (settings.onlyWhenNoBedOrAnchor()
+                && (event.isBedSpawn() || event.isAnchorSpawn())) {
+            return;
+        }
+
+        Location normalRespawn = event.getRespawnLocation();
+
+        World respawnWorld = normalRespawn == null
+                ? null
+                : normalRespawn.getWorld();
+
+        if (respawnWorld == null) {
+            return;
+        }
+
+        RtpCommand rtpCommand = plugin.getFeature(RtpCommand.class);
+
+        if (rtpCommand == null) {
+            plugin.getLogger().warning(
+                    "Death RTP skipped: RTP module is unavailable."
+            );
+            return;
+        }
+
+        Optional<Location> destination;
+
+        try {
+            destination = rtpCommand.getRtpService().findDeathDestination(
+                    respawnWorld.getEnvironment(),
+                    settings.sameEnvironment()
+            );
+
+        } catch (RuntimeException exception) {
+            plugin.getLogger().warning(
+                    "Death RTP failed for " + event.getPlayer().getName()
+                            + ": " + exception.getMessage()
+            );
+            return;
+        }
+
+        if (destination.isEmpty()) {
+            plugin.getLogger().warning(
+                    "Death RTP found no safe destination for "
+                            + event.getPlayer().getName()
+                            + "; keeping the normal respawn location."
+            );
+            return;
+        }
+
+        event.setRespawnLocation(destination.get());
+
+        UUID playerId = event.getPlayer().getUniqueId();
+
+        Bukkit.getScheduler().runTask(
+                plugin,
+                () -> {
+                    Player player = Bukkit.getPlayer(playerId);
+
+                    if (player == null || !player.isOnline()) {
+                        return;
+                    }
+
+                    player.sendMessage(
+                            "§aBạn đã được đưa đến một vị trí ngẫu nhiên sau khi hồi sinh."
+                    );
+
+                    plugin.getSoundService().play(
+                            player,
+                            SoundCue.RTP
+                    );
+                }
         );
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        countdownService.cancel(
-                event.getPlayer().getUniqueId()
-        );
+        countdownService.cancel(event.getPlayer().getUniqueId());
     }
 
     @Override
