@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.staff;
 
 import org.bukkit.Bukkit;
@@ -38,7 +37,7 @@ public final class StaffFeatureModule implements PSCore.FeatureModule {
                 plugin
         );
 
-        ghostStateService = new GhostStateService();
+        ghostStateService = new GhostStateService(plugin);
 
         Bukkit.getPluginManager().registerEvents(
                 ghostStateService,
@@ -52,6 +51,7 @@ public final class StaffFeatureModule implements PSCore.FeatureModule {
                         plugin,
                         staffModeService,
                         damageService,
+                        ghostStateService,
                         true
                 )
         );
@@ -63,6 +63,7 @@ public final class StaffFeatureModule implements PSCore.FeatureModule {
                         plugin,
                         staffModeService,
                         damageService,
+                        ghostStateService,
                         false
                 )
         );
