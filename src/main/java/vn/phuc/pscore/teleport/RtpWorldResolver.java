@@ -47,9 +47,7 @@ public final class RtpWorldResolver {
         return List.copyOf(worlds);
     }
 
-    public Optional<World> resolve(
-            World.Environment environment
-    ) {
+    public Optional<World> resolve(World.Environment environment) {
         Objects.requireNonNull(environment);
 
         String key;
@@ -60,14 +58,17 @@ public final class RtpWorldResolver {
                 key = "overworld";
                 defaultName = "world";
             }
+
             case NETHER -> {
                 key = "nether";
                 defaultName = "world_nether";
             }
+
             case THE_END -> {
                 key = "end";
                 defaultName = "world_the_end";
             }
+
             default -> {
                 return Optional.empty();
             }
@@ -85,10 +86,29 @@ public final class RtpWorldResolver {
         return matches.stream().findFirst();
     }
 
-    /**
-     * A configured value of 0 means the complete usable world-border area.
-     * A positive value limits the search radius for that world only.
-     */
+    public Optional<World> resolveDeathWorld(
+            World.Environment respawnEnvironment,
+            boolean sameEnvironment
+    ) {
+        if (sameEnvironment && respawnEnvironment != null) {
+            Optional<World> sameWorld = resolve(respawnEnvironment);
+
+            if (sameWorld.isPresent()) {
+                return sameWorld;
+            }
+        }
+
+        Optional<World> overworld = resolve(
+                World.Environment.NORMAL
+        );
+
+        if (overworld.isPresent()) {
+            return overworld;
+        }
+
+        return resolve().stream().findFirst();
+    }
+
     public double getSearchRadius(World world) {
         Objects.requireNonNull(world);
 
@@ -129,9 +149,7 @@ public final class RtpWorldResolver {
         );
     }
 
-    private String getEnvironmentKey(
-            World.Environment environment
-    ) {
+    private String getEnvironmentKey(World.Environment environment) {
         return switch (environment) {
             case NORMAL -> "overworld";
             case NETHER -> "nether";
@@ -165,24 +183,20 @@ public final class RtpWorldResolver {
 
         if (world == null) {
             plugin.getLogger().warning(
-                    "Configured RTP world is not loaded: "
-                            + worldName
+                    "Configured RTP world is not loaded: " + worldName
             );
             return;
         }
 
         if (world.getEnvironment() != expectedEnvironment) {
             plugin.getLogger().warning(
-                    "RTP world has the wrong environment: "
-                            + worldName
+                    "RTP world has the wrong environment: " + worldName
             );
             return;
         }
 
         boolean alreadyAdded = result.stream().anyMatch(
-                existing -> existing.getUID().equals(
-                        world.getUID()
-                )
+                existing -> existing.getUID().equals(world.getUID())
         );
 
         if (!alreadyAdded) {
