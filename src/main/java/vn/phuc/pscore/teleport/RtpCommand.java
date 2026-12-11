@@ -8,6 +8,7 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
 
 public final class RtpCommand
         implements PSCore.FeatureModule, CommandExecutor {
@@ -16,6 +17,7 @@ public final class RtpCommand
     private TeleportRequestManager requestManager;
     private RtpService rtpService;
     private RtpMenuController menuController;
+    private TpAutoHudService tpAutoHudService;
 
     @Override
     public void enable(PSCore plugin) {
@@ -43,6 +45,14 @@ public final class RtpCommand
                 new RtpLocationFinder(),
                 countdownService
         );
+
+        tpAutoHudService = new TpAutoHudService(
+                plugin,
+                requestManager,
+                countdownService
+        );
+
+        tpAutoHudService.start();
 
         menuController = new RtpMenuController(
                 plugin,
@@ -76,7 +86,10 @@ public final class RtpCommand
 
         registerCommand(
                 "tpauto",
-                new TpAutoCommand(requestManager)
+                new TpAutoCommand(
+                        requestManager,
+                        plugin.getSoundService()
+                )
         );
 
         registerCommand("rtp", this);
@@ -110,18 +123,18 @@ public final class RtpCommand
             String[] args
     ) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(
-                    "Lệnh này chỉ dành cho người chơi."
-            );
+            sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
             return true;
         }
 
         if (args.length != 0) {
             player.sendMessage("§eSử dụng: /rtp");
+
             plugin.getSoundService().play(
                     player,
-                    vn.phuc.pscore.sound.SoundCue.FAILURE
+                    SoundCue.FAILURE
             );
+
             return true;
         }
 
@@ -136,6 +149,16 @@ public final class RtpCommand
         return true;
     }
 
+    public TeleportRequestManager getRequestManager() {
+        if (requestManager == null) {
+            throw new IllegalStateException(
+                    "Teleport request manager has not been enabled."
+            );
+        }
+
+        return requestManager;
+    }
+
     public RtpService getRtpService() {
         if (rtpService == null) {
             throw new IllegalStateException(
@@ -148,6 +171,11 @@ public final class RtpCommand
 
     @Override
     public void disable() {
+        if (tpAutoHudService != null) {
+            tpAutoHudService.shutdown();
+            tpAutoHudService = null;
+        }
+
         if (requestManager != null) {
             requestManager.shutdown();
             requestManager = null;
