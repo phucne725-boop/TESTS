@@ -13,6 +13,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -31,16 +32,35 @@ public final class SuspectMenuController implements Listener {
 
     private final PSCore plugin;
     private final SuspectService service;
+    private final RoleDisplayService roles;
 
     public SuspectMenuController(
             PSCore plugin,
-            SuspectService service
+            SuspectService service,
+            RoleDisplayService roles
     ) {
         this.plugin = plugin;
         this.service = service;
+        this.roles = roles;
+    }
+
+    private boolean ensureAccess(Player viewer) {
+        if (roles.canReviewSuspects(viewer)) {
+            return true;
+        }
+
+        viewer.closeInventory();
+        viewer.sendMessage(
+                "§cStaff Mode đang tắt hoặc bạn không có quyền xem bảng Sus."
+        );
+        return false;
     }
 
     public void openList(Player viewer, int page) {
+        if (!ensureAccess(viewer)) {
+            return;
+        }
+
         List<SuspectEntry> entries = service.getSuspects();
 
         int maxPage = Math.max(0, (entries.size() - 1) / 45);
@@ -115,6 +135,10 @@ public final class SuspectMenuController implements Listener {
     }
 
     public void openDetail(Player viewer, UUID suspectId) {
+        if (!ensureAccess(viewer)) {
+            return;
+        }
+
         SuspectEntry entry = service.find(suspectId);
 
         if (entry == null) {
@@ -158,7 +182,7 @@ public final class SuspectMenuController implements Listener {
                 item(
                         Material.EMERALD,
                         "§aXóa nghi ngờ",
-                        "§7Ẩn khỏi bảng Sus trong 30 phút"
+                        "§7Ẩn khỏi bảng Sus trong 10 phút"
                 )
         );
         holder.action(15, SuspectMenuHolder.Action.DISMISS);
@@ -191,6 +215,10 @@ public final class SuspectMenuController implements Listener {
                 || !holder.viewerId().equals(viewer.getUniqueId())
                 || event.getClickedInventory()
                 != event.getView().getTopInventory()) {
+            return;
+        }
+
+        if (!ensureAccess(viewer)) {
             return;
         }
 
@@ -277,7 +305,7 @@ public final class SuspectMenuController implements Listener {
         } else {
             viewer.sendMessage(
                     "§aĐã xóa nghi ngờ. Nếu dấu hiệu bất thường xuất hiện lại "
-                            + "sau 30 phút, người chơi sẽ được đưa trở lại bảng Sus."
+                            + "sau 10 phút, người chơi sẽ được đưa trở lại bảng Sus."
             );
         }
 
@@ -352,4 +380,4 @@ public final class SuspectMenuController implements Listener {
 
         return stack;
     }
-                          }
+                           }
