@@ -79,6 +79,13 @@ public enum SoundCue {
             0.9f
     ),
 
+    TELEPORT_COUNTDOWN(
+            "teleport-countdown",
+            "BLOCK_NOTE_BLOCK_HAT",
+            0.65f,
+            1.25f
+    ),
+
     COMBAT_START(
             "combat-start",
             "ENTITY_EXPERIENCE_ORB_PICKUP",
