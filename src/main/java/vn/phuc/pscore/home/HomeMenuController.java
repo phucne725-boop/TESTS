@@ -30,10 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class HomeMenuController
         implements PSCore.FeatureModule, Listener {
 
-    private static final int[] HOME_SLOTS = {
-            10, 12, 14, 16
-    };
-
+    private static final int[] HOME_SLOTS = {10, 12, 14, 16};
     private static final int CLOSE_SLOT = 22;
     private static final int DELETE_CONFIRM_SLOT = 2;
     private static final int DELETE_CANCEL_SLOT = 6;
@@ -53,9 +50,7 @@ public final class HomeMenuController
         );
 
         homeService = new HomeService(
-                new SqliteHomeRepository(
-                        plugin.getDatabaseManager()
-                ),
+                new SqliteHomeRepository(plugin.getDatabaseManager()),
                 limits
         );
 
@@ -73,18 +68,15 @@ public final class HomeMenuController
     }
 
     public void open(Player player) {
-        List<HomeLocation> homes = homeService.getHomes(
-                player.getUniqueId()
-        );
+        if (player == null || !player.isOnline()) {
+            return;
+        }
 
-        int limit = homeService.getHomeLimit(
-                player.getUniqueId()
-        );
+        List<HomeLocation> homes =
+                homeService.getHomes(player.getUniqueId());
 
-        int displayCount = Math.min(
-                limit,
-                HOME_SLOTS.length
-        );
+        int limit = homeService.getHomeLimit(player.getUniqueId());
+        int displayCount = Math.min(limit, HOME_SLOTS.length);
 
         Map<Integer, String> displayedHomes = new HashMap<>();
 
@@ -117,14 +109,14 @@ public final class HomeMenuController
                 )
         );
 
-        int slotIndex = 0;
+        int index = 0;
 
         for (HomeLocation home : homes) {
-            if (slotIndex >= displayCount) {
+            if (index >= displayCount) {
                 break;
             }
 
-            int slot = HOME_SLOTS[slotIndex++];
+            int slot = HOME_SLOTS[index++];
 
             displayedHomes.put(slot, home.homeKey());
             holder.setHomeKey(slot, home.homeKey());
@@ -136,10 +128,6 @@ public final class HomeMenuController
                             "§a§l" + home.homeKey(),
                             List.of(
                                     "§7Thế giới: §f" + home.worldName(),
-                                    "§7Tọa độ: §f"
-                                            + format(home.x()) + ", "
-                                            + format(home.y()) + ", "
-                                            + format(home.z()),
                                     "",
                                     "§eNhấn trái: dịch chuyển",
                                     "§cNhấn phải: yêu cầu xóa",
@@ -149,8 +137,8 @@ public final class HomeMenuController
             );
         }
 
-        while (slotIndex < displayCount) {
-            int slot = HOME_SLOTS[slotIndex++];
+        while (index < displayCount) {
+            int slot = HOME_SLOTS[index++];
 
             inventory.setItem(
                     slot,
@@ -186,15 +174,9 @@ public final class HomeMenuController
     ) {
         String key = homeService.validateKey(homeKey);
 
-        if (homeService.find(
-                player.getUniqueId(),
-                key
-        ).isEmpty()) {
+        if (homeService.find(player.getUniqueId(), key).isEmpty()) {
             player.sendMessage("§cKhông tìm thấy nhà " + key + ".");
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
@@ -231,10 +213,7 @@ public final class HomeMenuController
         );
 
         player.openInventory(inventory);
-        plugin.getSoundService().play(
-                player,
-                SoundCue.GUI_OPEN
-        );
+        plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
     }
 
     @EventHandler
@@ -247,32 +226,21 @@ public final class HomeMenuController
         event.setCancelled(true);
 
         if (!(event.getWhoClicked() instanceof Player player)
-                || !holder.getOwnerId().equals(
-                        player.getUniqueId()
-                )) {
+                || !holder.getOwnerId().equals(player.getUniqueId())) {
             return;
         }
 
         int slot = event.getRawSlot();
 
         if (slot < 0
-                || slot >= event.getView()
-                        .getTopInventory()
-                        .getSize()) {
+                || slot >= event.getView().getTopInventory().getSize()) {
             return;
         }
 
-        plugin.getSoundService().play(
-                player,
-                SoundCue.GUI_CLICK
-        );
+        plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
 
         if (holder.isDeleteConfirmation()) {
-            handleDeleteConfirmation(
-                    player,
-                    holder,
-                    slot
-            );
+            handleDeleteConfirmation(player, holder, slot);
             return;
         }
 
@@ -295,16 +263,11 @@ public final class HomeMenuController
         }
 
         if (event.isShiftClick() && event.isLeftClick()) {
-            pendingRename.put(
-                    player.getUniqueId(),
-                    existingKey
-            );
-
+            pendingRename.put(player.getUniqueId(), existingKey);
             player.closeInventory();
 
             player.sendMessage(
-                    "§eNhập tên mới cho nhà §f"
-                            + existingKey
+                    "§eNhập tên mới cho nhà §f" + existingKey
                             + "§e trong chat. Nhập §fcancel §eđể hủy."
             );
             return;
@@ -341,56 +304,36 @@ public final class HomeMenuController
 
         if (deleted) {
             player.sendMessage(
-                    "§aĐã xóa nhà §f"
-                            + holder.getDeleteKey()
-                            + "§a."
+                    "§aĐã xóa nhà §f" + holder.getDeleteKey() + "§a."
             );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.SUCCESS
-            );
+            plugin.getSoundService().play(player, SoundCue.SUCCESS);
         } else {
             player.sendMessage("§cNhà này không còn tồn tại.");
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
         }
 
         open(player);
     }
 
     private void createHomeFromMenu(Player player) {
-        int limit = homeService.getHomeLimit(
-                player.getUniqueId()
-        );
+        int limit = homeService.getHomeLimit(player.getUniqueId());
 
-        if (homeService.getHomes(
-                player.getUniqueId()
-        ).size() >= limit) {
+        if (homeService.getHomes(player.getUniqueId()).size() >= limit) {
             player.sendMessage(
                     "§cBạn đã đạt giới hạn " + limit + " nhà."
             );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
-        String key = firstAvailableDefaultName(
-                player.getUniqueId()
-        );
+        String key = firstAvailableDefaultName(player.getUniqueId());
 
         if (key == null) {
             player.sendMessage(
                     "§cKhông tìm được tên nhà mặc định. "
                             + "Hãy dùng /sethome <tên>."
             );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
@@ -405,22 +348,14 @@ public final class HomeMenuController
                     "§aĐã đặt nhà §f" + key + "§a."
             );
 
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.SUCCESS
-            );
-
+            plugin.getSoundService().play(player, SoundCue.SUCCESS);
             open(player);
 
         } catch (RuntimeException exception) {
             player.sendMessage(
-                    "§cKhông thể đặt nhà: "
-                            + exception.getMessage()
+                    "§cKhông thể đặt nhà: " + exception.getMessage()
             );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
         }
     }
 
@@ -428,10 +363,7 @@ public final class HomeMenuController
         for (int number = 1; number <= 4; number++) {
             String candidate = "home" + number;
 
-            if (homeService.find(
-                    playerId,
-                    candidate
-            ).isEmpty()) {
+            if (homeService.find(playerId, candidate).isEmpty()) {
                 return candidate;
             }
         }
@@ -439,13 +371,9 @@ public final class HomeMenuController
         return null;
     }
 
-    private void teleportHome(
-            Player player,
-            String homeKey
-    ) {
-        CombatTagListener combat = plugin.getFeature(
-                CombatTagListener.class
-        );
+    private void teleportHome(Player player, String homeKey) {
+        CombatTagListener combat =
+                plugin.getFeature(CombatTagListener.class);
 
         if (combat != null
                 && combat.getCombatTagService().isTagged(
@@ -454,10 +382,7 @@ public final class HomeMenuController
             player.sendMessage(
                     "§cBạn không thể về nhà khi đang trong combat."
             );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
@@ -467,18 +392,14 @@ public final class HomeMenuController
         );
 
         if (selected.isEmpty()) {
-            player.sendMessage(
-                    "§cKhông tìm thấy nhà " + homeKey + "."
-            );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            player.sendMessage("§cKhông tìm thấy nhà " + homeKey + ".");
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             open(player);
             return;
         }
 
         HomeLocation home = selected.get();
+
         World world = Bukkit.getWorld(home.worldId());
 
         if (world == null) {
@@ -490,25 +411,18 @@ public final class HomeMenuController
                     "§cThế giới chứa nhà này hiện không tồn tại "
                             + "hoặc chưa được tải."
             );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
-        TeleportListener teleport = plugin.getFeature(
-                TeleportListener.class
-        );
+        TeleportListener teleport =
+                plugin.getFeature(TeleportListener.class);
 
         if (teleport == null) {
             player.sendMessage(
                     "§cHệ thống dịch chuyển hiện chưa sẵn sàng."
             );
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.FAILURE
-            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return;
         }
 
@@ -537,70 +451,68 @@ public final class HomeMenuController
         String requestedName = event.getMessage().trim();
         Player player = event.getPlayer();
 
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (!player.isOnline()) {
-                return;
-            }
+        Bukkit.getScheduler().runTask(
+                plugin,
+                () -> {
+                    if (!player.isOnline()) {
+                        return;
+                    }
 
-            if (requestedName.equalsIgnoreCase("cancel")) {
-                player.sendMessage("§eĐã hủy đổi tên nhà.");
-                return;
-            }
+                    if (requestedName.equalsIgnoreCase("cancel")) {
+                        player.sendMessage("§eĐã hủy đổi tên nhà.");
+                        return;
+                    }
 
-            try {
-                boolean renamed = homeService.renameHome(
-                        playerId,
-                        oldName,
-                        requestedName
-                );
+                    try {
+                        boolean renamed = homeService.renameHome(
+                                playerId,
+                                oldName,
+                                requestedName
+                        );
 
-                if (renamed) {
-                    player.sendMessage(
-                            "§aĐã đổi tên nhà thành §f"
-                                    + homeService.validateKey(
-                                            requestedName
-                                    )
-                                    + "§a."
-                    );
+                        if (renamed) {
+                            player.sendMessage(
+                                    "§aĐã đổi tên nhà thành §f"
+                                            + homeService.validateKey(requestedName)
+                                            + "§a."
+                            );
 
-                    plugin.getSoundService().play(
-                            player,
-                            SoundCue.SUCCESS
-                    );
-                } else {
-                    player.sendMessage(
-                            "§cKhông tìm thấy nhà cũ để đổi tên."
-                    );
+                            plugin.getSoundService().play(
+                                    player,
+                                    SoundCue.SUCCESS
+                            );
+                        } else {
+                            player.sendMessage(
+                                    "§cKhông tìm thấy nhà cũ để đổi tên."
+                            );
+                            plugin.getSoundService().play(
+                                    player,
+                                    SoundCue.FAILURE
+                            );
+                        }
 
-                    plugin.getSoundService().play(
-                            player,
-                            SoundCue.FAILURE
-                    );
+                        open(player);
+
+                    } catch (RuntimeException exception) {
+                        player.sendMessage(
+                                "§cKhông thể đổi tên: "
+                                        + exception.getMessage()
+                        );
+
+                        plugin.getSoundService().play(
+                                player,
+                                SoundCue.FAILURE
+                        );
+
+                        open(player);
+                    }
                 }
-
-                open(player);
-
-            } catch (RuntimeException exception) {
-                player.sendMessage(
-                        "§cKhông thể đổi tên: "
-                                + exception.getMessage()
-                );
-
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.FAILURE
-                );
-
-                open(player);
-            }
-        });
+        );
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        pendingRename.remove(
-                event.getPlayer().getUniqueId()
-        );
+        pendingRename.remove(event.getPlayer().getUniqueId());
     }
 
     private boolean isHomeSlot(int slot) {
@@ -613,18 +525,11 @@ public final class HomeMenuController
         return false;
     }
 
-    private void fill(
-            Inventory inventory,
-            Material material
-    ) {
-        ItemStack filler = createItem(
-                material,
-                " ",
-                List.of()
-        );
+    private void fill(Inventory inventory, Material material) {
+        ItemStack filler = createItem(material, " ", List.of());
 
         for (int slot = 0; slot < inventory.getSize(); slot++) {
-            inventory.setItem(slot, filler);
+            inventory.setItem(slot, filler.clone());
         }
     }
 
@@ -645,18 +550,10 @@ public final class HomeMenuController
         return item;
     }
 
-    private String format(double value) {
-        return String.format(
-                java.util.Locale.US,
-                "%.1f",
-                value
-        );
-    }
-
     @Override
     public void disable() {
         pendingRename.clear();
         homeService = null;
         plugin = null;
     }
-                    }
+                }
