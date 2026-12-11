@@ -42,7 +42,7 @@ public final class SuspectCommand
             String[] args
     ) {
         if (!roles.canReviewSuspects(sender)) {
-            sender.sendMessage("§cBạn không có quyền sử dụng /sus.");
+            sender.sendMessage("§cBạn không có quyền sử dụng /sus hoặc Staff Mode đang tắt.");
             return true;
         }
 
