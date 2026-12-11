@@ -71,7 +71,8 @@ public final class ModerationFeatureModule
         SuspectMenuController suspectMenu =
                 new SuspectMenuController(
                         plugin,
-                        suspectService
+                        suspectService,
+                        roles
                 );
 
         Bukkit.getPluginManager().registerEvents(
