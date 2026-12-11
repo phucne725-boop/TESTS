@@ -6,6 +6,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
+import vn.phuc.pscore.staff.GhostStateService;
 
 import java.util.Optional;
 
@@ -36,45 +37,68 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
     }
 
     private void initializeAuthentication() {
-        AuthRepository repository = new SqliteAuthRepository(plugin.getDatabaseManager());
+        AuthRepository repository =
+                new SqliteAuthRepository(plugin.getDatabaseManager());
+
         sessionManager = new AuthSessionManager();
-        int minLength = plugin.getConfig().getInt("auth.password.min-length", 6);
-        int maxLength = plugin.getConfig().getInt("auth.password.max-length", 64);
+
+        int minLength = plugin.getConfig().getInt(
+                "auth.password.min-length",
+                6
+        );
+        int maxLength = plugin.getConfig().getInt(
+                "auth.password.max-length",
+                64
+        );
+
         if (minLength < 1 || maxLength < minLength || maxLength > 64) {
-            throw new IllegalStateException("Invalid authentication password settings.");
+            throw new IllegalStateException(
+                    "Invalid authentication password settings."
+            );
         }
+
         authService = new AuthService(
                 repository,
                 new Pbkdf2PasswordHasher(),
                 new PasswordPolicy(minLength, maxLength),
                 sessionManager
         );
+
         providerRegistry = new AuthFormProviderRegistry();
+
         formCoordinator = new AuthFormCoordinator(
                 plugin,
                 authService,
                 repository,
                 providerRegistry,
                 new AuthFormSessionManager(),
-                result -> plugin.getLogger().fine("Authentication form result: " + result.status())
+                result -> plugin.getLogger().fine(
+                        "Authentication form result: " + result.status()
+                )
         );
     }
 
     private void initializeFormProviders() {
         paperProvider = PaperDialogFormProviderFactory.create(plugin);
+
         if (!paperProvider.isAvailable()) {
             throw new IllegalStateException(
                     "Paper Dialog API is unavailable; PSCore requires Paper 1.21.11+."
             );
         }
+
         providerRegistry.register(paperProvider);
 
         Optional<FloodgateFormProvider> optionalFloodgate =
                 new FloodgateFormProviderFactory().create(plugin);
+
         if (optionalFloodgate.isPresent()) {
             floodgateProvider = optionalFloodgate.get();
             providerRegistry.register(floodgateProvider);
-            plugin.getLogger().info("Floodgate/Cumulus authentication forms enabled.");
+
+            plugin.getLogger().info(
+                    "Floodgate/Cumulus authentication forms enabled."
+            );
         } else {
             // Floodgate is optional for Java-only servers. Bedrock forms activate
             // automatically when Floodgate and Cumulus are installed.
@@ -83,65 +107,129 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
                             + "with Paper Dialog; Bedrock forms will be unavailable until Floodgate is installed."
             );
         }
-        new AuthFormProviderStartupCheck(plugin, providerRegistry).report();
+
+        new AuthFormProviderStartupCheck(
+                plugin,
+                providerRegistry
+        ).report();
     }
 
     private void initializeLobby() {
         AuthLobbySettings settings = new AuthLobbySettings(plugin);
-        worldManager = new AuthLobbyWorldManager(plugin, settings);
-        worldManager.initialize();
-        stateManager = new AuthLobbyStateManager();
-        timeoutManager = new AuthLobbyTimeoutManager(
-                plugin, settings, stateManager, authService::isAuthenticated
+
+        worldManager = new AuthLobbyWorldManager(
+                plugin,
+                settings
         );
-        visibilityService = new AuthLobbyVisibilityService(plugin, worldManager);
+        worldManager.initialize();
+
+        stateManager = new AuthLobbyStateManager();
+
+        timeoutManager = new AuthLobbyTimeoutManager(
+                plugin,
+                settings,
+                stateManager,
+                authService::isAuthenticated
+        );
+
+        visibilityService = new AuthLobbyVisibilityService(
+                plugin,
+                worldManager
+        );
+
         returnLocationService = new AuthReturnLocationService(
-                new SqlitePlayerLocationRepository(plugin.getDatabaseManager()),
+                new SqlitePlayerLocationRepository(
+                        plugin.getDatabaseManager()
+                ),
                 worldManager
         );
     }
 
     private void registerListeners() {
-        PluginManager manager = plugin.getServer().getPluginManager();
+        PluginManager manager =
+                plugin.getServer().getPluginManager();
+
         AuthLobbyProtectionRegistrar.register(
-                plugin, worldManager, stateManager, timeoutManager,
-                visibilityService, authService::isAuthenticated
+                plugin,
+                worldManager,
+                stateManager,
+                timeoutManager,
+                visibilityService,
+                authService::isAuthenticated
         );
+
         manager.registerEvents(
-                new AuthFormJoinListener(plugin, authService, stateManager, formCoordinator),
-                plugin
-        );
-        manager.registerEvents(
-                new AuthFormCompletionListener(
-                        plugin, authService, stateManager, timeoutManager,
-                        visibilityService, returnLocationService, formCoordinator
+                new AuthFormJoinListener(
+                        plugin,
+                        authService,
+                        stateManager,
+                        formCoordinator
                 ),
                 plugin
         );
-        manager.registerEvents(new AuthLocationListener(returnLocationService), plugin);
+
+        manager.registerEvents(
+                new AuthFormCompletionListener(
+                        plugin,
+                        authService,
+                        stateManager,
+                        timeoutManager,
+                        visibilityService,
+                        returnLocationService,
+                        formCoordinator
+                ),
+                plugin
+        );
+
+        manager.registerEvents(
+                new AuthLocationListener(returnLocationService),
+                plugin
+        );
+
         manager.registerEvents(
                 new AuthSessionCleanupListener(
-                        authService, formCoordinator, providerRegistry,
-                        stateManager, timeoutManager
+                        authService,
+                        formCoordinator,
+                        providerRegistry,
+                        stateManager,
+                        timeoutManager
                 ),
                 plugin
         );
     }
 
     private void registerCommands() {
-        PluginCommand changePassword = requireCommand("doimatkhau");
-        changePassword.setExecutor(new ChangePasswordCommand(authService));
+        PluginCommand changePassword =
+                requireCommand("doimatkhau");
 
-        PluginCommand resetAccount = requireCommand("resetacc");
-        RoleDisplayService roles = plugin.requireFeature(RoleDisplayService.class);
-        resetAccount.setExecutor(new ResetAccountCommand(plugin, authService, roles));
+        changePassword.setExecutor(
+                new ChangePasswordCommand(authService)
+        );
+
+        PluginCommand resetAccount =
+                requireCommand("resetacc");
+
+        RoleDisplayService roles =
+                plugin.requireFeature(RoleDisplayService.class);
+
+        resetAccount.setExecutor(
+                new ResetAccountCommand(
+                        plugin,
+                        authService,
+                        roles
+                )
+        );
     }
 
     private PluginCommand requireCommand(String name) {
         PluginCommand command = plugin.getCommand(name);
+
         if (command == null) {
-            throw new IllegalStateException("Command '" + name + "' is missing from plugin.yml.");
+            throw new IllegalStateException(
+                    "Command '" + name + "' is missing from plugin.yml."
+            );
         }
+
         return command;
     }
 
@@ -150,30 +238,48 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
         if (timeoutManager != null) {
             timeoutManager.cancelAll();
         }
+
         if (formCoordinator != null) {
             formCoordinator.shutdown();
         }
+
         if (paperProvider != null) {
             paperProvider.shutdown();
         }
+
         if (floodgateProvider != null) {
             floodgateProvider.shutdown();
         }
+
         if (providerRegistry != null) {
             providerRegistry.clear();
         }
+
         if (sessionManager != null) {
             sessionManager.clear();
         }
+
         if (plugin != null) {
             for (Player viewer : Bukkit.getOnlinePlayers()) {
                 for (Player target : Bukkit.getOnlinePlayers()) {
-                    if (!viewer.equals(target)) {
+                    if (viewer.equals(target)) {
+                        continue;
+                    }
+
+                    if (GhostStateService.isHiddenGhost(target.getUniqueId())) {
+                        viewer.hidePlayer(plugin, target);
+                    } else {
                         viewer.showPlayer(plugin, target);
                     }
                 }
             }
         }
+
+        if (visibilityService != null) {
+            visibilityService.clearWorldManager();
+            visibilityService = null;
+        }
+
         plugin = null;
     }
-    }
+                    }
