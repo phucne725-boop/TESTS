@@ -15,12 +15,14 @@ public final class StaffModeCommand implements CommandExecutor {
     private final PSCore plugin;
     private final StaffModeService service;
     private final StaffDamageService damageService;
+    private final GhostStateService ghostStateService;
     private final boolean enable;
 
     public StaffModeCommand(
             PSCore plugin,
             StaffModeService service,
             StaffDamageService damageService,
+            GhostStateService ghostStateService,
             boolean enable
     ) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
@@ -28,6 +30,10 @@ public final class StaffModeCommand implements CommandExecutor {
         this.damageService = Objects.requireNonNull(
                 damageService,
                 "damageService"
+        );
+        this.ghostStateService = Objects.requireNonNull(
+                ghostStateService,
+                "ghostStateService"
         );
         this.enable = enable;
     }
@@ -76,14 +82,15 @@ public final class StaffModeCommand implements CommandExecutor {
         }
 
         if (!enable) {
-            // An armed damage override must not survive Staff Mode being turned off.
+            // Staff-only effects must not survive the Owner's Staff Mode session.
             damageService.clearAll();
+            ghostStateService.restoreAll();
         }
 
         player.sendMessage(
                 enable
                         ? "§aStaff Mode đã bật."
-                        : "§eStaff Mode đã tắt; role Owner vẫn được giữ nguyên."
+                        : "§eStaff Mode đã tắt; Ghost và sát thương đặc biệt đã được hủy, role Owner vẫn được giữ nguyên."
         );
 
         plugin.getSoundService().play(
