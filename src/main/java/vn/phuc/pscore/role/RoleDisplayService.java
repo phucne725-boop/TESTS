@@ -14,6 +14,7 @@ import org.bukkit.scoreboard.Team;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.staff.OwnerIdentityService;
+import vn.phuc.pscore.staff.StaffModeAccess;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -456,24 +457,25 @@ public final class RoleDisplayService
                 && actorRole.priority() > targetRole.priority();
     }
 
-    /** Owner, Admin and System can edit Sell prices. */
+    /** Owner/Admin can always edit prices; System requires active Staff Mode. */
     public boolean canEditPrices(CommandSender sender) {
         if (!(sender instanceof Player player)) {
             return true;
         }
 
-        if (player.hasPermission("pscore.sell.price") || isOwner(player)) {
+        if (isOwner(player)) {
             return true;
         }
 
         RoleDefinition role = getRole(player).orElse(null);
-
-        if (role == null) {
-            return false;
+        if (role != null && role.id().equalsIgnoreCase("admin")) {
+            return true;
+        }
+        if (role != null && role.id().equalsIgnoreCase("system")) {
+            return StaffModeAccess.isGlobalModeEnabled();
         }
 
-        return role.id().equalsIgnoreCase("admin")
-                || role.id().equalsIgnoreCase("system");
+        return player.hasPermission("pscore.sell.price");
     }
 
     public static boolean canEditPricesFor(CommandSender sender) {
@@ -506,14 +508,17 @@ public final class RoleDisplayService
                 .orElse(false);
     }
 
-    /** Staff may review suspect evidence without receiving punishment powers. */
+    /** Non-Owner staff may review suspect evidence only while Owner Staff Mode is active. */
     public boolean canReviewSuspects(CommandSender sender) {
         if (!(sender instanceof Player player)) {
             return true;
         }
 
-        if (isAdmin(player)
-                || player.hasPermission("pscore.staff.sus")) {
+        if (!isOwner(player) && !StaffModeAccess.isGlobalModeEnabled()) {
+            return false;
+        }
+
+        if (isAdmin(player) || player.hasPermission("pscore.staff.sus")) {
             return true;
         }
 
@@ -566,4 +571,4 @@ public final class RoleDisplayService
         activeRoles.clear();
         ACTIVE.compareAndSet(this, null);
     }
-                    }
+                }
