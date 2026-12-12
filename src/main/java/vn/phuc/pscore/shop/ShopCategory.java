@@ -7,10 +7,9 @@ public enum ShopCategory {
 
     PVP_CRYSTAL("PvP Crystal", Material.END_CRYSTAL),
     NETHER("Nether", Material.NETHERRACK),
-    GEAR("Totem/Gear", Material.TOTEM_OF_UNDYING),
+    COMING_SOON("Sắp có", Material.BARRIER),
     FOOD("Food", Material.COOKED_COD),
-    END("The End", Material.END_STONE),
-    QUICK_BUY("Quick Buy", Material.EMERALD);
+    END("The End", Material.END_STONE);
 
     private final String displayName;
     private final Material icon;
