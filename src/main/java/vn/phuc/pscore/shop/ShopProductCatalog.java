@@ -27,7 +27,7 @@ public final class ShopProductCatalog {
             Material.ENDER_PEARL,
             Material.TOTEM_OF_UNDYING,
             Material.SHIELD,
-            Material.CRYING_OBSIDIAN
+            Material.EXPERIENCE_BOTTLE
     );
 
     private static final List<Material> NETHER_ORDER = List.of(
@@ -40,18 +40,6 @@ public final class ShopProductCatalog {
             Material.NETHERRACK,
             Material.MAGMA_BLOCK,
             Material.GLOWSTONE
-    );
-
-    private static final List<Material> GEAR_ORDER = List.of(
-            Material.TOTEM_OF_UNDYING,
-            Material.SHIELD,
-            Material.ELYTRA,
-            Material.BOW,
-            Material.CROSSBOW,
-            Material.TRIDENT,
-            Material.MACE,
-            Material.NETHERITE_INGOT,
-            Material.NETHERITE_SCRAP
     );
 
     // Food contains fish and light foods, not beef or chicken.
@@ -79,18 +67,6 @@ public final class ShopProductCatalog {
             Material.PURPUR_BLOCK
     );
 
-    private static final List<Material> QUICK_BUY_ORDER = List.of(
-            Material.OBSIDIAN,
-            Material.END_CRYSTAL,
-            Material.GOLDEN_APPLE,
-            Material.ENDER_PEARL,
-            Material.TOTEM_OF_UNDYING,
-            Material.SHIELD,
-            Material.CRYING_OBSIDIAN,
-            Material.RESPAWN_ANCHOR,
-            Material.GLOWSTONE
-    );
-
     private final SellPriceCatalog sellPrices;
     private final ShopPricingPolicy pricing = new ShopPricingPolicy();
 
@@ -104,15 +80,18 @@ public final class ShopProductCatalog {
     public List<ShopProduct> get(ShopCategory category) {
         Objects.requireNonNull(category, "category");
 
+        if (category == ShopCategory.COMING_SOON) {
+            return List.of();
+        }
+
         Map<Material, SellPriceEntry> configured = configuredPrices();
 
         List<Material> order = switch (category) {
             case PVP_CRYSTAL -> PVP_ORDER;
             case NETHER -> NETHER_ORDER;
-            case GEAR -> GEAR_ORDER;
             case FOOD -> FOOD_ORDER;
             case END -> END_ORDER;
-            case QUICK_BUY -> QUICK_BUY_ORDER;
+            case COMING_SOON -> List.of();
         };
 
         return productsInOrder(order, configured, category);
@@ -122,7 +101,7 @@ public final class ShopProductCatalog {
         List<ShopProduct> products = new ArrayList<>();
 
         for (ShopCategory category : ShopCategory.values()) {
-            if (category != ShopCategory.QUICK_BUY) {
+            if (category != ShopCategory.COMING_SOON) {
                 products.addAll(get(category));
             }
         }
@@ -201,4 +180,4 @@ public final class ShopProductCatalog {
 
         return joiner.toString();
     }
-                }
+                    }
