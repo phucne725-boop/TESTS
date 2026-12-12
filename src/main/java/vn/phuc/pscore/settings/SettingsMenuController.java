@@ -188,11 +188,12 @@ public final class SettingsMenuController
 
         Inventory inventory = Bukkit.createInventory(
                 holder,
-                36,
-                "§8Cài đặt PS-Smp"
+                45,
+                "§8PS-Smp §7» §bCài đặt"
         );
 
         holder.bind(inventory);
+        fillMainFrame(inventory);
 
         put(
                 inventory,
@@ -233,11 +234,11 @@ public final class SettingsMenuController
                 item(
                         Material.EMERALD,
                         statusName(
-                                "Quick Buy",
+                                "Quick Buy AH",
                                 settings.quickBuyEnabled()
                         ),
-                        "§7Lưu chế độ mua nhanh cho AH.",
-                        "§7Có thể đổi lại trong menu AH.",
+                        "§7Bật/tắt mua nhanh trong Auction House.",
+                        "§7Chỉ áp dụng cho tính năng mua nhanh trong AH.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -343,7 +344,7 @@ public final class SettingsMenuController
 
         put(
                 inventory,
-                31,
+                40,
                 item(
                         Material.BARRIER,
                         "§cĐóng",
@@ -352,6 +353,38 @@ public final class SettingsMenuController
         );
 
         player.openInventory(inventory);
+    }
+
+    private void fillMainFrame(Inventory inventory) {
+        ItemStack frame = item(
+                Material.GRAY_STAINED_GLASS_PANE,
+                " ",
+                ""
+        );
+
+        for (int slot = 0; slot < 9; slot++) {
+            inventory.setItem(slot, frame.clone());
+            inventory.setItem(36 + slot, frame.clone());
+        }
+
+        inventory.setItem(
+                4,
+                item(
+                        Material.WRITABLE_BOOK,
+                        "§b§lCÀI ĐẶT CÁ NHÂN",
+                        "§7Tùy chỉnh trải nghiệm PS-Smp.",
+                        "§8Các thay đổi được lưu tự động."
+                )
+        );
+
+        inventory.setItem(
+                40,
+                item(
+                        Material.BARRIER,
+                        "§cĐóng",
+                        "§7Đóng menu cài đặt."
+                )
+        );
     }
 
     private void openSpawnEggs(Player player, int requestedPage) {
@@ -526,8 +559,8 @@ public final class SettingsMenuController
 
                 player.sendMessage(
                         enabled
-                                ? "§aĐã bật Quick Buy."
-                                : "§eĐã tắt Quick Buy."
+                                ? "§aĐã bật Quick Buy AH."
+                                : "§eĐã tắt Quick Buy AH."
                 );
 
                 openMain(player);
@@ -628,7 +661,7 @@ public final class SettingsMenuController
                 openMain(player);
             }
 
-            case 31 -> player.closeInventory();
+            case 40 -> player.closeInventory();
 
             default -> {
             }
@@ -797,4 +830,4 @@ public final class SettingsMenuController
 
         plugin = null;
     }
-                    }
+                                                                         }
