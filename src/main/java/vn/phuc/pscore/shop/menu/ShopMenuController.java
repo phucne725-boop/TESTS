@@ -43,7 +43,7 @@ public final class ShopMenuController implements Listener {
     private static final int MAX_AMOUNT = 2304;
 
     private static final int[] CATEGORY_SLOTS = {
-            10, 11, 13, 15, 16, 22
+            10, 12, 14, 16, 22
     };
 
     private static final int[] PRODUCT_SLOTS = {
@@ -96,6 +96,7 @@ public final class ShopMenuController implements Listener {
 
         for (int index = 0; index < categories.length; index++) {
             ShopCategory category = categories[index];
+            boolean comingSoon = category == ShopCategory.COMING_SOON;
 
             put(
                     inventory,
@@ -103,12 +104,33 @@ public final class ShopMenuController implements Listener {
                     CATEGORY_SLOTS[index],
                     item(
                             category.getIcon(),
-                            "§a" + category.getDisplayName(),
-                            "§7Mở danh mục"
+                            comingSoon
+                                    ? "§c§l" + category.getDisplayName()
+                                    : "§a" + category.getDisplayName(),
+                            comingSoon
+                                    ? "§7Danh mục sẽ được mở trong bản cập nhật sau."
+                                    : "§7Nhấn để xem vật phẩm.",
+                            comingSoon
+                                    ? "§cChưa khả dụng."
+                                    : "§eNhấn để mở danh mục."
                     ),
                     ShopMenuHolder.Action.CATEGORY
             );
         }
+
+        put(
+                inventory,
+                holder,
+                4,
+                item(
+                        Material.WRITABLE_BOOK,
+                        "§b§lPS-SMP SHOP",
+                        "§7Mua vật phẩm theo danh mục.",
+                        "§7Giá mua được tính theo bảng giá server.",
+                        "§8Chọn một danh mục để bắt đầu."
+                ),
+                null
+        );
 
         put(
                 inventory,
@@ -125,6 +147,48 @@ public final class ShopMenuController implements Listener {
         player.openInventory(inventory);
     }
 
+    private void showComingSoon(Player player) {
+        ShopMenuHolder holder = new ShopMenuHolder(
+                player.getUniqueId(),
+                ShopMenuHolder.Screen.COMING_SOON
+        );
+
+        Inventory inventory = createInventory(
+                holder,
+                "§8Shop §7» §cSắp có"
+        );
+
+        fill(inventory);
+
+        put(
+                inventory,
+                holder,
+                13,
+                item(
+                        Material.BARRIER,
+                        "§c§lSẮP CÓ",
+                        "§7Danh mục này chưa mở bán.",
+                        "§7Tính năng sẽ được cập nhật sau.",
+                        "§8Cảm ơn bạn đã chờ đợi!"
+                ),
+                null
+        );
+
+        put(
+                inventory,
+                holder,
+                18,
+                item(
+                        Material.OAK_DOOR,
+                        "§eQuay lại",
+                        "§7Trở về danh mục Shop."
+                ),
+                ShopMenuHolder.Action.BACK
+        );
+
+        player.openInventory(inventory);
+    }
+
     private void showProducts(
             Player player,
             ShopMenuHolder previous
@@ -132,6 +196,11 @@ public final class ShopMenuController implements Listener {
         ShopCategory category = ShopCategory.valueOf(
                 previous.category()
         );
+
+        if (category == ShopCategory.COMING_SOON) {
+            showComingSoon(player);
+            return;
+        }
 
         List<ShopProduct> products = catalog.get(category);
 
@@ -159,6 +228,21 @@ public final class ShopMenuController implements Listener {
 
         int start = page * PAGE_SIZE;
         int end = Math.min(products.size(), start + PAGE_SIZE);
+
+        if (products.isEmpty()) {
+            put(
+                    inventory,
+                    holder,
+                    13,
+                    item(
+                            Material.BARRIER,
+                            "§cChưa có vật phẩm",
+                            "§7Danh mục này chưa có món nào được cấu hình.",
+                            "§7Hãy quay lại sau."
+                    ),
+                    null
+            );
+        }
 
         for (int index = start; index < end; index++) {
             ShopProduct product = products.get(index);
@@ -222,6 +306,20 @@ public final class ShopMenuController implements Listener {
                             ""
                     ),
                     ShopMenuHolder.Action.NEXT
+            );
+        }
+
+        if (!products.isEmpty()) {
+            put(
+                    inventory,
+                    holder,
+                    22,
+                    item(
+                            Material.PAPER,
+                            "§fTrang " + (page + 1) + "/" + (maxPage + 1),
+                            "§7Có " + products.size() + " vật phẩm trong danh mục."
+                    ),
+                    null
             );
         }
 
@@ -413,8 +511,8 @@ public final class ShopMenuController implements Listener {
     ) {
         switch (action) {
             case BACK -> {
-                if (holder.screen()
-                        == ShopMenuHolder.Screen.PRODUCTS) {
+                if (holder.screen() == ShopMenuHolder.Screen.PRODUCTS
+                        || holder.screen() == ShopMenuHolder.Screen.COMING_SOON) {
                     showCategories(player);
                 } else {
                     ShopMenuHolder next = new ShopMenuHolder(
@@ -675,6 +773,11 @@ public final class ShopMenuController implements Listener {
             );
 
             if (category == null) {
+                return;
+            }
+
+            if (category == ShopCategory.COMING_SOON) {
+                showComingSoon(player);
                 return;
             }
 
@@ -991,4 +1094,4 @@ public final class ShopMenuController implements Listener {
 
         return stack;
     }
-    }
+            }
