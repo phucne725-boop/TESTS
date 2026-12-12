@@ -13,7 +13,8 @@ public final class ShopMenuHolder implements InventoryHolder {
         CATEGORIES,
         PRODUCTS,
         DETAIL,
-        CONFIRM
+        CONFIRM,
+        COMING_SOON
     }
 
     public enum Action {
