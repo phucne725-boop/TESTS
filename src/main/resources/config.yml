@@ -38,15 +38,15 @@ teleport:
   rtp-worlds:
     overworld:
       world: "world"
-      search-radius: 0
+      search-radius: 25000
 
     nether:
       world: "world_nether"
-      search-radius: 0
+      search-radius: 3125
 
     end:
       world: "world_the_end"
-      search-radius: 0
+      search-radius: 25000
 
 combat:
   duration-seconds: 20
