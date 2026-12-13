@@ -23,26 +23,9 @@ public final class RtpWorldResolver {
     public List<World> resolve() {
         List<World> worlds = new ArrayList<>();
 
-        addWorld(
-                worlds,
-                "overworld",
-                World.Environment.NORMAL,
-                "world"
-        );
-
-        addWorld(
-                worlds,
-                "nether",
-                World.Environment.NETHER,
-                "world_nether"
-        );
-
-        addWorld(
-                worlds,
-                "end",
-                World.Environment.THE_END,
-                "world_the_end"
-        );
+        addWorld(worlds, "overworld", World.Environment.NORMAL, "world");
+        addWorld(worlds, "nether", World.Environment.NETHER, "world_nether");
+        addWorld(worlds, "end", World.Environment.THE_END, "world_the_end");
 
         return List.copyOf(worlds);
     }
@@ -58,30 +41,21 @@ public final class RtpWorldResolver {
                 key = "overworld";
                 defaultName = "world";
             }
-
             case NETHER -> {
                 key = "nether";
                 defaultName = "world_nether";
             }
-
             case THE_END -> {
                 key = "end";
                 defaultName = "world_the_end";
             }
-
             default -> {
                 return Optional.empty();
             }
         }
 
         List<World> matches = new ArrayList<>();
-
-        addWorld(
-                matches,
-                key,
-                environment,
-                defaultName
-        );
+        addWorld(matches, key, environment, defaultName);
 
         return matches.stream().findFirst();
     }
@@ -98,9 +72,7 @@ public final class RtpWorldResolver {
             }
         }
 
-        Optional<World> overworld = resolve(
-                World.Environment.NORMAL
-        );
+        Optional<World> overworld = resolve(World.Environment.NORMAL);
 
         if (overworld.isPresent()) {
             return overworld;
@@ -164,8 +136,7 @@ public final class RtpWorldResolver {
             World.Environment expectedEnvironment,
             String defaultName
     ) {
-        String configPath =
-                "teleport.rtp-worlds." + key + ".world";
+        String configPath = "teleport.rtp-worlds." + key + ".world";
 
         String worldName = plugin.getConfig().getString(
                 configPath,
@@ -195,6 +166,27 @@ public final class RtpWorldResolver {
             return;
         }
 
+        // Kích thước WorldBorder là chiều rộng đầy đủ của hình vuông.
+        // Cả ba thế giới đều lấy tâm tại tọa độ (0, 0).
+        double borderSize = switch (key) {
+            case "overworld", "end" -> 50_000.0;
+            case "nether" -> 6_250.0;
+            default -> 0.0;
+        };
+
+        if (borderSize > 0.0) {
+            WorldBorder border = world.getWorldBorder();
+
+            if (Math.abs(border.getCenter().getX()) > 0.01
+                    || Math.abs(border.getCenter().getZ()) > 0.01) {
+                border.setCenter(0.0, 0.0);
+            }
+
+            if (Math.abs(border.getSize() - borderSize) > 0.01) {
+                border.setSize(borderSize);
+            }
+        }
+
         boolean alreadyAdded = result.stream().anyMatch(
                 existing -> existing.getUID().equals(world.getUID())
         );
@@ -203,4 +195,4 @@ public final class RtpWorldResolver {
             result.add(world);
         }
     }
-}
+    }
