@@ -1,0 +1,1882 @@
+package vn.phuc.pscore.duel;
+
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.WorldCreator;
+import org.bukkit.WorldType;
+import org.bukkit.WorldBorder;
+import org.bukkit.block.Block;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.scheduler.BukkitTask;
+import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.auth.AuthFormCompletedEvent;
+import vn.phuc.pscore.database.DatabaseManager;
+import vn.phuc.pscore.economy.AccountRepository;
+import vn.phuc.pscore.economy.AccountSnapshot;
+import vn.phuc.pscore.economy.EconomyTransaction;
+import vn.phuc.pscore.economy.Money;
+import vn.phuc.pscore.economy.MoneyFormatter;
+import vn.phuc.pscore.economy.MoneyParser;
+import vn.phuc.pscore.economy.SqliteAccountRepository;
+import vn.phuc.pscore.economy.SqliteTransactionRepository;
+import vn.phuc.pscore.economy.TransactionRepository;
+import vn.phuc.pscore.economy.TransactionStatus;
+import vn.phuc.pscore.economy.TransactionType;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Duel implementation for PS-SMP.
+ *
+ * A selected round count means the number of round wins required to win the
+ * match. Money stakes are escrowed in one SQLite transaction. Player state
+ * snapshots are persisted before teleporting into an arena so an interrupted
+ * match can be recovered after a restart.
+ */
+public final class DuelFeatureModule
+        implements PSCore.FeatureModule, CommandExecutor, Listener {
+
+    private static final int ARENA_SIZE = 100;
+    private static final int ARENA_FLOOR_Y = 100;
+    private static final long INVITE_TICKS = 20L * 60L;
+    private static final long POST_GAME_TICKS = 20L * 120L;
+    private static final long BORDER_SHRINK_SECONDS = 10L * 60L;
+    private static final int DUEL_MENU_SIZE = 54;
+    private static final int DUEL_PLAYER_PAGE_SIZE = 45;
+    private static final long[] DUEL_BET_OPTIONS = {
+            1_000L, 10_000L, 100_000L, 1_000_000L, 10_000_000L
+    };
+
+    private final Map<UUID, Invitation> invitationsByTarget = new HashMap<>();
+    private final Map<UUID, Match> matchesByPlayer = new HashMap<>();
+    private final Map<ArenaType, Match> matchesByArena = new EnumMap<>(ArenaType.class);
+    private final Map<UUID, PostGame> postGames = new HashMap<>();
+    private final Set<UUID> internalTeleports = new HashSet<>();
+    private final Map<UUID, PendingRestore> pendingRespawnRestores = new HashMap<>();
+
+    private PSCore plugin;
+    private DuelStore store;
+    private BukkitTask inviteExpiryTask;
+
+    @Override
+    public void enable(PSCore plugin) {
+        this.plugin = Objects.requireNonNull(plugin, "plugin");
+        this.store = new DuelStore(plugin.getDatabaseManager());
+
+        recoverInterruptedMatches();
+        register("duel");
+        register("leavefight");
+        register("leave");
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+
+        inviteExpiryTask = Bukkit.getScheduler().runTaskTimer(
+                plugin,
+                this::expireInvitations,
+                20L,
+                20L
+        );
+    }
+
+    private void register(String name) {
+        PluginCommand command = plugin.getCommand(name);
+        if (command == null) {
+            throw new IllegalStateException(
+                    "Command '" + name + "' is missing from plugin.yml."
+            );
+        }
+        command.setExecutor(this);
+    }
+
+    @Override
+    public boolean onCommand(
+            CommandSender sender,
+            Command command,
+            String label,
+            String[] args
+    ) {
+        String name = command.getName().toLowerCase(Locale.ROOT);
+
+        if (name.equals("leavefight")) {
+            return leaveFight(sender);
+        }
+        if (name.equals("leave")) {
+            return leavePostGame(sender);
+        }
+        return duelCommand(sender, args);
+    }
+
+    private boolean duelCommand(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("§cLệnh này chỉ dành cho người chơi.");
+            return true;
+        }
+
+        // Keep text shortcuts for accessibility, but the primary workflow is GUI.
+        if (args.length == 1 && args[0].equalsIgnoreCase("accept")) {
+            acceptInvite(player);
+            return true;
+        }
+        if (args.length == 1 && args[0].equalsIgnoreCase("deny")) {
+            denyInvite(player);
+            return true;
+        }
+        if (args.length > 0) {
+            player.sendMessage("§eDuel đã chuyển sang giao diện menu. Dùng §f/duel §eđể mở menu.");
+        }
+
+        Invitation incoming = invitationsByTarget.get(player.getUniqueId());
+        if (incoming != null && incoming.expiresAtMillis >= System.currentTimeMillis()) {
+            openInvitationMenu(player, incoming);
+        } else {
+            openPlayerSelectionMenu(player, 0);
+        }
+        return true;
+    }
+
+    private void openPlayerSelectionMenu(Player player, int page) {
+        if (isBusy(player) || store.hasRecovery(player.getUniqueId())) {
+            player.sendMessage("§cBạn không thể mở Duel khi đang đấu hoặc còn dữ liệu Duel cần khôi phục.");
+            return;
+        }
+
+        List<Player> eligible = Bukkit.getOnlinePlayers().stream()
+                .filter(target -> !target.getUniqueId().equals(player.getUniqueId()))
+                .filter(target -> !isBusy(target))
+                .filter(target -> !store.hasRecovery(target.getUniqueId()))
+                .sorted((first, second) -> first.getName().compareToIgnoreCase(second.getName()))
+                .toList();
+
+        int maxPage = Math.max(0, (eligible.size() - 1) / DUEL_PLAYER_PAGE_SIZE);
+        int safePage = Math.max(0, Math.min(page, maxPage));
+        int start = safePage * DUEL_PLAYER_PAGE_SIZE;
+        int end = Math.min(eligible.size(), start + DUEL_PLAYER_PAGE_SIZE);
+        List<UUID> pagePlayers = eligible.subList(start, end).stream()
+                .map(Player::getUniqueId)
+                .toList();
+
+        DuelMenuHolder holder = new DuelMenuHolder(
+                player.getUniqueId(), DuelMenuPage.PLAYER_SELECT, safePage,
+                pagePlayers, null, null
+        );
+        Inventory inventory = Bukkit.createInventory(
+                holder, DUEL_MENU_SIZE, "§8PS-Smp §7» §6Chọn đối thủ Duel"
+        );
+        holder.setInventory(inventory);
+        fillMenu(inventory);
+
+        for (int index = 0; index < pagePlayers.size(); index++) {
+            UUID targetId = pagePlayers.get(index);
+            Player target = Bukkit.getPlayer(targetId);
+            if (target == null || !target.isOnline()) continue;
+            inventory.setItem(index, menuItem(
+                    Material.PLAYER_HEAD,
+                    "§f" + target.getName(),
+                    "§7Chọn người chơi này làm đối thủ.",
+                    "§eNhấn để tiếp tục cấu hình Duel."
+            ));
+        }
+
+        inventory.setItem(4, menuItem(
+                Material.DIAMOND_SWORD,
+                "§6§lDUEL PS-SMP",
+                "§7Chọn người chơi muốn thách đấu.",
+                "§7Sau đó cấu hình bản đồ, round và chế độ đấu."
+        ));
+        inventory.setItem(49, menuItem(
+                Material.BARRIER, "§cĐóng menu", "§7Không gửi lời mời Duel."
+        ));
+        if (safePage > 0) {
+            inventory.setItem(45, menuItem(
+                    Material.ARROW, "§eTrang trước", "§7Quay về danh sách trước."
+            ));
+        }
+        if (end < eligible.size()) {
+            inventory.setItem(53, menuItem(
+                    Material.ARROW, "§eTrang sau", "§7Xem thêm người chơi."
+            ));
+        }
+        if (eligible.isEmpty()) {
+            inventory.setItem(22, menuItem(
+                    Material.BARRIER,
+                    "§cKhông có đối thủ phù hợp",
+                    "§7Hiện không có người chơi trực tuyến nào",
+                    "§7đủ điều kiện để tham gia Duel."
+            ));
+        }
+
+        player.openInventory(inventory);
+    }
+
+    private void openConfigurationMenu(
+            Player player,
+            Player target,
+            DuelMenuConfiguration configuration
+    ) {
+        if (!target.isOnline()) {
+            player.sendMessage("§cNgười chơi đã ngoại tuyến.");
+            openPlayerSelectionMenu(player, 0);
+            return;
+        }
+        DuelMenuHolder holder = new DuelMenuHolder(
+                player.getUniqueId(), DuelMenuPage.CONFIGURE, 0,
+                List.of(), configuration, null
+        );
+        Inventory inventory = Bukkit.createInventory(
+                holder, DUEL_MENU_SIZE, "§8Duel §7» §eCấu hình trận đấu"
+        );
+        holder.setInventory(inventory);
+        fillMenu(inventory);
+
+        inventory.setItem(4, menuItem(
+                Material.WRITABLE_BOOK,
+                "§6§lCẤU HÌNH DUEL",
+                "§7Đối thủ: §f" + target.getName(),
+                "§7Số round là số round thắng cần đạt để chiến thắng."
+        ));
+        inventory.setItem(10, menuItem(
+                Material.SAND,
+                configuration.arena == ArenaType.DESERT ? "§a§lDesert ✓" : "§fDesert",
+                "§7Đấu trường sa mạc.",
+                configuration.arena == ArenaType.DESERT ? "§aĐang chọn" : "§eNhấn để chọn"
+        ));
+        inventory.setItem(12, menuItem(
+                Material.GRASS_BLOCK,
+                configuration.arena == ArenaType.PLAINS ? "§a§lGrass Plains ✓" : "§fGrass Plains",
+                "§7Đấu trường đồng cỏ.",
+                configuration.arena == ArenaType.PLAINS ? "§aĐang chọn" : "§eNhấn để chọn"
+        ));
+        inventory.setItem(18, menuItem(Material.RED_DYE, "§cGiảm round", "§7Giảm số round thắng cần đạt."));
+        inventory.setItem(22, menuItem(
+                Material.PAPER,
+                "§e§l" + configuration.roundsToWin + " round thắng",
+                "§7Giới hạn: 1–10 round."
+        ));
+        inventory.setItem(26, menuItem(Material.LIME_DYE, "§aTăng round", "§7Tăng số round thắng cần đạt."));
+        inventory.setItem(28, menuItem(
+                Material.CHEST,
+                configuration.mode == DuelMode.DROP_ITEMS ? "§a§lDrop Items ✓" : "§fDrop Items",
+                "§7Người thua đánh rơi vật phẩm theo luật Duel.",
+                configuration.mode == DuelMode.DROP_ITEMS ? "§aĐang chọn" : "§eNhấn để chọn"
+        ));
+        inventory.setItem(30, menuItem(
+                Material.GOLD_INGOT,
+                configuration.mode == DuelMode.MONEY_BET ? "§a§lMoney Bet ✓" : "§fMoney Bet",
+                "§7Hai người đặt cược số tiền bằng nhau.",
+                configuration.mode == DuelMode.MONEY_BET ? "§aĐang chọn" : "§eNhấn để chọn"
+        ));
+        long bet = DUEL_BET_OPTIONS[configuration.betIndex];
+        inventory.setItem(31, menuItem(Material.RED_DYE, "§cGiảm tiền cược", "§7Chọn mức cược thấp hơn."));
+        inventory.setItem(32, menuItem(
+                Material.SUNFLOWER,
+                configuration.mode == DuelMode.MONEY_BET
+                        ? "§6§l" + MoneyFormatter.format(Money.of(bet))
+                        : "§7Không đặt cược",
+                configuration.mode == DuelMode.MONEY_BET
+                        ? "§7Tiền cược mỗi người. Người thắng nhận tổng tiền cược."
+                        : "§7Chỉ áp dụng khi chọn Money Bet."
+        ));
+        inventory.setItem(33, menuItem(Material.LIME_DYE, "§aTăng tiền cược", "§7Chọn mức cược cao hơn."));
+        inventory.setItem(45, menuItem(Material.ARROW, "§eQuay lại", "§7Chọn đối thủ khác."));
+        inventory.setItem(49, menuItem(
+                Material.EMERALD,
+                "§a§lGỬI LỜI MỜI",
+                "§7Đối thủ: §f" + target.getName(),
+                "§7Bản đồ: §e" + configuration.arena.label,
+                "§7Round thắng: §e" + configuration.roundsToWin,
+                "§7Chế độ: §e" + configuration.mode.label,
+                configuration.mode == DuelMode.MONEY_BET
+                        ? "§7Cược mỗi người: §6" + MoneyFormatter.format(Money.of(bet))
+                        : "§7Không cược tiền.",
+                "§eNhấn để gửi lời mời (hạn 60 giây)."
+        ));
+        inventory.setItem(53, menuItem(Material.BARRIER, "§cĐóng menu", "§7Hủy cấu hình hiện tại."));
+        player.openInventory(inventory);
+    }
+
+    private void openInvitationMenu(Player target, Invitation invitation) {
+        target.closeInventory();
+        Player challenger = Bukkit.getPlayer(invitation.challengerId);
+        if (challenger == null || !challenger.isOnline()) {
+            invitationsByTarget.remove(target.getUniqueId());
+            target.sendMessage("§cNgười thách đấu đã ngoại tuyến.");
+            return;
+        }
+        DuelMenuHolder holder = new DuelMenuHolder(
+                target.getUniqueId(), DuelMenuPage.INVITATION, 0,
+                List.of(), null, invitation
+        );
+        Inventory inventory = Bukkit.createInventory(
+                holder, 27, "§8Duel §7» §6Lời mời mới"
+        );
+        holder.setInventory(inventory);
+        fillMenu(inventory);
+        inventory.setItem(13, menuItem(
+                Material.WRITABLE_BOOK,
+                "§6§lLỜI MỜI DUEL",
+                "§7Người mời: §f" + invitation.challengerName,
+                "§7Bản đồ: §e" + invitation.arena.label,
+                "§7Round thắng: §e" + invitation.roundsToWin,
+                "§7Chế độ: §e" + invitation.mode.label,
+                invitation.mode == DuelMode.MONEY_BET
+                        ? "§7Cược mỗi người: §6" + MoneyFormatter.format(invitation.bet)
+                        : "§7Không cược tiền.",
+                "§7Hết hạn sau tối đa 60 giây."
+        ));
+        inventory.setItem(11, menuItem(
+                Material.LIME_CONCRETE, "§a§lCHẤP NHẬN", "§7Bắt đầu trận Duel."
+        ));
+        inventory.setItem(15, menuItem(
+                Material.RED_CONCRETE, "§c§lTỪ CHỐI", "§7Từ chối lời mời này."
+        ));
+        target.openInventory(inventory);
+    }
+
+    private void sendInvitation(
+            Player challenger,
+            Player target,
+            ArenaType arena,
+            int rounds,
+            DuelMode mode,
+            Money bet
+    ) {
+        String invalidReason = validateChallenge(challenger, target);
+        if (invalidReason != null) {
+            challenger.sendMessage(invalidReason);
+            return;
+        }
+        if (mode == DuelMode.MONEY_BET && (bet == null || bet.isZero())) {
+            challenger.sendMessage("§cTiền cược phải lớn hơn 0.");
+            return;
+        }
+        Invitation invitation = new Invitation(
+                challenger.getUniqueId(), challenger.getName(),
+                target.getUniqueId(), target.getName(),
+                arena, rounds, mode,
+                mode == DuelMode.MONEY_BET ? bet : Money.ZERO,
+                System.currentTimeMillis() + 60_000L
+        );
+        invitationsByTarget.put(target.getUniqueId(), invitation);
+        challenger.closeInventory();
+        challenger.sendMessage("§aĐã gửi lời mời Duel đến §f" + target.getName() + "§a.");
+        target.sendMessage("§6§lBạn nhận được lời mời Duel. Dùng §f/duel §6để mở menu.");
+        openInvitationMenu(target, invitation);
+    }
+
+    private String validateChallenge(Player challenger, Player target) {
+        if (target == null || !target.isOnline()) {
+            return "§cNgười chơi đó không trực tuyến.";
+        }
+        if (target.getUniqueId().equals(challenger.getUniqueId())) {
+            return "§cBạn không thể thách đấu chính mình.";
+        }
+        if (isBusy(challenger) || isBusy(target)) {
+            return "§cBạn hoặc đối thủ đang ở trong một trận Duel khác.";
+        }
+        if (store.hasRecovery(challenger.getUniqueId())
+                || store.hasRecovery(target.getUniqueId())) {
+            return "§cMột trong hai người đang có dữ liệu Duel cần khôi phục.";
+        }
+        if (invitationsByTarget.containsKey(target.getUniqueId())) {
+            return "§cNgười chơi này đang có một lời mời Duel chờ xử lý.";
+        }
+        return null;
+    }
+
+    private void fillMenu(Inventory inventory) {
+        ItemStack filler = menuItem(Material.GRAY_STAINED_GLASS_PANE, "§r", " ");
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            inventory.setItem(slot, filler);
+        }
+    }
+
+    private ItemStack menuItem(Material material, String name, String... lore) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(name);
+            meta.setLore(Arrays.asList(lore));
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onDuelMenuClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof DuelMenuHolder holder)) {
+            return;
+        }
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)
+                || !holder.viewerId.equals(player.getUniqueId())) {
+            return;
+        }
+        int slot = event.getRawSlot();
+        if (slot < 0 || slot >= event.getView().getTopInventory().getSize()) {
+            return;
+        }
+
+        switch (holder.page) {
+            case PLAYER_SELECT -> {
+                if (slot == 49) {
+                    player.closeInventory();
+                } else if (slot == 45 && holder.pageIndex > 0) {
+                    openPlayerSelectionMenu(player, holder.pageIndex - 1);
+                } else if (slot == 53) {
+                    openPlayerSelectionMenu(player, holder.pageIndex + 1);
+                } else if (slot >= 0 && slot < holder.playerChoices.size()) {
+                    Player target = Bukkit.getPlayer(holder.playerChoices.get(slot));
+                    if (target == null || !target.isOnline()) {
+                        player.sendMessage("§cNgười chơi đã ngoại tuyến. Hãy chọn người khác.");
+                        openPlayerSelectionMenu(player, holder.pageIndex);
+                        return;
+                    }
+                    String reason = validateChallenge(player, target);
+                    if (reason != null) {
+                        player.sendMessage(reason);
+                        openPlayerSelectionMenu(player, holder.pageIndex);
+                        return;
+                    }
+                    openConfigurationMenu(
+                            player, target,
+                            new DuelMenuConfiguration(target.getUniqueId())
+                    );
+                }
+            }
+            case CONFIGURE -> handleConfigurationClick(player, holder, slot);
+            case INVITATION -> {
+                if (slot == 11) {
+                    acceptInvite(player);
+                } else if (slot == 15) {
+                    denyInvite(player);
+                    player.closeInventory();
+                }
+            }
+        }
+    }
+
+    private void handleConfigurationClick(
+            Player player,
+            DuelMenuHolder holder,
+            int slot
+    ) {
+        DuelMenuConfiguration config = holder.configuration;
+        if (config == null) {
+            player.closeInventory();
+            return;
+        }
+        Player target = Bukkit.getPlayer(config.targetId);
+        if (slot == 53) {
+            player.closeInventory();
+            return;
+        }
+        if (slot == 45) {
+            openPlayerSelectionMenu(player, 0);
+            return;
+        }
+        if (slot == 10) config.arena = ArenaType.DESERT;
+        else if (slot == 12) config.arena = ArenaType.PLAINS;
+        else if (slot == 18) config.roundsToWin = Math.max(1, config.roundsToWin - 1);
+        else if (slot == 26) config.roundsToWin = Math.min(10, config.roundsToWin + 1);
+        else if (slot == 28) config.mode = DuelMode.DROP_ITEMS;
+        else if (slot == 30) config.mode = DuelMode.MONEY_BET;
+        else if (slot == 31) config.betIndex = Math.max(0, config.betIndex - 1);
+        else if (slot == 33) config.betIndex = Math.min(DUEL_BET_OPTIONS.length - 1, config.betIndex + 1);
+        else if (slot == 49) {
+            if (target == null || !target.isOnline()) {
+                player.sendMessage("§cNgười chơi đã ngoại tuyến.");
+                openPlayerSelectionMenu(player, 0);
+                return;
+            }
+            sendInvitation(
+                    player, target, config.arena, config.roundsToWin,
+                    config.mode,
+                    config.mode == DuelMode.MONEY_BET
+                            ? Money.of(DUEL_BET_OPTIONS[config.betIndex])
+                            : Money.ZERO
+            );
+            return;
+        }
+        if (target == null || !target.isOnline()) {
+            player.sendMessage("§cNgười chơi đã ngoại tuyến.");
+            openPlayerSelectionMenu(player, 0);
+            return;
+        }
+        openConfigurationMenu(player, target, config);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onDuelMenuDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof DuelMenuHolder) {
+            event.setCancelled(true);
+        }
+    }
+
+    private void acceptInvite(Player target) {
+        Invitation invitation = invitationsByTarget.remove(target.getUniqueId());
+        target.closeInventory();
+        if (invitation == null || invitation.expiresAtMillis < System.currentTimeMillis()) {
+            target.sendMessage("§cBạn không có lời mời Duel còn hiệu lực.");
+            return;
+        }
+
+        Player challenger = Bukkit.getPlayer(invitation.challengerId);
+        if (challenger == null || !challenger.isOnline()) {
+            target.sendMessage("§cNgười thách đấu đã ngoại tuyến.");
+            return;
+        }
+        if (isBusy(target) || isBusy(challenger)
+                || store.hasRecovery(target.getUniqueId())
+                || store.hasRecovery(challenger.getUniqueId())) {
+            target.sendMessage("§cMột trong hai người đang tham gia trận đấu khác hoặc cần khôi phục Duel.");
+            challenger.sendMessage("§cLời mời Duel đã bị hủy vì người chơi đang bận.");
+            return;
+        }
+        challenger.closeInventory();
+        if (matchesByArena.containsKey(invitation.arena)) {
+            target.sendMessage("§cBản đồ này đang có trận đấu. Hãy chọn bản đồ khác.");
+            challenger.sendMessage("§cBản đồ đã được người khác sử dụng. Duel chưa bắt đầu.");
+            return;
+        }
+
+        try {
+            World arenaWorld = getArenaWorld(invitation.arena);
+            String matchId = UUID.randomUUID().toString();
+            PlayerSnapshot firstSnapshot = PlayerSnapshot.capture(challenger);
+            PlayerSnapshot secondSnapshot = PlayerSnapshot.capture(target);
+            Match match = new Match(
+                    matchId,
+                    invitation.arena,
+                    arenaWorld,
+                    challenger.getUniqueId(),
+                    challenger.getName(),
+                    target.getUniqueId(),
+                    target.getName(),
+                    invitation.roundsToWin,
+                    invitation.mode,
+                    invitation.bet,
+                    firstSnapshot,
+                    secondSnapshot
+            );
+
+            store.createMatch(match);
+            matchesByPlayer.put(challenger.getUniqueId(), match);
+            matchesByPlayer.put(target.getUniqueId(), match);
+            matchesByArena.put(invitation.arena, match);
+            prepareArena(match);
+
+            challenger.sendMessage("§aDuel bắt đầu! Đánh bại đối thủ " + match.roundsToWin + " round để chiến thắng.");
+            target.sendMessage("§aDuel bắt đầu! Đánh bại đối thủ " + match.roundsToWin + " round để chiến thắng.");
+            challenger.sendMessage("§7Bản đồ: §e" + invitation.arena.label + " §8• §7Border sẽ thu nhỏ trong 10 phút.");
+            target.sendMessage("§7Bản đồ: §e" + invitation.arena.label + " §8• §7Border sẽ thu nhỏ trong 10 phút.");
+        } catch (RuntimeException exception) {
+            plugin.getLogger().warning("Could not start Duel: " + exception.getMessage());
+            challenger.sendMessage("§cKhông thể bắt đầu Duel: " + safeMessage(exception));
+            target.sendMessage("§cKhông thể bắt đầu Duel: " + safeMessage(exception));
+        }
+    }
+
+    private void denyInvite(Player target) {
+        Invitation invitation = invitationsByTarget.remove(target.getUniqueId());
+        if (invitation == null) {
+            target.sendMessage("§cBạn không có lời mời Duel nào.");
+            return;
+        }
+        target.sendMessage("§eBạn đã từ chối lời mời Duel.");
+        Player challenger = Bukkit.getPlayer(invitation.challengerId);
+        if (challenger != null) {
+            challenger.sendMessage("§c" + target.getName() + " đã từ chối lời mời Duel.");
+        }
+    }
+
+    private void prepareArena(Match match) {
+        World world = match.world;
+        WorldBorder border = world.getWorldBorder();
+        border.setCenter(0.0, 0.0);
+        border.setSize(ARENA_SIZE);
+        border.setDamageAmount(0.0);
+        border.setWarningDistance(3);
+        border.setWarningTime(5);
+        border.changeSize(6.0, BORDER_SHRINK_SECONDS * 20L);
+        world.setTime(6000L);
+        world.setStorm(false);
+        world.setThundering(false);
+        world.setPVP(true);
+        world.setGameRule(org.bukkit.GameRule.DO_MOB_SPAWNING, false);
+        world.setGameRule(org.bukkit.GameRule.DO_DAYLIGHT_CYCLE, false);
+        clearArenaEntities(world);
+
+        Player first = Bukkit.getPlayer(match.playerA);
+        Player second = Bukkit.getPlayer(match.playerB);
+        if (first == null || second == null) {
+            abortMatch(match, "Một người chơi đã rời máy chủ.");
+            return;
+        }
+
+        first.setGameMode(GameMode.SURVIVAL);
+        second.setGameMode(GameMode.SURVIVAL);
+        first.setFallDistance(0.0f);
+        second.setFallDistance(0.0f);
+        boolean firstMoved = internalTeleport(first, spawnFor(match, true));
+        boolean secondMoved = internalTeleport(second, spawnFor(match, false));
+        if (!firstMoved || !secondMoved) {
+            abortMatch(match, "Không thể dịch chuyển một người chơi vào đấu trường.");
+            return;
+        }
+        first.setHealth(first.getMaxHealth());
+        second.setHealth(second.getMaxHealth());
+        first.setFoodLevel(20);
+        second.setFoodLevel(20);
+        first.setSaturation(20.0f);
+        second.setSaturation(20.0f);
+    }
+
+    private World getArenaWorld(ArenaType arena) {
+        String worldName = arena.worldName;
+        World world = Bukkit.getWorld(worldName);
+        if (world == null) {
+            world = new WorldCreator(worldName)
+                    .environment(World.Environment.NORMAL)
+                    .type(WorldType.FLAT)
+                    .createWorld();
+        }
+        if (world == null) {
+            throw new IllegalStateException("Không thể tạo world Duel: " + worldName);
+        }
+
+        buildArena(world, arena);
+        return world;
+    }
+
+    private void buildArena(World world, ArenaType arena) {
+        Material floor = arena == ArenaType.DESERT
+                ? Material.SMOOTH_SANDSTONE
+                : Material.GRASS_BLOCK;
+        Material trim = arena == ArenaType.DESERT
+                ? Material.SANDSTONE
+                : Material.MOSS_BLOCK;
+
+        // The arena is persistent across restarts. Rebuild only when its
+        // center marker is missing so every new match does not rewrite 70,000
+        // blocks on the main server thread.
+        if (world.getBlockAt(0, ARENA_FLOOR_Y, 0).getType() != floor) {
+            for (int x = -50; x < 50; x++) {
+                for (int z = -50; z < 50; z++) {
+                    Block block = world.getBlockAt(x, ARENA_FLOOR_Y, z);
+                    block.setType(
+                            Math.abs(x) >= 47 || Math.abs(z) >= 47 ? trim : floor,
+                            false
+                    );
+                    for (int y = ARENA_FLOOR_Y + 1; y <= ARENA_FLOOR_Y + 6; y++) {
+                        world.getBlockAt(x, y, z).setType(Material.AIR, false);
+                    }
+                }
+            }
+        }
+
+        world.getWorldBorder().setCenter(0.0, 0.0);
+        world.getWorldBorder().setSize(ARENA_SIZE);
+        world.setSpawnLocation(0, ARENA_FLOOR_Y + 1, 0);
+    }
+
+    private Location spawnFor(Match match, boolean first) {
+        return new Location(
+                match.world,
+                first ? -24.5 : 24.5,
+                ARENA_FLOOR_Y + 1.0,
+                0.5,
+                first ? -90.0f : 90.0f,
+                0.0f
+        );
+    }
+
+    private void resolveRound(Match match) {
+        if (match.finished || match.roundDeaths.isEmpty()) {
+            return;
+        }
+
+        Set<UUID> deaths = new HashSet<>(match.roundDeaths);
+        match.roundDeaths.clear();
+
+        if (deaths.size() >= 2) {
+            announce(match, "§eRound hòa vì cả hai cùng bị hạ.");
+        } else {
+            UUID loser = deaths.iterator().next();
+            UUID winner = match.other(loser);
+            if (winner == null) {
+                abortMatch(match, "Không xác định được người thắng round.");
+                return;
+            }
+            match.roundWins.merge(winner, 1, Integer::sum);
+            announce(match, "§a" + match.nameOf(winner) + " §7thắng round! §e"
+                    + match.roundWins.get(winner) + "§7/§e" + match.roundsToWin);
+
+            if (match.roundWins.get(winner) >= match.roundsToWin) {
+                finishMatch(match, winner, "Đạt đủ số round thắng.");
+                return;
+            }
+        }
+
+        match.roundResetPending = true;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> resetRound(match), 40L);
+    }
+
+    private void resetRound(Match match) {
+        if (match.finished || !match.roundResetPending) {
+            return;
+        }
+        Player first = Bukkit.getPlayer(match.playerA);
+        Player second = Bukkit.getPlayer(match.playerB);
+        if (first == null || second == null) {
+            UUID winner = first == null ? match.playerB : match.playerA;
+            finishMatch(match, winner, "Đối thủ đã rời máy chủ.");
+            return;
+        }
+
+        // A dead player may remain on the death screen until they click Respawn.
+        // Keep the reset pending and retry from PlayerRespawnEvent rather than
+        // teleporting/healing an entity that is still dead.
+        if (first.isDead() || second.isDead()
+                || first.getHealth() <= 0.0 || second.getHealth() <= 0.0) {
+            return;
+        }
+
+        match.roundResetPending = false;
+        boolean firstMoved = internalTeleport(first, spawnFor(match, true));
+        boolean secondMoved = internalTeleport(second, spawnFor(match, false));
+        if (!firstMoved || !secondMoved) {
+            abortMatch(match, "Không thể bắt đầu round tiếp theo.");
+            return;
+        }
+        resetCombatVitals(first);
+        resetCombatVitals(second);
+        announce(match, "§eRound mới bắt đầu!");
+    }
+
+    private void resetCombatVitals(Player player) {
+        player.setFireTicks(0);
+        player.setFallDistance(0.0f);
+        player.setHealth(player.getMaxHealth());
+        player.setFoodLevel(20);
+        player.setSaturation(20.0f);
+    }
+
+    private void finishMatch(Match match, UUID winnerId, String reason) {
+        if (match.finished) {
+            return;
+        }
+        match.finished = true;
+        match.winnerId = winnerId;
+        match.world.getWorldBorder().setSize(ARENA_SIZE);
+
+        Player winner = Bukkit.getPlayer(winnerId);
+        Player loser = Bukkit.getPlayer(match.other(winnerId));
+
+        if (match.mode == DuelMode.MONEY_BET) {
+            try {
+                store.settleMoneyMatch(match, winnerId);
+            } catch (RuntimeException settlementError) {
+                plugin.getLogger().severe("Duel settlement failed for " + match.id
+                        + ": " + settlementError.getMessage());
+                store.abortOneMatch(match);
+                restorePlayer(match, match.playerA, true);
+                restorePlayer(match, match.playerB, true);
+                removeRuntimeMatch(match);
+                announce(match, "§cDuel bị hủy do lỗi thanh toán. Tiền cược đã được hoàn lại.");
+                return;
+            }
+            restorePlayer(match, match.playerA, true);
+            restorePlayer(match, match.playerB, true);
+            removeRuntimeMatch(match);
+            announceResult(match, winnerId, reason, match.mode);
+            return;
+        }
+
+        if (loser != null) {
+            dropPlayerInventory(loser);
+        }
+        store.setState(match.id, "POSTGAME");
+        matchesByPlayer.remove(match.playerA);
+        matchesByPlayer.remove(match.playerB);
+        PostGame postGame = new PostGame(match);
+        postGames.put(match.playerA, postGame);
+        postGames.put(match.playerB, postGame);
+        announceResult(match, winnerId, reason, match.mode);
+
+        postGame.task = Bukkit.getScheduler().runTaskLater(
+                plugin,
+                () -> endPostGame(postGame, "§eThời gian nhận vật phẩm đã kết thúc."),
+                POST_GAME_TICKS
+        );
+    }
+
+    private void announceResult(
+            Match match,
+            UUID winnerId,
+            String reason,
+            DuelMode mode
+    ) {
+        String text = "§6§lDUEL KẾT THÚC §8• §a" + match.nameOf(winnerId)
+                + " §7chiến thắng. §8(" + reason + ")";
+        announce(match, text);
+        if (mode == DuelMode.DROP_ITEMS) {
+            announce(match, "§eBạn có 2 phút để nhặt vật phẩm và dùng /leave để rời đấu trường.");
+        }
+    }
+
+    private void dropPlayerInventory(Player loser) {
+        Location location = loser.getLocation();
+        for (ItemStack item : loser.getInventory().getStorageContents()) {
+            dropStack(location, item);
+        }
+        for (ItemStack item : loser.getInventory().getArmorContents()) {
+            dropStack(location, item);
+        }
+        dropStack(location, loser.getInventory().getItemInOffHand());
+        loser.getInventory().clear();
+        loser.getInventory().setArmorContents(new ItemStack[4]);
+        loser.getInventory().setItemInOffHand(null);
+    }
+
+    private void dropStack(Location location, ItemStack item) {
+        if (item != null && !item.getType().isAir() && item.getAmount() > 0) {
+            location.getWorld().dropItemNaturally(location, item.clone());
+        }
+    }
+
+    private void abortMatch(Match match, String reason) {
+        if (match.finished) {
+            return;
+        }
+        match.finished = true;
+        store.abortOneMatch(match);
+        restorePlayer(match, match.playerA, true);
+        restorePlayer(match, match.playerB, true);
+        removeRuntimeMatch(match);
+        announce(match, "§cDuel đã bị hủy: " + reason + "§7 Tiền cược (nếu có) đã được hoàn lại.");
+    }
+
+    private boolean leaveFight(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("§cLệnh này chỉ dành cho người chơi.");
+            return true;
+        }
+        Match match = matchesByPlayer.get(player.getUniqueId());
+        if (match == null || match.finished) {
+            player.sendMessage("§cBạn hiện không ở trong trận Duel.");
+            return true;
+        }
+        UUID winner = match.other(player.getUniqueId());
+        finishMatch(match, winner, player.getName() + " đã đầu hàng bằng /leavefight.");
+        player.sendMessage("§cBạn đã đầu hàng trận Duel.");
+        return true;
+    }
+
+    private boolean leavePostGame(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("§cLệnh này chỉ dành cho người chơi.");
+            return true;
+        }
+        PostGame postGame = postGames.get(player.getUniqueId());
+        if (postGame == null) {
+            player.sendMessage("§cBạn chỉ có thể dùng /leave trong 2 phút sau Duel Drop.");
+            return true;
+        }
+        exitPostGamePlayer(postGame, player);
+        player.sendMessage("§aBạn đã rời đấu trường Duel.");
+        return true;
+    }
+
+    private void exitPostGamePlayer(PostGame postGame, Player player) {
+        if (postGame.left.add(player.getUniqueId())) {
+            restorePlayer(postGame.match, player.getUniqueId(), false);
+            postGames.remove(player.getUniqueId());
+        }
+        if (postGame.left.size() >= 2) {
+            endPostGame(postGame, null);
+        }
+    }
+
+    private void endPostGame(PostGame postGame, String message) {
+        if (postGame.closed) {
+            return;
+        }
+        postGame.closed = true;
+        if (postGame.task != null) {
+            postGame.task.cancel();
+        }
+        Match match = postGame.match;
+        for (UUID id : List.of(match.playerA, match.playerB)) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline() && !postGame.left.contains(id)) {
+                if (message != null) {
+                    player.sendMessage(message);
+                }
+                restorePlayer(match, id, false);
+            }
+            postGames.remove(id);
+        }
+        store.setState(match.id, "FINISHED");
+        removeRuntimeMatch(match);
+    }
+
+    private void removeRuntimeMatch(Match match) {
+        matchesByPlayer.remove(match.playerA);
+        matchesByPlayer.remove(match.playerB);
+        matchesByArena.remove(match.arena);
+        clearArenaEntities(match.world);
+        match.world.getWorldBorder().setCenter(0.0, 0.0);
+        match.world.getWorldBorder().setSize(ARENA_SIZE);
+    }
+
+    private void restorePlayer(Match match, UUID playerId, boolean restoreInventory) {
+        Player player = Bukkit.getPlayer(playerId);
+        PlayerSnapshot snapshot = match.snapshotOf(playerId);
+        if (player == null || snapshot == null || !player.isOnline()) {
+            // Keep the durable recovery row. It will be restored on the next join.
+            return;
+        }
+        if (player.isDead() || player.getHealth() <= 0.0) {
+            // Bukkit cannot safely restore health/location while the player is
+            // still on the death screen. Retain the SQLite row until respawn.
+            pendingRespawnRestores.put(
+                    playerId,
+                    new PendingRestore(snapshot, restoreInventory)
+            );
+            return;
+        }
+        applyRestore(player, playerId, snapshot, restoreInventory);
+    }
+
+    private void applyRestore(
+            Player player,
+            UUID playerId,
+            PlayerSnapshot snapshot,
+            boolean restoreInventory
+    ) {
+        internalTeleports.add(playerId);
+        try {
+            snapshot.restore(player, restoreInventory);
+            store.deleteRecovery(playerId);
+        } catch (RuntimeException exception) {
+            plugin.getLogger().warning(
+                    "Could not restore Duel state for " + player.getName()
+                            + ": " + exception.getMessage()
+            );
+            player.sendMessage("§cKhông thể khôi phục trạng thái Duel. Dữ liệu phục hồi vẫn được giữ lại.");
+        } finally {
+            internalTeleports.remove(playerId);
+        }
+    }
+
+    private boolean internalTeleport(Player player, Location location) {
+        internalTeleports.add(player.getUniqueId());
+        try {
+            return player.teleport(location, PlayerTeleportEvent.TeleportCause.PLUGIN);
+        } finally {
+            internalTeleports.remove(player.getUniqueId());
+        }
+    }
+
+    private void announce(Match match, String message) {
+        Player first = Bukkit.getPlayer(match.playerA);
+        Player second = Bukkit.getPlayer(match.playerB);
+        if (first != null) first.sendMessage(message);
+        if (second != null && (first == null || !second.getUniqueId().equals(first.getUniqueId()))) {
+            second.sendMessage(message);
+        }
+    }
+
+    private boolean isBusy(Player player) {
+        return matchesByPlayer.containsKey(player.getUniqueId())
+                || postGames.containsKey(player.getUniqueId());
+    }
+
+    private boolean isArenaWorld(World world) {
+        return world != null && (world.getName().equals(ArenaType.DESERT.worldName)
+                || world.getName().equals(ArenaType.PLAINS.worldName));
+    }
+
+    private Match matchInWorld(World world) {
+        for (Match match : matchesByArena.values()) {
+            if (match.world.equals(world)) return match;
+        }
+        return null;
+    }
+
+    private void clearArenaEntities(World world) {
+        for (Entity entity : world.getEntities()) {
+            if (!(entity instanceof Player)) {
+                entity.remove();
+            }
+        }
+    }
+
+    private void expireInvitations() {
+        long now = System.currentTimeMillis();
+        invitationsByTarget.entrySet().removeIf(entry -> {
+            Invitation invitation = entry.getValue();
+            if (invitation.expiresAtMillis > now) return false;
+            Player target = Bukkit.getPlayer(entry.getKey());
+            if (target != null) {
+                target.sendMessage("§7Lời mời Duel đã hết hạn.");
+                if (target.getOpenInventory().getTopInventory().getHolder()
+                        instanceof DuelMenuHolder holder
+                        && holder.page == DuelMenuPage.INVITATION
+                        && holder.invitation == invitation) {
+                    target.closeInventory();
+                }
+            }
+            Player challenger = Bukkit.getPlayer(invitation.challengerId);
+            if (challenger != null) challenger.sendMessage("§7Lời mời Duel đã hết hạn.");
+            return true;
+        });
+    }
+
+    private void recoverInterruptedMatches() {
+        store.recoverInterruptedMatches();
+        for (World world : Bukkit.getWorlds()) {
+            if (isArenaWorld(world)) {
+                clearArenaEntities(world);
+                world.getWorldBorder().setCenter(0.0, 0.0);
+                world.getWorldBorder().setSize(ARENA_SIZE);
+            }
+        }
+    }
+
+    private String safeMessage(RuntimeException exception) {
+        String message = exception.getMessage();
+        return message == null || message.isBlank() ? "lỗi không xác định" : message;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDeath(PlayerDeathEvent event) {
+        Player player = event.getEntity();
+        Match match = matchesByPlayer.get(player.getUniqueId());
+        if (match == null || match.finished) return;
+
+        // Round deaths do not discard equipment. The Drop Items mode drops
+        // the defeated player's final inventory once the match is decided.
+        event.setKeepInventory(true);
+        event.setDeathMessage(null);
+        event.getDrops().clear();
+        event.setDroppedExp(0);
+        match.roundDeaths.add(player.getUniqueId());
+        if (!match.roundResolveScheduled) {
+            match.roundResolveScheduled = true;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                match.roundResolveScheduled = false;
+                resolveRound(match);
+            });
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onRespawn(PlayerRespawnEvent event) {
+        Player player = event.getPlayer();
+        UUID playerId = player.getUniqueId();
+        PendingRestore pending = pendingRespawnRestores.remove(playerId);
+        if (pending != null) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (player.isOnline()) {
+                    applyRestore(
+                            player,
+                            playerId,
+                            pending.snapshot,
+                            pending.restoreInventory
+                    );
+                }
+            });
+            return;
+        }
+
+        Match match = matchesByPlayer.get(playerId);
+        if (match != null && !match.finished) {
+            event.setRespawnLocation(spawnFor(match, playerId.equals(match.playerA)));
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (player.isOnline() && match.roundResetPending) {
+                    resetRound(match);
+                }
+            }, 1L);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDamage(EntityDamageByEntityEvent event) {
+        if (!(event.getEntity() instanceof Player victim)) return;
+        Player attacker = event.getDamager() instanceof Player p ? p : null;
+        if (attacker == null && event.getDamager() instanceof Projectile projectile
+                && projectile.getShooter() instanceof Player shooter) {
+            attacker = shooter;
+        }
+        Match victimMatch = matchesByPlayer.get(victim.getUniqueId());
+        Match attackerMatch = attacker == null ? null : matchesByPlayer.get(attacker.getUniqueId());
+
+        if (victimMatch != null || attackerMatch != null) {
+            if (victimMatch == null || attackerMatch == null || victimMatch != attackerMatch
+                    || victimMatch.finished) {
+                event.setCancelled(true);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        if (isArenaWorld(event.getBlock().getWorld())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (isArenaWorld(event.getBlock().getWorld())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onInteract(PlayerInteractEvent event) {
+        if (isArenaWorld(event.getPlayer().getWorld())
+                && event.getClickedBlock() != null) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityInteract(PlayerInteractEntityEvent event) {
+        if (isArenaWorld(event.getPlayer().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onInventoryOpen(InventoryOpenEvent event) {
+        if (event.getPlayer() instanceof Player player && isArenaWorld(player.getWorld())
+                && event.getInventory().getType().isCreatable()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPickup(EntityPickupItemEvent event) {
+        if (!(event.getEntity() instanceof Player player) || !isArenaWorld(player.getWorld())) return;
+        if (!matchesByPlayer.containsKey(player.getUniqueId())
+                && !postGames.containsKey(player.getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onMove(PlayerMoveEvent event) {
+        if (event.getTo() == null || !isArenaWorld(event.getTo().getWorld())) return;
+        if (event.getFrom().getWorld() == event.getTo().getWorld()) return;
+        Player player = event.getPlayer();
+        Match match = matchesByPlayer.get(player.getUniqueId());
+        if (match == null || !match.world.equals(event.getTo().getWorld())) {
+            event.setTo(event.getFrom());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTeleport(PlayerTeleportEvent event) {
+        Player player = event.getPlayer();
+        if (internalTeleports.contains(player.getUniqueId())) return;
+
+        PostGame postGame = postGames.get(player.getUniqueId());
+        if (postGame != null && (event.getTo() == null
+                || !postGame.match.world.equals(event.getTo().getWorld()))) {
+            event.setCancelled(true);
+            return;
+        }
+
+        Match current = matchesByPlayer.get(player.getUniqueId());
+        boolean leavingArena = current != null && !current.finished
+                && (event.getTo() == null || !current.world.equals(event.getTo().getWorld()));
+        boolean enteringArena = isArenaWorld(event.getTo() == null ? null : event.getTo().getWorld())
+                && (current == null || !current.world.equals(event.getTo().getWorld()));
+
+        if (leavingArena || enteringArena) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCommand(PlayerCommandPreprocessEvent event) {
+        Player player = event.getPlayer();
+        String message = event.getMessage().toLowerCase(Locale.ROOT).trim();
+        if (matchesByPlayer.containsKey(player.getUniqueId())) {
+            if (message.equals("/leavefight") || message.startsWith("/leavefight ")) return;
+            event.setCancelled(true);
+            player.sendMessage("§cTrong trận Duel chỉ được dùng /leavefight.");
+            return;
+        }
+        if (postGames.containsKey(player.getUniqueId())) {
+            if (message.equals("/leave") || message.startsWith("/leave ")) return;
+            event.setCancelled(true);
+            player.sendMessage("§cSau Duel Drop, hãy dùng /leave để rời đấu trường.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(PlayerQuitEvent event) {
+        Player player = event.getPlayer();
+        Invitation invite = invitationsByTarget.remove(player.getUniqueId());
+        if (invite != null) {
+            Player challenger = Bukkit.getPlayer(invite.challengerId);
+            if (challenger != null) challenger.sendMessage("§cLời mời Duel đã bị hủy vì đối thủ thoát.");
+        }
+        invitationsByTarget.entrySet().removeIf(entry -> {
+            Invitation pending = entry.getValue();
+            if (!pending.challengerId.equals(player.getUniqueId())) return false;
+            Player target = Bukkit.getPlayer(entry.getKey());
+            if (target != null) target.sendMessage("§cLời mời Duel đã bị hủy vì người mời thoát.");
+            return true;
+        });
+
+        Match match = matchesByPlayer.get(player.getUniqueId());
+        if (match != null && !match.finished) {
+            UUID winner = match.other(player.getUniqueId());
+            if (match.mode == DuelMode.DROP_ITEMS) {
+                dropPlayerInventory(player);
+            }
+            finishMatch(match, winner, player.getName() + " đã thoát máy chủ và bị xử thua.");
+        }
+
+        PostGame postGame = postGames.get(player.getUniqueId());
+        if (postGame != null) {
+            postGames.remove(player.getUniqueId());
+            postGame.left.add(player.getUniqueId());
+            if (postGame.left.size() >= 2) endPostGame(postGame, null);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoin(PlayerJoinEvent event) {
+        scheduleRecovery(event.getPlayer(), 60L);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onAuthCompleted(AuthFormCompletedEvent event) {
+        if (event.isSuccessful()) {
+            scheduleRecovery(event.getPlayer(), 2L);
+        }
+    }
+
+    private void scheduleRecovery(Player player, long delay) {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!player.isOnline()) return;
+            String authWorld = plugin.getConfig().getString("auth-lobby.world", "auth_lobby");
+            if (player.getWorld().getName().equalsIgnoreCase(authWorld)) return;
+            RecoverySnapshot recovery = store.loadRecovery(player.getUniqueId());
+            if (recovery == null) return;
+            try {
+                PlayerSnapshot snapshot = PlayerSnapshot.deserialize(recovery.snapshot);
+                boolean restoreInventory = "ABORTED".equals(recovery.matchState)
+                        || !"DROP_ITEMS".equals(recovery.mode);
+                snapshot.restore(player, restoreInventory);
+                store.deleteRecovery(player.getUniqueId());
+                player.sendMessage("§aPSCore đã khôi phục trạng thái người chơi sau Duel bị gián đoạn.");
+            } catch (RuntimeException exception) {
+                plugin.getLogger().warning("Duel recovery failed for " + player.getName()
+                        + ": " + exception.getMessage());
+                player.sendMessage("§cKhông thể tự khôi phục trạng thái Duel. Hãy liên hệ Staff.");
+            }
+        }, delay);
+    }
+
+    @Override
+    public void disable() {
+        if (inviteExpiryTask != null) {
+            inviteExpiryTask.cancel();
+            inviteExpiryTask = null;
+        }
+
+        Set<Match> active = new HashSet<>(matchesByArena.values());
+        for (Match match : active) {
+            abortMatch(match, "Máy chủ đang tắt hoặc cập nhật plugin.");
+        }
+
+        Set<PostGame> post = new HashSet<>(postGames.values());
+        for (PostGame game : post) {
+            endPostGame(game, "§eTrận Duel đã đóng do máy chủ khởi động lại.");
+        }
+    }
+
+    private enum DuelMenuPage {
+        PLAYER_SELECT,
+        CONFIGURE,
+        INVITATION
+    }
+
+    private static final class DuelMenuHolder implements InventoryHolder {
+        private final UUID viewerId;
+        private final DuelMenuPage page;
+        private final int pageIndex;
+        private final List<UUID> playerChoices;
+        private final DuelMenuConfiguration configuration;
+        private final Invitation invitation;
+        private Inventory inventory;
+
+        private DuelMenuHolder(
+                UUID viewerId,
+                DuelMenuPage page,
+                int pageIndex,
+                List<UUID> playerChoices,
+                DuelMenuConfiguration configuration,
+                Invitation invitation
+        ) {
+            this.viewerId = viewerId;
+            this.page = page;
+            this.pageIndex = pageIndex;
+            this.playerChoices = List.copyOf(playerChoices);
+            this.configuration = configuration;
+            this.invitation = invitation;
+        }
+
+        private void setInventory(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
+    private static final class DuelMenuConfiguration {
+        private final UUID targetId;
+        private ArenaType arena = ArenaType.DESERT;
+        private int roundsToWin = 1;
+        private DuelMode mode = DuelMode.DROP_ITEMS;
+        private int betIndex;
+
+        private DuelMenuConfiguration(UUID targetId) {
+            this.targetId = targetId;
+        }
+    }
+
+    private enum DuelMode {
+        DROP_ITEMS("Drop Items"),
+        MONEY_BET("Money Bet");
+
+        private final String label;
+        DuelMode(String label) { this.label = label; }
+
+        private static DuelMode parse(String value) {
+            return switch (value.toLowerCase(Locale.ROOT)) {
+                case "drop", "items", "drop-items" -> DROP_ITEMS;
+                case "money", "bet", "money-bet" -> MONEY_BET;
+                default -> null;
+            };
+        }
+    }
+
+    private enum ArenaType {
+        DESERT("Desert", "pscore_duel_desert"),
+        PLAINS("Grass Plains", "pscore_duel_plains");
+
+        private final String label;
+        private final String worldName;
+        ArenaType(String label, String worldName) {
+            this.label = label;
+            this.worldName = worldName;
+        }
+
+        private static ArenaType parse(String input) {
+            return switch (input.toLowerCase(Locale.ROOT)) {
+                case "desert", "sa-mac", "samac" -> DESERT;
+                case "plains", "grass", "grass-plains", "dong-co" -> PLAINS;
+                default -> null;
+            };
+        }
+    }
+
+    private record Invitation(
+            UUID challengerId,
+            String challengerName,
+            UUID targetId,
+            String targetName,
+            ArenaType arena,
+            int roundsToWin,
+            DuelMode mode,
+            Money bet,
+            long expiresAtMillis
+    ) { }
+
+    private static final class Match {
+        private final String id;
+        private final ArenaType arena;
+        private final World world;
+        private final UUID playerA;
+        private final String nameA;
+        private final UUID playerB;
+        private final String nameB;
+        private final int roundsToWin;
+        private final DuelMode mode;
+        private final Money bet;
+        private final PlayerSnapshot snapshotA;
+        private final PlayerSnapshot snapshotB;
+        private final Map<UUID, Integer> roundWins = new HashMap<>();
+        private final Set<UUID> roundDeaths = new HashSet<>();
+        private boolean roundResolveScheduled;
+        private boolean roundResetPending;
+        private boolean finished;
+        private UUID winnerId;
+
+        private Match(
+                String id,
+                ArenaType arena,
+                World world,
+                UUID playerA,
+                String nameA,
+                UUID playerB,
+                String nameB,
+                int roundsToWin,
+                DuelMode mode,
+                Money bet,
+                PlayerSnapshot snapshotA,
+                PlayerSnapshot snapshotB
+        ) {
+            this.id = id;
+            this.arena = arena;
+            this.world = world;
+            this.playerA = playerA;
+            this.nameA = nameA;
+            this.playerB = playerB;
+            this.nameB = nameB;
+            this.roundsToWin = roundsToWin;
+            this.mode = mode;
+            this.bet = bet;
+            this.snapshotA = snapshotA;
+            this.snapshotB = snapshotB;
+        }
+
+        private UUID other(UUID player) {
+            if (playerA.equals(player)) return playerB;
+            if (playerB.equals(player)) return playerA;
+            return null;
+        }
+
+        private String nameOf(UUID player) {
+            return playerA.equals(player) ? nameA : nameB;
+        }
+
+        private PlayerSnapshot snapshotOf(UUID player) {
+            return playerA.equals(player) ? snapshotA
+                    : playerB.equals(player) ? snapshotB : null;
+        }
+    }
+
+    private static final class PostGame {
+        private final Match match;
+        private final Set<UUID> left = new HashSet<>();
+        private BukkitTask task;
+        private boolean closed;
+        private PostGame(Match match) { this.match = match; }
+    }
+
+    private record RecoverySnapshot(String snapshot, String matchState, String mode) { }
+
+    private record PendingRestore(PlayerSnapshot snapshot, boolean restoreInventory) { }
+
+    private static final class PlayerSnapshot {
+        private final String yaml;
+
+        private PlayerSnapshot(String yaml) { this.yaml = yaml; }
+
+        private static PlayerSnapshot capture(Player player) {
+            YamlConfiguration config = new YamlConfiguration();
+            config.set("player", player.getUniqueId().toString());
+            config.set("inventory.storage", Arrays.asList(player.getInventory().getStorageContents()));
+            config.set("inventory.armor", Arrays.asList(player.getInventory().getArmorContents()));
+            config.set("inventory.offhand", player.getInventory().getItemInOffHand());
+            config.set("location.world", player.getWorld().getName());
+            config.set("location.x", player.getLocation().getX());
+            config.set("location.y", player.getLocation().getY());
+            config.set("location.z", player.getLocation().getZ());
+            config.set("location.yaw", player.getLocation().getYaw());
+            config.set("location.pitch", player.getLocation().getPitch());
+            config.set("game-mode", player.getGameMode().name());
+            config.set("health", player.getHealth());
+            config.set("food", player.getFoodLevel());
+            config.set("saturation", player.getSaturation());
+            config.set("level", player.getLevel());
+            config.set("exp", player.getExp());
+            config.set("fire-ticks", player.getFireTicks());
+            config.set("allow-flight", player.getAllowFlight());
+            config.set("flying", player.isFlying());
+            List<Map<String, Object>> effects = new ArrayList<>();
+            for (PotionEffect effect : player.getActivePotionEffects()) {
+                effects.add(effect.serialize());
+            }
+            config.set("effects", effects);
+            return new PlayerSnapshot(config.saveToString());
+        }
+
+        private static PlayerSnapshot deserialize(String yaml) {
+            if (yaml == null || yaml.isBlank()) {
+                throw new IllegalArgumentException("Snapshot rỗng.");
+            }
+            return new PlayerSnapshot(yaml);
+        }
+
+        private void restore(Player player, boolean restoreInventory) {
+            YamlConfiguration config = new YamlConfiguration();
+            try {
+                config.loadFromString(yaml);
+            } catch (Exception exception) {
+                throw new IllegalStateException("Không đọc được snapshot Duel.", exception);
+            }
+
+            if (restoreInventory) {
+                player.getInventory().setStorageContents(readItems(config.getList("inventory.storage"), 36));
+                player.getInventory().setArmorContents(readItems(config.getList("inventory.armor"), 4));
+                player.getInventory().setItemInOffHand(config.getItemStack("inventory.offhand"));
+            }
+
+            String worldName = config.getString("location.world");
+            World world = worldName == null ? null : Bukkit.getWorld(worldName);
+            if (world == null && !Bukkit.getWorlds().isEmpty()) {
+                world = Bukkit.getWorlds().get(0);
+            }
+            if (world != null) {
+                Location location = new Location(
+                        world,
+                        config.getDouble("location.x"),
+                        config.getDouble("location.y"),
+                        config.getDouble("location.z"),
+                        (float) config.getDouble("location.yaw"),
+                        (float) config.getDouble("location.pitch")
+                );
+                player.teleport(location, PlayerTeleportEvent.TeleportCause.PLUGIN);
+            }
+
+            String gameMode = config.getString("game-mode", GameMode.SURVIVAL.name());
+            try {
+                player.setGameMode(GameMode.valueOf(gameMode));
+            } catch (IllegalArgumentException ignored) {
+                player.setGameMode(GameMode.SURVIVAL);
+            }
+
+            player.setFireTicks(config.getInt("fire-ticks", 0));
+            player.setFoodLevel(config.getInt("food", 20));
+            player.setSaturation((float) config.getDouble("saturation", 20.0));
+            player.setLevel(config.getInt("level", 0));
+            player.setExp((float) config.getDouble("exp", 0.0));
+            player.setAllowFlight(config.getBoolean("allow-flight", false));
+            if (player.getAllowFlight()) {
+                player.setFlying(config.getBoolean("flying", false));
+            }
+
+            for (PotionEffect active : new ArrayList<>(player.getActivePotionEffects())) {
+                player.removePotionEffect(active.getType());
+            }
+            for (Map<String, Object> effectMap : config.getMapList("effects")) {
+                try {
+                    PotionEffect effect = PotionEffect.deserialize(effectMap);
+                    player.addPotionEffect(effect, true);
+                } catch (RuntimeException ignored) {
+                    // Preserve the rest of the snapshot if one legacy effect is invalid.
+                }
+            }
+
+            double health = config.getDouble("health", player.getMaxHealth());
+            player.setHealth(Math.max(1.0, Math.min(player.getMaxHealth(), health)));
+            player.setFallDistance(0.0f);
+        }
+
+        private static ItemStack[] readItems(List<?> values, int size) {
+            ItemStack[] items = new ItemStack[size];
+            if (values == null) return items;
+            for (int index = 0; index < Math.min(values.size(), size); index++) {
+                Object value = values.get(index);
+                if (value instanceof ItemStack stack) items[index] = stack;
+            }
+            return items;
+        }
+    }
+
+    private static final class DuelStore {
+        private final DatabaseManager database;
+        private final AccountRepository accounts = new SqliteAccountRepository();
+        private final TransactionRepository transactions = new SqliteTransactionRepository();
+
+        private DuelStore(DatabaseManager database) {
+            this.database = Objects.requireNonNull(database);
+        }
+
+        private void createMatch(Match match) {
+            long now = Instant.now().getEpochSecond();
+            database.getTransactions().execute(connection -> {
+                accounts.createIfAbsent(connection, match.playerA, match.nameA, now);
+                accounts.createIfAbsent(connection, match.playerB, match.nameB, now);
+
+                if (match.mode == DuelMode.MONEY_BET) {
+                    debitStake(connection, match.playerA, match.bet, match.id, now);
+                    debitStake(connection, match.playerB, match.bet, match.id, now);
+                }
+
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "INSERT INTO duel_matches "
+                                + "(match_id, arena_key, player_a, player_b, mode, rounds, bet, state, created_at, updated_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)")) {
+                    statement.setString(1, match.id);
+                    statement.setString(2, match.arena.name());
+                    statement.setString(3, match.playerA.toString());
+                    statement.setString(4, match.playerB.toString());
+                    statement.setString(5, match.mode.name());
+                    statement.setInt(6, match.roundsToWin);
+                    statement.setLong(7, match.bet.getAmount());
+                    statement.setLong(8, now);
+                    statement.setLong(9, now);
+                    statement.executeUpdate();
+                }
+                insertRecovery(connection, match.playerA, match.id, match.snapshotA.yaml, now);
+                insertRecovery(connection, match.playerB, match.id, match.snapshotB.yaml, now);
+                return null;
+            });
+        }
+
+        private void debitStake(Connection connection, UUID playerId, Money bet,
+                                String matchId, long now) throws SQLException {
+            AccountSnapshot account = accounts.find(connection, playerId)
+                    .orElseThrow(() -> new IllegalStateException("Không tìm thấy tài khoản cược."));
+            if (!account.getBalance().isAtLeast(bet)
+                    || !accounts.debit(connection, playerId, bet, now)) {
+                throw new IllegalStateException("Một trong hai người không đủ tiền cược.");
+            }
+            recordTransaction(connection, UUID.randomUUID(), playerId, null,
+                    bet, TransactionType.DUEL_BET, "Duel stake " + matchId, now);
+        }
+
+        private void settleMoneyMatch(Match match, UUID winnerId) {
+            long now = Instant.now().getEpochSecond();
+            database.getTransactions().execute(connection -> {
+                if (!transitionState(connection, match.id, "ACTIVE", "FINISHED", now)) {
+                    return null;
+                }
+                if (match.bet.isZero()) return null;
+
+                if (winnerId == null) {
+                    refundStake(connection, match.playerA, match.bet, match.id, now);
+                    refundStake(connection, match.playerB, match.bet, match.id, now);
+                } else {
+                    Money pot = Money.of(Math.multiplyExact(match.bet.getAmount(), 2L));
+                    accounts.credit(connection, winnerId, pot, now);
+                    recordTransaction(connection, UUID.randomUUID(), null, winnerId,
+                            pot, TransactionType.DUEL_PAYOUT, "Duel payout " + match.id, now);
+                }
+                return null;
+            });
+        }
+
+        private void refundStake(Connection connection, UUID playerId, Money amount,
+                                 String matchId, long now) throws SQLException {
+            accounts.credit(connection, playerId, amount, now);
+            recordTransaction(connection, UUID.randomUUID(), null, playerId,
+                    amount, TransactionType.DUEL_REFUND, "Duel refund " + matchId, now);
+        }
+
+        private void recordTransaction(Connection connection, UUID transactionId,
+                                       UUID source, UUID target, Money amount,
+                                       TransactionType type, String description,
+                                       long now) {
+            EconomyTransaction transaction = new EconomyTransaction(
+                    transactionId,
+                    source,
+                    target,
+                    amount,
+                    type,
+                    TransactionStatus.PENDING,
+                    description,
+                    Instant.ofEpochSecond(now)
+            );
+            transactions.insert(connection, transaction);
+            transactions.updateStatus(connection, transactionId,
+                    TransactionStatus.COMPLETED, now);
+        }
+
+        private void abortOneMatch(Match match) {
+            long now = Instant.now().getEpochSecond();
+            database.getTransactions().execute(connection -> {
+                if (!transitionState(connection, match.id, "ACTIVE", "ABORTED", now)) {
+                    return null;
+                }
+                if (match.mode == DuelMode.MONEY_BET && !match.bet.isZero()) {
+                    refundStake(connection, match.playerA, match.bet, match.id, now);
+                    refundStake(connection, match.playerB, match.bet, match.id, now);
+                }
+                return null;
+            });
+        }
+
+        private void setState(String matchId, String state) {
+            database.getTransactions().execute(connection -> {
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "UPDATE duel_matches SET state = ?, updated_at = ? WHERE match_id = ?")) {
+                    statement.setString(1, state);
+                    statement.setLong(2, Instant.now().getEpochSecond());
+                    statement.setString(3, matchId);
+                    statement.executeUpdate();
+                }
+                return null;
+            });
+        }
+
+        private void recoverInterruptedMatches() {
+            long now = Instant.now().getEpochSecond();
+            database.getTransactions().execute(connection -> {
+                List<StoredMatch> active = new ArrayList<>();
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT match_id, player_a, player_b, mode, bet FROM duel_matches WHERE state = 'ACTIVE'");
+                     ResultSet result = statement.executeQuery()) {
+                    while (result.next()) {
+                        active.add(new StoredMatch(
+                                result.getString("match_id"),
+                                UUID.fromString(result.getString("player_a")),
+                                UUID.fromString(result.getString("player_b")),
+                                result.getString("mode"),
+                                result.getLong("bet")
+                        ));
+                    }
+                }
+
+                for (StoredMatch match : active) {
+                    if ("MONEY_BET".equals(match.mode) && match.bet > 0) {
+                        Money bet = Money.of(match.bet);
+                        refundStake(connection, match.playerA, bet, match.id, now);
+                        refundStake(connection, match.playerB, bet, match.id, now);
+                    }
+                    try (PreparedStatement update = connection.prepareStatement(
+                            "UPDATE duel_matches SET state = 'ABORTED', updated_at = ? "
+                                    + "WHERE match_id = ? AND state = 'ACTIVE'")) {
+                        update.setLong(1, now);
+                        update.setString(2, match.id);
+                        update.executeUpdate();
+                    }
+                }
+                return null;
+            });
+        }
+
+        private boolean transitionState(Connection connection, String matchId,
+                                        String expected, String next, long now)
+                throws SQLException {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE duel_matches SET state = ?, updated_at = ? "
+                            + "WHERE match_id = ? AND state = ?")) {
+                statement.setString(1, next);
+                statement.setLong(2, now);
+                statement.setString(3, matchId);
+                statement.setString(4, expected);
+                return statement.executeUpdate() == 1;
+            }
+        }
+
+        private void insertRecovery(Connection connection, UUID playerId,
+                                    String matchId, String snapshot, long now)
+                throws SQLException {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT OR REPLACE INTO duel_player_recovery "
+                            + "(player_uuid, match_id, snapshot_data, created_at) VALUES (?, ?, ?, ?)")) {
+                statement.setString(1, playerId.toString());
+                statement.setString(2, matchId);
+                statement.setString(3, snapshot);
+                statement.setLong(4, now);
+                statement.executeUpdate();
+            }
+        }
+
+        private boolean hasRecovery(UUID playerId) {
+            try (Connection connection = database.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT 1 FROM duel_player_recovery WHERE player_uuid = ? LIMIT 1")) {
+                statement.setString(1, playerId.toString());
+                try (ResultSet result = statement.executeQuery()) {
+                    return result.next();
+                }
+            } catch (SQLException exception) {
+                throw new IllegalStateException("Không kiểm tra được dữ liệu khôi phục Duel.", exception);
+            }
+        }
+
+        private RecoverySnapshot loadRecovery(UUID playerId) {
+            try (Connection connection = database.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT r.snapshot_data, m.state, m.mode "
+                                 + "FROM duel_player_recovery r "
+                                 + "JOIN duel_matches m ON m.match_id = r.match_id "
+                                 + "WHERE r.player_uuid = ?")) {
+                statement.setString(1, playerId.toString());
+                try (ResultSet result = statement.executeQuery()) {
+                    if (!result.next()) return null;
+                    return new RecoverySnapshot(
+                            result.getString("snapshot_data"),
+                            result.getString("state"),
+                            result.getString("mode")
+                    );
+                }
+            } catch (SQLException exception) {
+                throw new IllegalStateException("Không đọc được dữ liệu khôi phục Duel.", exception);
+            }
+        }
+
+        private void deleteRecovery(UUID playerId) {
+            database.getTransactions().execute(connection -> {
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "DELETE FROM duel_player_recovery WHERE player_uuid = ?")) {
+                    statement.setString(1, playerId.toString());
+                    statement.executeUpdate();
+                }
+                return null;
+            });
+        }
+
+        private record StoredMatch(String id, UUID playerA, UUID playerB,
+                                   String mode, long bet) { }
+    }
+                          }
