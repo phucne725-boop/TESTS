@@ -11,5 +11,8 @@ public enum TransactionType {
     ORDER_DELIVERY,
     ORDER_REFUND,
     SYSTEM_REWARD,
-    SYSTEM_DEDUCTION
+    SYSTEM_DEDUCTION,
+    DUEL_BET,
+    DUEL_PAYOUT,
+    DUEL_REFUND
 }
