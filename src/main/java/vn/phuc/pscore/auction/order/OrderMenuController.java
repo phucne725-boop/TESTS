@@ -938,6 +938,8 @@ public final class OrderMenuController implements Listener {
                     SoundCue.ORDER_DELIVERY
             );
 
+            notifyOrderOwner(player, order, record.getAcceptedAmount());
+
             player.sendMessage(
                     "§aĐã giao thành công §f"
                             + record.getAcceptedAmount()
@@ -1170,6 +1172,8 @@ public final class OrderMenuController implements Listener {
                     player,
                     SoundCue.ORDER_DELIVERY
             );
+
+            notifyOrderOwner(player, order, acceptedAmount);
 
             player.sendMessage(
                     "§aĐã giao §f"
@@ -1483,6 +1487,47 @@ public final class OrderMenuController implements Listener {
                 : name;
     }
 
+    private void notifyOrderOwner(
+            Player deliverer,
+            OrderListing order,
+            int deliveredAmount
+    ) {
+        try {
+            Player owner = Bukkit.getPlayer(order.getOwnerUuid());
+            if (owner == null || !owner.isOnline()
+                    || !plugin.getSoundService().isOrderNotificationsEnabled(owner)) {
+                return;
+            }
+
+            long total = Math.multiplyExact(
+                    order.getUnitPrice().getAmount(),
+                    deliveredAmount
+            );
+            owner.sendMessage("§6§lORDER ĐƯỢC GIAO");
+            owner.sendMessage(
+                    "§a" + deliverer.getName()
+                            + " §7đã giao §f" + deliveredAmount
+                            + "x " + OrderMenuItemFactory.displayMaterial(
+                                    order.getMaterialKey()
+                            ) + " §7cho đơn mua của bạn."
+            );
+            owner.sendMessage(
+                    "§7Số tiền đã thanh toán: §e"
+                            + vn.phuc.pscore.economy.MoneyFormatter.format(
+                                    Money.of(total)
+                            )
+            );
+            plugin.getSoundService().play(owner, SoundCue.ORDER_DELIVERY);
+        } catch (RuntimeException exception) {
+            // Delivery has already been committed; notification errors must not
+            // make the courier think the order delivery itself failed.
+            plugin.getLogger().warning(
+                    "Could not notify Order owner after delivery: "
+                            + exception.getMessage()
+            );
+        }
+    }
+
     private String safeMessage(RuntimeException exception) {
         String message = exception.getMessage();
 
@@ -1490,4 +1535,4 @@ public final class OrderMenuController implements Listener {
                 ? "lỗi không xác định"
                 : message;
     }
-    }
+                    }
