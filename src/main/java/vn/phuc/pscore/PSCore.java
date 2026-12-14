@@ -76,6 +76,7 @@ public final class PSCore extends JavaPlugin {
 
         try {
             saveDefaultConfig();
+            mergeMissingPackagedConfigDefaults();
             saveResourceIfMissing("messages.yml");
             saveResourceIfMissing("database.yml");
             saveResourceIfMissing("sell-prices.yml");
@@ -223,7 +224,7 @@ public final class PSCore extends JavaPlugin {
 
     private void initializeShop() {
         ShopProductCatalog productCatalog =
-                new ShopProductCatalog(sellPriceCatalog);
+                new ShopProductCatalog(sellPriceCatalog, getConfig());
 
         ShopHistoryRepository historyRepository =
                 new ShopHistoryRepository(databaseManager);
@@ -450,6 +451,55 @@ public final class PSCore extends JavaPlugin {
 
         if (instance == this) {
             instance = null;
+        }
+    }
+
+    /**
+     * Add newly introduced default settings to an existing config.yml without
+     * overwriting values that the server owner has already customized.
+     */
+    private void mergeMissingPackagedConfigDefaults() {
+        File configFile = new File(getDataFolder(), "config.yml");
+        YamlConfiguration existing = YamlConfiguration.loadConfiguration(configFile);
+
+        try (InputStream resource = getResource("config.yml")) {
+            if (resource == null) {
+                throw new IllegalStateException(
+                        "Packaged config.yml is missing from the PSCore JAR."
+                );
+            }
+
+            YamlConfiguration defaults;
+            try (InputStreamReader reader = new InputStreamReader(
+                    resource,
+                    StandardCharsets.UTF_8
+            )) {
+                defaults = YamlConfiguration.loadConfiguration(reader);
+            }
+
+            boolean changed = false;
+            for (String path : defaults.getKeys(true)) {
+                if (defaults.isConfigurationSection(path)) {
+                    continue;
+                }
+                if (!existing.contains(path)) {
+                    getConfig().set(path, defaults.get(path));
+                    changed = true;
+                }
+            }
+
+            if (changed) {
+                saveConfig();
+                getLogger().info(
+                        "Added missing default settings to config.yml without overwriting existing values."
+                );
+            }
+
+        } catch (java.io.IOException exception) {
+            throw new IllegalStateException(
+                    "Could not read packaged config.yml defaults.",
+                    exception
+            );
         }
     }
 
