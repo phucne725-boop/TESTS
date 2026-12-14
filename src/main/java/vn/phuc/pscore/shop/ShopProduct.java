@@ -22,6 +22,26 @@ public final class ShopProduct {
             Money sellPrice,
             ShopPricingPolicy pricingPolicy
     ) {
+        this(
+                id,
+                category,
+                material,
+                displayName,
+                sellPrice,
+                null,
+                pricingPolicy
+        );
+    }
+
+    public ShopProduct(
+            String id,
+            ShopCategory category,
+            Material material,
+            String displayName,
+            Money sellPrice,
+            Money buyPriceOverride,
+            ShopPricingPolicy pricingPolicy
+    ) {
         this.id = requireText(id, "id");
         this.category = Objects.requireNonNull(category, "category");
         this.material = Objects.requireNonNull(material, "material");
@@ -35,13 +55,27 @@ public final class ShopProduct {
             );
         }
 
-        if (sellPrice.isZero()) {
+        if (sellPrice.getAmount() < 0) {
             throw new IllegalArgumentException(
-                    "A shop product needs a sell price."
+                    "Sell price cannot be negative."
             );
         }
 
-        this.buyPrice = pricingPolicy.calculateBuyPrice(sellPrice);
+        if (buyPriceOverride != null) {
+            if (buyPriceOverride.getAmount() <= 0) {
+                throw new IllegalArgumentException(
+                        "Buy price override must be positive."
+                );
+            }
+            this.buyPrice = buyPriceOverride;
+        } else {
+            this.buyPrice = pricingPolicy.calculateBuyPrice(sellPrice);
+            if (this.buyPrice.isZero()) {
+                throw new IllegalArgumentException(
+                        "A shop product needs a positive buy price."
+                );
+            }
+        }
     }
 
     private static String requireText(String value, String field) {
