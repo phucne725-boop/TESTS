@@ -5,11 +5,11 @@ import org.bukkit.Material;
 /** Các danh mục hiển thị trong Shop PS-SMP. */
 public enum ShopCategory {
 
-    PVP_CRYSTAL("PvP Crystal", Material.END_CRYSTAL),
+    MACE_SWORD_PVP("Mace-Sword PvP", Material.MACE),
     NETHER("Nether", Material.NETHERRACK),
-    COMING_SOON("Sắp có", Material.BARRIER),
     FOOD("Food", Material.COOKED_COD),
-    END("The End", Material.END_STONE);
+    END("The End", Material.END_STONE),
+    COMING_SOON("Sắp có", Material.BARRIER);
 
     private final String displayName;
     private final Material icon;
