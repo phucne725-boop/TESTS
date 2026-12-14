@@ -13,12 +13,17 @@ public final class SoundService {
 
     private final PSCore plugin;
     private final NamespacedKey playerEnabledKey;
+    private final NamespacedKey orderNotificationsKey;
 
     public SoundService(PSCore plugin) {
         this.plugin = Objects.requireNonNull(plugin);
         this.playerEnabledKey = new NamespacedKey(
                 plugin,
                 "sounds-enabled"
+        );
+        this.orderNotificationsKey = new NamespacedKey(
+                plugin,
+                "order-delivery-notifications"
         );
     }
 
@@ -106,6 +111,33 @@ public final class SoundService {
                 PersistentDataType.BYTE,
                 (byte) (enabled ? 1 : 0)
         );
+    }
+
+    /**
+     * Order delivery messages/sounds are independent from the global
+     * sound toggle.
+     */
+    public boolean isOrderNotificationsEnabled(Player player) {
+        Objects.requireNonNull(player);
+
+        Byte stored = player.getPersistentDataContainer().get(
+                orderNotificationsKey,
+                PersistentDataType.BYTE
+        );
+
+        return stored == null || stored != 0;
+    }
+
+    public boolean toggleOrderNotifications(Player player) {
+        boolean enabled = !isOrderNotificationsEnabled(player);
+
+        player.getPersistentDataContainer().set(
+                orderNotificationsKey,
+                PersistentDataType.BYTE,
+                (byte) (enabled ? 1 : 0)
+        );
+
+        return enabled;
     }
 
     private Sound resolveSound(
