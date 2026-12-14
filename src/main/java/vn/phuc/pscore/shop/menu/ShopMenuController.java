@@ -18,6 +18,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.potion.PotionType;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.economy.EconomyService;
 import vn.phuc.pscore.economy.Money;
@@ -43,7 +45,7 @@ public final class ShopMenuController implements Listener {
     private static final int MAX_AMOUNT = 2304;
 
     private static final int[] CATEGORY_SLOTS = {
-            10, 12, 14, 16, 22
+            10, 11, 12, 13, 14
     };
 
     private static final int[] PRODUCT_SLOTS = {
@@ -59,6 +61,10 @@ public final class ShopMenuController implements Listener {
 
     private final Map<UUID, BlockState> pendingSigns =
             new ConcurrentHashMap<>();
+
+    /** Prevents repeated clicks from charging the same player twice. */
+    private final java.util.Set<UUID> purchasing =
+            ConcurrentHashMap.newKeySet();
 
     public ShopMenuController(
             ShopProductCatalog catalog,
@@ -252,17 +258,19 @@ public final class ShopMenuController implements Listener {
                     inventory,
                     holder,
                     slot,
-                    item(
-                            product.getMaterial(),
+                    productItem(
+                            product,
                             "§f" + product.getDisplayName(),
                             "§7Giá mua: §e"
                                     + MoneyFormatter.format(
                                             product.getBuyPrice()
                                     ),
-                            "§7Giá bán lại: §f"
-                                    + MoneyFormatter.format(
-                                            product.getSellPrice()
-                                    ),
+                            product.getSellPrice().isZero()
+                                    ? "§7Không hỗ trợ bán lại."
+                                    : "§7Giá bán lại: §f"
+                                            + MoneyFormatter.format(
+                                                    product.getSellPrice()
+                                            ),
                             "§aNhấn để chọn"
                     ),
                     ShopMenuHolder.Action.PRODUCT
@@ -361,8 +369,8 @@ public final class ShopMenuController implements Listener {
                 inventory,
                 holder,
                 13,
-                item(
-                        product.getMaterial(),
+                productItem(
+                        product,
                         "§f" + product.getDisplayName(),
                         "§7Đơn giá: §e"
                                 + MoneyFormatter.format(
@@ -416,90 +424,11 @@ public final class ShopMenuController implements Listener {
         put(inventory, holder, 26,
                 item(
                         Material.LIME_STAINED_GLASS_PANE,
-                        "§aTiếp tục",
-                        "§7Xem xác nhận mua"
+                        "§aMUA NGAY",
+                        "§7Thanh toán và nhận vật phẩm ngay lập tức.",
+                        "§7Không cần bước xác nhận thứ hai."
                 ),
                 ShopMenuHolder.Action.CONFIRM);
-
-        player.openInventory(inventory);
-    }
-
-    private void showConfirm(
-            Player player,
-            ShopMenuHolder previous
-    ) {
-        ShopProduct product = find(
-                previous.material(),
-                ShopCategory.valueOf(previous.category())
-        );
-
-        if (product == null) {
-            showCategories(player);
-            return;
-        }
-
-        ShopMenuHolder holder = new ShopMenuHolder(
-                player.getUniqueId(),
-                ShopMenuHolder.Screen.CONFIRM
-        );
-
-        copySelection(previous, holder);
-
-        Money cost = total(product, holder.amount());
-
-        Inventory inventory = createInventory(
-                holder,
-                "§8Xác nhận mua hàng"
-        );
-
-        fill(inventory);
-
-        put(
-                inventory,
-                holder,
-                13,
-                item(
-                        product.getMaterial(),
-                        "§f" + product.getDisplayName(),
-                        "§7Số lượng: §f" + holder.amount(),
-                        "§7Đơn giá: §e"
-                                + MoneyFormatter.format(
-                                        product.getBuyPrice()
-                                ),
-                        "§7Tổng: §6" + MoneyFormatter.format(cost),
-                        "§7Số dư: §f"
-                                + MoneyFormatter.format(
-                                        economy.getBalance(
-                                                player.getUniqueId()
-                                        )
-                                )
-                ),
-                null
-        );
-
-        put(
-                inventory,
-                holder,
-                11,
-                item(
-                        Material.LIME_STAINED_GLASS_PANE,
-                        "§aXÁC NHẬN MUA",
-                        "§7Thanh toán và nhận vật phẩm"
-                ),
-                ShopMenuHolder.Action.CONFIRM
-        );
-
-        put(
-                inventory,
-                holder,
-                15,
-                item(
-                        Material.RED_STAINED_GLASS_PANE,
-                        "§cHỦY",
-                        "§7Quay lại chọn số lượng"
-                ),
-                ShopMenuHolder.Action.CANCEL
-        );
 
         player.openInventory(inventory);
     }
@@ -554,20 +483,18 @@ public final class ShopMenuController implements Listener {
                     default -> 64;
                 };
 
-                holder.amount(holder.amount() + delta);
+                if (action == ShopMenuHolder.Action.PLUS_64) {
+                    // +64 is an exact preset, not an arithmetic increment.
+                    holder.amount(64);
+                } else {
+                    holder.amount(holder.amount() + delta);
+                }
                 showDetail(player, holder);
             }
 
             case SIGN -> openQuantitySign(player);
 
-            case CONFIRM -> {
-                if (holder.screen()
-                        == ShopMenuHolder.Screen.DETAIL) {
-                    showConfirm(player, holder);
-                } else {
-                    purchase(player, holder);
-                }
-            }
+            case CONFIRM -> purchase(player, holder);
 
             case CANCEL -> showDetail(player, holder);
 
@@ -580,6 +507,22 @@ public final class ShopMenuController implements Listener {
     }
 
     private void purchase(
+            Player player,
+            ShopMenuHolder holder
+    ) {
+        UUID playerId = player.getUniqueId();
+        if (!purchasing.add(playerId)) {
+            return;
+        }
+
+        try {
+            purchaseOnce(player, holder);
+        } finally {
+            purchasing.remove(playerId);
+        }
+    }
+
+    private void purchaseOnce(
             Player player,
             ShopMenuHolder holder
     ) {
@@ -621,7 +564,7 @@ public final class ShopMenuController implements Listener {
             return;
         }
 
-        if (maxFit(player, product.getMaterial()) < amount) {
+        if (maxFit(player, product) < amount) {
             player.sendMessage("§cTúi đồ không đủ chỗ trống.");
             showDetail(player, holder);
             return;
@@ -644,20 +587,7 @@ public final class ShopMenuController implements Listener {
 
             charged = true;
 
-            Map<Integer, ItemStack> leftovers =
-                    player.getInventory().addItem(
-                            new ItemStack(
-                                    product.getMaterial(),
-                                    amount
-                            )
-                    );
-
-            leftovers.values().forEach(stack ->
-                    player.getWorld().dropItemNaturally(
-                            player.getLocation(),
-                            stack
-                    )
-            );
+            addProductItems(player, product, amount);
 
             delivered = true;
 
@@ -1004,10 +934,11 @@ public final class ShopMenuController implements Listener {
 
     private int maxFit(
             Player player,
-            Material material
+            ShopProduct product
     ) {
         int free = 0;
-        ItemStack template = new ItemStack(material);
+        Material material = product.getMaterial();
+        ItemStack template = productStack(product, 1);
 
         for (ItemStack item
                 : player.getInventory().getStorageContents()) {
@@ -1024,6 +955,57 @@ public final class ShopMenuController implements Listener {
         }
 
         return Math.min(MAX_AMOUNT, free);
+    }
+
+    private ItemStack productItem(
+            ShopProduct product,
+            String name,
+            String... lore
+    ) {
+        ItemStack stack = productStack(product, 1);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(name);
+            meta.setLore(Arrays.asList(lore));
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    private ItemStack productStack(ShopProduct product, int amount) {
+        ItemStack stack = new ItemStack(product.getMaterial(), amount);
+        if (product.getMaterial() == Material.POTION) {
+            ItemMeta rawMeta = stack.getItemMeta();
+            if (rawMeta instanceof PotionMeta potionMeta) {
+                potionMeta.setBasePotionType(PotionType.FIRE_RESISTANCE);
+                stack.setItemMeta(potionMeta);
+            }
+        }
+        return stack;
+    }
+
+    private void addProductItems(
+            Player player,
+            ShopProduct product,
+            int amount
+    ) {
+        int remaining = amount;
+        int maxStack = Math.max(1, product.getMaterial().getMaxStackSize());
+
+        while (remaining > 0) {
+            int stackAmount = Math.min(maxStack, remaining);
+            ItemStack stack = productStack(product, stackAmount);
+            Map<Integer, ItemStack> leftovers =
+                    player.getInventory().addItem(stack);
+
+            leftovers.values().forEach(leftover ->
+                    player.getWorld().dropItemNaturally(
+                            player.getLocation(),
+                            leftover
+                    )
+            );
+            remaining -= stackAmount;
+        }
     }
 
     private Inventory createInventory(
@@ -1094,4 +1076,4 @@ public final class ShopMenuController implements Listener {
 
         return stack;
     }
-            }
+                    }
