@@ -72,6 +72,13 @@ public enum SoundCue {
             1.0f
     ),
 
+    TELEPORT_REQUEST(
+            "teleport-request",
+            "BLOCK_NOTE_BLOCK_PLING",
+            0.8f,
+            1.2f
+    ),
+
     RTP(
             "rtp",
             "ENTITY_ENDERMAN_TELEPORT",
