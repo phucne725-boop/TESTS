@@ -290,6 +290,21 @@ public final class SettingsMenuController
 
         put(
                 inventory,
+                21,
+                item(
+                        Material.CHEST,
+                        statusName(
+                                "Thông báo giao Order",
+                                plugin.getSoundService().isOrderNotificationsEnabled(player)
+                        ),
+                        "§7Nhận tin nhắn và âm thanh khi có người giao hàng",
+                        "§7cho đơn mua do bạn tạo.",
+                        "§eNhấn để bật/tắt."
+                )
+        );
+
+        put(
+                inventory,
                 22,
                 item(
                         Material.ZOMBIE_SPAWN_EGG,
@@ -620,6 +635,17 @@ public final class SettingsMenuController
                 openMain(player);
             }
 
+            case 21 -> {
+                boolean enabled =
+                        plugin.getSoundService().toggleOrderNotifications(player);
+                player.sendMessage(
+                        enabled
+                                ? "§aĐã bật thông báo giao Order."
+                                : "§eĐã tắt thông báo giao Order."
+                );
+                openMain(player);
+            }
+
             case 22 -> openSpawnEggs(player, 0);
 
             case 23 -> {
@@ -830,4 +856,4 @@ public final class SettingsMenuController
 
         plugin = null;
     }
-                                                                         }
+                        }
