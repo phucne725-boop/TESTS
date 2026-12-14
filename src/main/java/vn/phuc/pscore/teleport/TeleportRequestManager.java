@@ -9,6 +9,7 @@ import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.chat.ChatBlockAccess;
 import vn.phuc.pscore.settings.SettingsAccess;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -170,6 +171,8 @@ public final class TeleportRequestManager implements Listener {
             );
 
             if (started) {
+                plugin.getSoundService().play(requester, SoundCue.TELEPORT_REQUEST);
+                plugin.getSoundService().play(target, SoundCue.TELEPORT_REQUEST);
                 requester.sendMessage(
                         hereRequest
                                 ? "§a" + target.getName()
@@ -222,6 +225,9 @@ public final class TeleportRequestManager implements Listener {
         if (hereRequest) {
             incomingHereRequests.add(targetId);
         }
+
+        plugin.getSoundService().play(requester, SoundCue.TELEPORT_REQUEST);
+        plugin.getSoundService().play(target, SoundCue.TELEPORT_REQUEST);
 
         requester.sendMessage(
                 hereRequest
@@ -575,4 +581,4 @@ public final class TeleportRequestManager implements Listener {
         outgoing.clear();
         incomingHereRequests.clear();
     }
-                     }
+                }
