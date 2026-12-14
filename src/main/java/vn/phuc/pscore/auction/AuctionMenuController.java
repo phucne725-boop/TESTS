@@ -1145,6 +1145,27 @@ public final class AuctionMenuController implements Listener {
 
                 plugin.getSoundService().play(player, SoundCue.SUCCESS);
 
+                if (result.record() != null) {
+                    Player seller = Bukkit.getPlayer(result.record().sellerId());
+                    if (seller != null && seller.isOnline()
+                            && !seller.getUniqueId().equals(player.getUniqueId())) {
+                        seller.sendMessage("§6§lAUCTION ĐÃ BÁN");
+                        seller.sendMessage(
+                                "§a" + player.getName()
+                                        + " §7đã mua "
+                                        + result.record().itemAmount() + "x "
+                                        + result.record().itemType() + "."
+                        );
+                        seller.sendMessage(
+                                "§7Bạn nhận được: §e"
+                                        + AuctionMenuText.formatMoney(
+                                                result.record().price()
+                                        )
+                        );
+                        plugin.getSoundService().play(seller, SoundCue.AUCTION);
+                    }
+                }
+
             } else if (result.status() == AuctionPurchaseStatus.NEEDS_REVIEW
                     || result.status() == AuctionPurchaseStatus.PENDING) {
                 player.sendMessage(
@@ -1231,4 +1252,4 @@ public final class AuctionMenuController implements Listener {
             index++;
         }
     }
-            }
+                }
