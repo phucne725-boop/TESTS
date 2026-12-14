@@ -90,7 +90,7 @@ sounds:
 shop:
   buy-prices:
     DIAMOND_SWORD: 5000
-    HEAVY_CORE: 5000000
+    MACE: 10000000
 
 # Account authentication
 auth:
