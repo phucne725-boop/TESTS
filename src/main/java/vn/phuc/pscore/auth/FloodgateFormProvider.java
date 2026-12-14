@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auth;
 
 import org.bukkit.Bukkit;
@@ -149,7 +148,8 @@ public final class FloodgateFormProvider
                             playerId,
                             definition,
                             response,
-                            onSubmit
+                            onSubmit,
+                            onCancel
                     );
 
             Runnable closedHandler = () ->
@@ -195,40 +195,106 @@ public final class FloodgateFormProvider
             UUID playerId,
             AuthFormDefinition definition,
             Object response,
-            Consumer<AuthFormSubmission> onSubmit
+            Consumer<AuthFormSubmission> onSubmit,
+            Runnable onCancel
     ) {
         runOnMain(() -> {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player == null || !player.isOnline()) {
+                state.markClosed(playerId);
+                return;
+            }
+
+            AuthFormSubmission submission;
             try {
-                Player player = Bukkit.getPlayer(playerId);
-
-                if (player == null || !player.isOnline()) {
-                    return;
-                }
-
                 List<String> values = extractor.extract(
                         response,
                         definition.fields().size()
                 );
-
-                AuthFormSubmission submission =
-                        submissionFactory.create(
-                                playerId,
-                                definition,
-                                values
-                        );
-
+                submission = submissionFactory.create(
+                        playerId,
+                        definition,
+                        values
+                );
+            } catch (IllegalArgumentException exception) {
                 state.markClosed(playerId);
-                onSubmit.accept(submission);
-
-            } catch (Exception exception) {
+                handleInvalidResponse(
+                        player, definition, onSubmit, onCancel, exception
+                );
+                return;
+            } catch (ReflectiveOperationException exception) {
                 state.markClosed(playerId);
-
+                plugin.getLogger().warning(
+                        "Could not read Bedrock auth form response: "
+                                + exception.getClass().getSimpleName()
+                );
+                player.sendMessage("§cKhông đọc được nội dung biểu mẫu. Vui lòng nhập lại.");
+                reopen(player, definition, onSubmit, onCancel);
+                return;
+            } catch (RuntimeException exception) {
+                state.markClosed(playerId);
                 plugin.getLogger().warning(
                         "Could not process Bedrock auth form: "
-                                + exception.getMessage()
+                                + exception.getClass().getSimpleName()
                 );
+                player.sendMessage("§cCó lỗi khi đọc biểu mẫu đăng nhập. Vui lòng thử lại.");
+                reopen(player, definition, onSubmit, onCancel);
+                return;
             }
+
+            state.markClosed(playerId);
+            onSubmit.accept(submission);
         });
+    }
+
+    private void handleInvalidResponse(
+            Player player,
+            AuthFormDefinition definition,
+            Consumer<AuthFormSubmission> onSubmit,
+            Runnable onCancel,
+            IllegalArgumentException exception
+    ) {
+        String message = exception.getMessage();
+        AuthFormField invalidField = definition.fields().stream()
+                .filter(field -> message != null
+                        && message.contains(field.id()))
+                .findFirst()
+                .orElse(null);
+
+        if (invalidField == null) {
+            player.sendMessage("§cDữ liệu biểu mẫu không hợp lệ. Vui lòng nhập lại.");
+        } else if (invalidField.id().equals("password")) {
+            player.sendMessage("§cMật khẩu đang trống hoặc dài hơn "
+                    + invalidField.maxLength() + " ký tự. Vui lòng nhập lại.");
+        } else if (invalidField.id().equals("confirm")) {
+            player.sendMessage("§cVui lòng nhập mật khẩu xác nhận.");
+        } else if (invalidField.id().equals("current")) {
+            player.sendMessage("§cVui lòng nhập mật khẩu hiện tại.");
+        } else {
+            player.sendMessage("§cTrường " + invalidField.label() + " không hợp lệ. Vui lòng nhập lại.");
+        }
+        reopen(player, definition, onSubmit, onCancel);
+    }
+
+    private void reopen(
+            Player player,
+            AuthFormDefinition definition,
+            Consumer<AuthFormSubmission> onSubmit,
+            Runnable onCancel
+    ) {
+        if (player == null || !player.isOnline()) return;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!player.isOnline() || state.isOpen(player.getUniqueId())) return;
+            try {
+                open(player, definition, onSubmit, onCancel);
+            } catch (RuntimeException exception) {
+                plugin.getLogger().warning(
+                        "Could not reopen Bedrock auth form: "
+                                + exception.getClass().getSimpleName()
+                );
+                player.sendMessage("§cKhông thể mở lại biểu mẫu. Hãy thử đăng nhập lại.");
+            }
+        }, 1L);
     }
 
     private void runOnMain(Runnable task) {
@@ -249,4 +315,4 @@ public final class FloodgateFormProvider
     public void shutdown() {
         state.clear();
     }
-}
+                    }
