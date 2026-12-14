@@ -1,6 +1,7 @@
 package vn.phuc.pscore.shop;
 
 import org.bukkit.Material;
+import org.bukkit.configuration.file.FileConfiguration;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.sell.SellPriceCatalog;
 import vn.phuc.pscore.sell.SellPriceEntry;
@@ -15,18 +16,18 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
 
-/** Creates Shop products from enabled entries in sell-prices.yml/database. */
+/** Creates Shop products from sell prices plus explicit Shop-only prices. */
 public final class ShopProductCatalog {
 
     private static final List<Material> PVP_ORDER = List.of(
-            Material.OBSIDIAN,
-            Material.END_CRYSTAL,
-            Material.RESPAWN_ANCHOR,
-            Material.GLOWSTONE,
+            Material.DIAMOND_SWORD,
+            Material.MACE,
+            Material.WIND_CHARGE,
             Material.GOLDEN_APPLE,
             Material.ENDER_PEARL,
             Material.TOTEM_OF_UNDYING,
             Material.SHIELD,
+            Material.POTION,
             Material.EXPERIENCE_BOTTLE
     );
 
@@ -42,7 +43,6 @@ public final class ShopProductCatalog {
             Material.GLOWSTONE
     );
 
-    // Food contains fish and light foods, not beef or chicken.
     private static final List<Material> FOOD_ORDER = List.of(
             Material.BAKED_POTATO,
             Material.SWEET_BERRIES,
@@ -68,13 +68,15 @@ public final class ShopProductCatalog {
     );
 
     private final SellPriceCatalog sellPrices;
+    private final FileConfiguration config;
     private final ShopPricingPolicy pricing = new ShopPricingPolicy();
 
-    public ShopProductCatalog(SellPriceCatalog sellPrices) {
-        this.sellPrices = Objects.requireNonNull(
-                sellPrices,
-                "sellPrices"
-        );
+    public ShopProductCatalog(
+            SellPriceCatalog sellPrices,
+            FileConfiguration config
+    ) {
+        this.sellPrices = Objects.requireNonNull(sellPrices, "sellPrices");
+        this.config = Objects.requireNonNull(config, "config");
     }
 
     public List<ShopProduct> get(ShopCategory category) {
@@ -85,9 +87,8 @@ public final class ShopProductCatalog {
         }
 
         Map<Material, SellPriceEntry> configured = configuredPrices();
-
         List<Material> order = switch (category) {
-            case PVP_CRYSTAL -> PVP_ORDER;
+            case MACE_SWORD_PVP -> PVP_ORDER;
             case NETHER -> NETHER_ORDER;
             case FOOD -> FOOD_ORDER;
             case END -> END_ORDER;
@@ -106,17 +107,12 @@ public final class ShopProductCatalog {
             }
         }
 
-        products.sort(
-                Comparator.comparing(ShopProduct::getDisplayName)
-        );
-
+        products.sort(Comparator.comparing(ShopProduct::getDisplayName));
         return List.copyOf(products);
     }
 
     private Map<Material, SellPriceEntry> configuredPrices() {
-        Map<Material, SellPriceEntry> result =
-                new EnumMap<>(Material.class);
-
+        Map<Material, SellPriceEntry> result = new EnumMap<>(Material.class);
         Collection<SellPriceEntry> entries = sellPrices.getAll();
 
         for (SellPriceEntry entry : entries) {
@@ -137,9 +133,20 @@ public final class ShopProductCatalog {
 
         for (Material material : order) {
             SellPriceEntry entry = configured.get(material);
+            Money override = buyPriceOverride(material);
 
             if (entry != null) {
-                products.add(create(entry, category));
+                products.add(create(entry, category, override));
+            } else if (override != null) {
+                products.add(new ShopProduct(
+                        material.name(),
+                        category,
+                        material,
+                        niceName(material),
+                        Money.ZERO,
+                        override,
+                        pricing
+                ));
             }
         }
 
@@ -148,36 +155,43 @@ public final class ShopProductCatalog {
 
     private ShopProduct create(
             SellPriceEntry entry,
-            ShopCategory category
+            ShopCategory category,
+            Money buyPriceOverride
     ) {
         Material material = entry.getMaterial();
-        Money sellPrice = entry.getUnitPrice();
 
         return new ShopProduct(
                 material.name(),
                 category,
                 material,
                 niceName(material),
-                sellPrice,
+                entry.getUnitPrice(),
+                buyPriceOverride,
                 pricing
         );
     }
 
-    private String niceName(Material material) {
-        StringJoiner joiner = new StringJoiner(" ");
-
-        for (String word : material.name()
-                .toLowerCase(Locale.ROOT)
-                .split("_")) {
-
-            if (!word.isEmpty()) {
-                joiner.add(
-                        Character.toUpperCase(word.charAt(0))
-                                + word.substring(1)
-                );
-            }
+    private Money buyPriceOverride(Material material) {
+        String path = "shop.buy-prices." + material.name();
+        if (!config.contains(path)) {
+            return null;
         }
 
+        long amount = config.getLong(path, 0L);
+        return amount > 0 ? Money.of(amount) : null;
+    }
+
+    private String niceName(Material material) {
+        if (material == Material.POTION) {
+            return "Fire Resistance Potion";
+        }
+
+        StringJoiner joiner = new StringJoiner(" ");
+        for (String word : material.name().toLowerCase(Locale.ROOT).split("_")) {
+            if (!word.isEmpty()) {
+                joiner.add(Character.toUpperCase(word.charAt(0)) + word.substring(1));
+            }
+        }
         return joiner.toString();
     }
-                    }
+                           }
