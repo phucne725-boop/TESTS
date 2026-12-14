@@ -24,7 +24,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.TeleportSettingsMigrationV15",
             "vn.phuc.pscore.database.InteractionBountyMigrationV16",
             "vn.phuc.pscore.database.CommunicationSettingsMigrationV17",
-            "vn.phuc.pscore.database.BanMigrationV18"
+            "vn.phuc.pscore.database.BanMigrationV18",
+            "vn.phuc.pscore.database.DuelMigrationV19"
     );
 
     private final PSCore plugin;
@@ -214,4 +215,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-                }
+            }
