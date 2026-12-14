@@ -77,10 +77,20 @@ sounds:
     failure: "ENTITY_VILLAGER_NO"
     home: "ENTITY_ENDERMAN_TELEPORT"
     teleport: "ENTITY_ENDERMAN_TELEPORT"
+    teleport-request: "BLOCK_NOTE_BLOCK_PLING"
+    order-delivery: "ENTITY_PLAYER_LEVELUP"
+    auction: "BLOCK_NOTE_BLOCK_PLING"
     rtp: "ENTITY_ENDERMAN_TELEPORT"
     teleport-countdown: "BLOCK_NOTE_BLOCK_HAT"
     combat-start: "ENTITY_EXPERIENCE_ORB_PICKUP"
     combat-end: "BLOCK_NOTE_BLOCK_PLING"
+
+# Shop-only purchase prices override the sell-price + 10% formula.
+# These overrides do not change /sell prices.
+shop:
+  buy-prices:
+    DIAMOND_SWORD: 5000
+    HEAVY_CORE: 5000000
 
 # Account authentication
 auth:
@@ -146,8 +156,9 @@ features:
     - vn.phuc.pscore.history.HistoryTrackingListener
     - vn.phuc.pscore.help.HelpMenuController
     - vn.phuc.pscore.command.SeedVisibilityModule
-    
+
     - vn.phuc.pscore.auction.AuctionFeatureModule
     - vn.phuc.pscore.auction.order.OrderFeatureModule
     - vn.phuc.pscore.tool.SpecialToolFeatureModule
     - vn.phuc.pscore.auth.AuthFeatureModule
+    - vn.phuc.pscore.duel.DuelFeatureModule
