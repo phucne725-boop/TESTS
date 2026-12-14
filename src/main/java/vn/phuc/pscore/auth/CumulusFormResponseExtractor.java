@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auth;
 
 import java.lang.reflect.Method;
@@ -42,13 +41,18 @@ public final class CumulusFormResponseExtractor {
                     "asInput"
             );
 
-            if (!(value instanceof String text)) {
+            if (value == null) {
+                // Cumulus may return null for an empty optional-style input.
+                // Preserve the field position; the submission factory will
+                // reject it as an empty required password without skipping it.
+                values.add("");
+            } else if (value instanceof String text) {
+                values.add(text);
+            } else {
                 throw new IllegalArgumentException(
                         "Invalid text input at index " + i
                 );
             }
-
-            values.add(text);
         }
 
         return List.copyOf(values);
