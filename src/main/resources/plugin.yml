@@ -34,8 +34,8 @@ commands:
     usage: "/shop"
 
   duel:
-    description: Mời người chơi tham gia Duel.
-    usage: "/duel <người chơi> <desert|plains> <round thắng 1-10> <drop|money> [tiền cược]"
+    description: Mở menu Duel để thách đấu người chơi.
+    usage: "/duel"
 
   leavefight:
     description: Đầu hàng trận Duel hiện tại.
