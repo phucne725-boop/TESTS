@@ -5,9 +5,7 @@ import org.bukkit.command.PluginCommand;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
 
-/**
- * Enables persistent bans, unbans and Anti-Cheat evidence tracking.
- */
+/** Enables persistent bans, unbans and the /sus staff review system. */
 public final class ModerationFeatureModule
         implements PSCore.FeatureModule {
 
@@ -44,12 +42,10 @@ public final class ModerationFeatureModule
                 "ban"
         );
 
-        banCommand.setExecutor(
-                (sender, command, label, args) -> {
-                    banExecutor.execute(sender, args);
-                    return true;
-                }
-        );
+        banCommand.setExecutor((sender, command, label, args) -> {
+            banExecutor.execute(sender, args);
+            return true;
+        });
 
         banCommand.setTabCompleter(
                 (sender, command, alias, args) ->
@@ -70,7 +66,7 @@ public final class ModerationFeatureModule
         unbanCommand.setTabCompleter(unbanExecutor);
 
         SuspectService suspectService =
-                new SuspectService(plugin);
+                new SuspectService(plugin, banService);
 
         suspectDetector =
                 new SuspectDetectionListener(suspectService);
@@ -121,13 +117,11 @@ public final class ModerationFeatureModule
             PSCore plugin,
             String name
     ) {
-        PluginCommand command =
-                plugin.getCommand(name);
+        PluginCommand command = plugin.getCommand(name);
 
         if (command == null) {
             throw new IllegalStateException(
-                    "Command '" + name
-                            + "' is missing from plugin.yml."
+                    "Command '" + name + "' is missing from plugin.yml."
             );
         }
 
