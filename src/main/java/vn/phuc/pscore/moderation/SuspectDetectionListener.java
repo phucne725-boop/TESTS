@@ -25,24 +25,44 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** Conservative heuristics for movement, flight, mining and melee reach. */
+/**
+ * Conservative heuristics for movement, flight, mining and melee reach.
+ */
 public final class SuspectDetectionListener implements Listener {
 
     private final SuspectService suspects;
 
-    private final Map<UUID, MovementSample> movement = new HashMap<>();
-    private final Map<UUID, Deque<Long>> mining = new HashMap<>();
-    private final Map<UUID, Integer> reachViolations = new HashMap<>();
-    private final Map<UUID, Long> hoverSince = new HashMap<>();
-    private final Map<UUID, Long> lastHoverReport = new HashMap<>();
+    private final Map<UUID, MovementSample> movement =
+            new HashMap<>();
+
+    private final Map<UUID, Deque<Long>> mining =
+            new HashMap<>();
+
+    private final Map<UUID, Integer> reachViolations =
+            new HashMap<>();
+
+    private final Map<UUID, Long> hoverSince =
+            new HashMap<>();
+
+    private final Map<UUID, Long> lastHoverReport =
+            new HashMap<>();
 
     public SuspectDetectionListener(SuspectService suspects) {
         this.suspects = suspects;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(
+            priority = EventPriority.MONITOR,
+            ignoreCancelled = true
+    )
     public void onMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();
+
+        if (suspects.isExempt(player)) {
+            resetMovement(player.getUniqueId());
+            return;
+        }
+
         Location from = event.getFrom();
         Location to = event.getTo();
 
@@ -59,7 +79,9 @@ public final class SuspectDetectionListener implements Listener {
         }
 
         long now = System.nanoTime();
-        MovementSample previous = movement.get(player.getUniqueId());
+
+        MovementSample previous =
+                movement.get(player.getUniqueId());
 
         if (previous == null) {
             movement.put(
@@ -69,24 +91,38 @@ public final class SuspectDetectionListener implements Listener {
             return;
         }
 
-        long elapsedNanos = now - previous.sampledAtNanos;
+        long elapsedNanos =
+                now - previous.sampledAtNanos;
 
         if (elapsedNanos >= 100_000_000L) {
-            double distance = horizontalDistance(previous.location, to);
-            double seconds = elapsedNanos / 1_000_000_000.0;
-            double speed = seconds <= 0 ? 0 : distance / seconds;
-            double threshold = adjustedSpeedThreshold(player);
+            double distance =
+                    horizontalDistance(previous.location, to);
+
+            double seconds =
+                    elapsedNanos / 1_000_000_000.0;
+
+            double speed =
+                    seconds <= 0 ? 0 : distance / seconds;
+
+            double threshold =
+                    adjustedSpeedThreshold(player);
 
             if (speed > threshold) {
                 previous.speedViolations++;
             } else {
                 previous.speedViolations =
-                        Math.max(0, previous.speedViolations - 1);
+                        Math.max(
+                                0,
+                                previous.speedViolations - 1
+                        );
             }
 
             int required = Math.max(
                     2,
-                    suspects.getInt("sus.detection.speed.violations-to-flag", 4)
+                    suspects.getInt(
+                            "sus.detection.speed.violations-to-flag",
+                            4
+                    )
             );
 
             if (previous.speedViolations >= required) {
@@ -111,14 +147,22 @@ public final class SuspectDetectionListener implements Listener {
         detectHover(player, from, to);
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(
+            priority = EventPriority.HIGHEST,
+            ignoreCancelled = true
+    )
     public void onIllegalFlight(PlayerToggleFlightEvent event) {
         Player player = event.getPlayer();
+
+        if (suspects.isExempt(player)) {
+            return;
+        }
 
         if (event.isFlying()
                 && player.getGameMode() != GameMode.CREATIVE
                 && player.getGameMode() != GameMode.SPECTATOR
                 && !player.getAllowFlight()) {
+
             event.setCancelled(true);
 
             suspects.report(
@@ -130,9 +174,16 @@ public final class SuspectDetectionListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(
+            priority = EventPriority.MONITOR,
+            ignoreCancelled = true
+    )
     public void onBlockBreak(BlockBreakEvent event) {
         Player player = event.getPlayer();
+
+        if (suspects.isExempt(player)) {
+            return;
+        }
 
         if (player.getGameMode() != GameMode.SURVIVAL
                 && player.getGameMode() != GameMode.ADVENTURE) {
@@ -142,11 +193,12 @@ public final class SuspectDetectionListener implements Listener {
         if (SpecialToolExpiryGuard.isSpecialTool(
                 player.getInventory().getItemInMainHand()
         )) {
-            // The 3x3 PS-SMP pickaxes legitimately break several blocks per swing.
+            // PS-SMP special pickaxes can legitimately break several blocks.
             return;
         }
 
         Material material = event.getBlock().getType();
+
         double hardness;
 
         try {
@@ -171,7 +223,8 @@ public final class SuspectDetectionListener implements Listener {
 
         times.addLast(now);
 
-        while (!times.isEmpty() && now - times.peekFirst() > 2_000L) {
+        while (!times.isEmpty()
+                && now - times.peekFirst() > 2_000L) {
             times.removeFirst();
         }
 
@@ -187,7 +240,8 @@ public final class SuspectDetectionListener implements Listener {
             suspects.report(
                     player,
                     "Đào block quá nhanh",
-                    times.size() + " block có độ cứng cao trong 2 giây",
+                    times.size()
+                            + " block có độ cứng cao trong 2 giây",
                     4
             );
 
@@ -195,9 +249,13 @@ public final class SuspectDetectionListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(
+            priority = EventPriority.MONITOR,
+            ignoreCancelled = true
+    )
     public void onMeleeReach(EntityDamageByEntityEvent event) {
-        if (!(event.getDamager() instanceof Player attacker)) {
+        if (!(event.getDamager() instanceof Player attacker)
+                || suspects.isExempt(attacker)) {
             return;
         }
 
@@ -218,7 +276,10 @@ public final class SuspectDetectionListener implements Listener {
             distance = attacker.getEyeLocation().distance(
                     target.getLocation().add(
                             0,
-                            Math.min(1.0, target.getHeight() * 0.5),
+                            Math.min(
+                                    1.0,
+                                    target.getHeight() * 0.5
+                            ),
                             0
                     )
             );
@@ -258,7 +319,10 @@ public final class SuspectDetectionListener implements Listener {
                         4
                 );
 
-                reachViolations.put(attacker.getUniqueId(), 0);
+                reachViolations.put(
+                        attacker.getUniqueId(),
+                        0
+                );
             }
         } else {
             reachViolations.computeIfPresent(
@@ -301,7 +365,9 @@ public final class SuspectDetectionListener implements Listener {
             return false;
         }
 
-        Material feet = player.getLocation().getBlock().getType();
+        Material feet =
+                player.getLocation().getBlock().getType();
+
         return !isClimbable(feet);
     }
 
@@ -320,7 +386,8 @@ public final class SuspectDetectionListener implements Listener {
                 12.0
         );
 
-        PotionEffect speed = player.getPotionEffect(PotionEffectType.SPEED);
+        PotionEffect speed =
+                player.getPotionEffect(PotionEffectType.SPEED);
 
         if (speed != null) {
             threshold += (speed.getAmplifier() + 1) * 1.5;
@@ -342,18 +409,25 @@ public final class SuspectDetectionListener implements Listener {
 
         Vector velocity = player.getVelocity();
 
-        boolean hovering = !player.isOnGround()
-                && !player.isFlying()
-                && !player.isGliding()
-                && !player.isInsideVehicle()
-                && !player.isSwimming()
-                && !player.isInWater()
-                && !player.hasPotionEffect(PotionEffectType.LEVITATION)
-                && !player.hasPotionEffect(PotionEffectType.SLOW_FALLING)
-                && !player.isInLava()
-                && !isClimbable(player.getLocation().getBlock().getType())
-                && Math.abs(velocity.getY()) < 0.025
-                && Math.abs(to.getY() - from.getY()) < 0.03;
+        boolean hovering =
+                !player.isOnGround()
+                        && !player.isFlying()
+                        && !player.isGliding()
+                        && !player.isInsideVehicle()
+                        && !player.isSwimming()
+                        && !player.isInWater()
+                        && !player.hasPotionEffect(
+                                PotionEffectType.LEVITATION
+                        )
+                        && !player.hasPotionEffect(
+                                PotionEffectType.SLOW_FALLING
+                        )
+                        && !player.isInLava()
+                        && !isClimbable(
+                                player.getLocation().getBlock().getType()
+                        )
+                        && Math.abs(velocity.getY()) < 0.025
+                        && Math.abs(to.getY() - from.getY()) < 0.03;
 
         UUID id = player.getUniqueId();
 
@@ -363,17 +437,25 @@ public final class SuspectDetectionListener implements Listener {
         }
 
         long now = System.currentTimeMillis();
-        long started = hoverSince.computeIfAbsent(id, ignored -> now);
 
-        long requiredMillis = (long) (
-                suspects.getDouble("sus.detection.hover.seconds", 3.5)
-                        * 1_000.0
+        long started = hoverSince.computeIfAbsent(
+                id,
+                ignored -> now
         );
 
-        long lastReport = lastHoverReport.getOrDefault(id, 0L);
+        long requiredMillis = (long) (
+                suspects.getDouble(
+                        "sus.detection.hover.seconds",
+                        3.5
+                ) * 1_000.0
+        );
+
+        long lastReport =
+                lastHoverReport.getOrDefault(id, 0L);
 
         if (now - started >= requiredMillis
                 && now - lastReport >= 10_000L) {
+
             suspects.report(
                     player,
                     "Bay/lơ lửng bất thường",
@@ -415,4 +497,4 @@ public final class SuspectDetectionListener implements Listener {
             this.sampledAtNanos = sampledAtNanos;
         }
     }
-              }
+                    }
