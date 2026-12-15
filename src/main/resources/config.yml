@@ -60,8 +60,8 @@ security:
   max-input-length: 64
   max-transaction-retries: 3
 
-# PS-SMP chỉ có đúng một Owner/OP.
-# Batch 2 sẽ chuyển phần quản lý sang owner.yml.
+# Legacy Owner UUID. Chỉ được dùng để chuyển dữ liệu sang owner.yml
+# khi owner.yml chưa tồn tại. Sau đó owner.yml là nguồn chính thức.
 owner:
   uuid: ""
 
@@ -107,9 +107,17 @@ auth-lobby:
   platform-radius: 4
   timeout-seconds: 120
 
-# Anti-Cheat and /sus evidence tracking
 sus:
   enabled: true
+
+  auto-ban:
+    enabled: true
+    # Chỉ tự ban khi đạt đồng thời cả 3 điều kiện dưới đây.
+    minimum-score: 30
+    minimum-distinct-checks: 3
+    minimum-evidence: 8
+    # 0 = vĩnh viễn; nên cân nhắc kiểm tra log khi tinh chỉnh ngưỡng.
+    duration-hours: 0
 
   detection:
     speed:
@@ -128,19 +136,19 @@ sus:
       violations-to-flag: 2
 
     autoclicker:
-      # Số lần vung tay tối thiểu trong 1 giây để ghi nhận nghi vấn.
+      # Chỉ ghi nhận khi số lần vung tay vượt ngưỡng trong cửa sổ 1 giây.
       swings-per-second: 24
 
     scaffold:
-      # Số lần đặt block gần chân khi đang trên không trong 5 giây.
+      # Số lần đặt block gần chân khi đang trên không trong cửa sổ 5 giây.
       placements-per-window: 7
 
     xray:
-      # Chỉ ghi nhận khi đủ số lượng quặng trong cửa sổ 10 phút.
-      minimum-ores: 10
-
-      # Tỷ lệ quặng bị che khuất tối thiểu để ghi nhận nghi vấn.
-      hidden-ratio: 0.85
+      # So sánh quặng với địa hình đã đào trong cửa sổ 10 phút.
+      # Chỉ là tín hiệu nghi vấn; không tự kết luận X-ray.
+      minimum-ores: 8
+      minimum-blocks: 40
+      ore-ratio: 0.18
 
 features:
   modules:
