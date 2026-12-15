@@ -56,6 +56,12 @@ settings:
   # Tối thiểu 8, tối đa 256 block.
   mob-spawn-radius: 64
 
+# Starter Kit armor trim. The selected pattern/material are applied to all iron armor pieces.
+kit:
+  armor-trim:
+    pattern: "sentry"
+    material: "amethyst"
+
 security:
   max-input-length: 64
   max-transaction-retries: 3
@@ -148,6 +154,7 @@ features:
     - vn.phuc.pscore.moderation.ModerationFeatureModule
 
     - vn.phuc.pscore.settings.SettingsMenuController
+    - vn.phuc.pscore.settings.DuelInviteSettingsFeatureModule
     - vn.phuc.pscore.settings.PaySettingsFeatureModule
     - vn.phuc.pscore.settings.CommunicationSettingsFeatureModule
     - vn.phuc.pscore.chat.ChatBlockFeatureModule
@@ -162,3 +169,5 @@ features:
     - vn.phuc.pscore.tool.SpecialToolFeatureModule
     - vn.phuc.pscore.auth.AuthFeatureModule
     - vn.phuc.pscore.duel.DuelFeatureModule
+    - vn.phuc.pscore.kit.KitFeatureModule
+    - vn.phuc.pscore.kit.EndCrystalProtectionModule
