@@ -2,6 +2,7 @@ package vn.phuc.pscore.moderation;
 
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.staff.OwnerIdentityService;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,14 +14,21 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Tracks evidence without automatically punishing suspected players. */
+/**
+ * Tracks evidence without automatically punishing suspected players.
+ */
 public final class SuspectService {
 
-    public static final long DISMISS_MILLIS = 10L * 60L * 1_000L;
+    public static final long DISMISS_MILLIS =
+            10L * 60L * 1_000L;
 
     private final PSCore plugin;
-    private final Map<UUID, SuspectEntry> suspects = new LinkedHashMap<>();
-    private final Map<UUID, DismissedSuspect> dismissed = new HashMap<>();
+
+    private final Map<UUID, SuspectEntry> suspects =
+            new LinkedHashMap<>();
+
+    private final Map<UUID, DismissedSuspect> dismissed =
+            new HashMap<>();
 
     private boolean enabled;
 
@@ -29,10 +37,17 @@ public final class SuspectService {
         reload();
     }
 
-    /** Reloads detection settings and immediately restores hidden suspects. */
+    /**
+     * Reloads detection settings and immediately restores hidden suspects.
+     */
     public void reload() {
         plugin.reloadConfig();
-        enabled = plugin.getConfig().getBoolean("sus.enabled", true);
+
+        enabled = plugin.getConfig().getBoolean(
+                "sus.enabled",
+                true
+        );
+
         restoreAllDismissed();
     }
 
@@ -40,14 +55,40 @@ public final class SuspectService {
         return enabled;
     }
 
-    public double getDouble(String path, double fallback) {
+    /**
+     * Only the designated Owner UUID is exempt.
+     *
+     * Admin, Helper, Media, Donator, System, OP and other
+     * permission holders are still monitored.
+     */
+    public boolean isExempt(Player player) {
+        if (player == null) {
+            return true;
+        }
+
+        UUID ownerUuid = OwnerIdentityService.getOwnerUuid();
+
+        return ownerUuid != null
+                && ownerUuid.equals(player.getUniqueId());
+    }
+
+    public double getDouble(
+            String path,
+            double fallback
+    ) {
         return plugin.getConfig().getDouble(path, fallback);
     }
 
-    public int getInt(String path, int fallback) {
+    public int getInt(
+            String path,
+            int fallback
+    ) {
         return plugin.getConfig().getInt(path, fallback);
     }
 
+    /**
+     * Adds evidence to /sus.
+     */
     public void report(
             Player player,
             String reason,
@@ -57,18 +98,20 @@ public final class SuspectService {
         if (!enabled
                 || player == null
                 || !player.isOnline()
-                || player.hasPermission("pscore.sus.bypass")) {
+                || isExempt(player)) {
             return;
         }
 
         restoreExpiredDismissals();
 
         UUID playerId = player.getUniqueId();
+
         if (dismissed.containsKey(playerId)) {
             return;
         }
 
         long now = System.currentTimeMillis();
+
         SuspectEntry entry = suspects.computeIfAbsent(
                 playerId,
                 ignored -> new SuspectEntry(
@@ -92,13 +135,17 @@ public final class SuspectService {
     public List<SuspectEntry> getSuspects() {
         restoreExpiredDismissals();
 
-        List<SuspectEntry> result = new ArrayList<>(suspects.values());
+        List<SuspectEntry> result =
+                new ArrayList<>(suspects.values());
+
         result.sort(
-                Comparator.comparingInt(SuspectEntry::score).reversed()
-                        .thenComparing(
-                                Comparator.comparingLong(SuspectEntry::lastDetectedAt)
-                                        .reversed()
-                        )
+                Comparator.comparingInt(
+                        SuspectEntry::score
+                ).reversed().thenComparing(
+                        Comparator.comparingLong(
+                                SuspectEntry::lastDetectedAt
+                        ).reversed()
+                )
         );
 
         return List.copyOf(result);
@@ -106,7 +153,10 @@ public final class SuspectService {
 
     public SuspectEntry find(UUID playerId) {
         restoreExpiredDismissals();
-        return playerId == null ? null : suspects.get(playerId);
+
+        return playerId == null
+                ? null
+                : suspects.get(playerId);
     }
 
     public boolean dismiss(UUID playerId) {
@@ -115,6 +165,7 @@ public final class SuspectService {
         }
 
         SuspectEntry entry = suspects.remove(playerId);
+
         if (entry == null) {
             return false;
         }
@@ -123,13 +174,17 @@ public final class SuspectService {
                 playerId,
                 new DismissedSuspect(
                         entry,
-                        System.currentTimeMillis() + DISMISS_MILLIS
+                        System.currentTimeMillis()
+                                + DISMISS_MILLIS
                 )
         );
+
         return true;
     }
 
-    /** Kept for the detection listener; expired entries are restored, not discarded. */
+    /**
+     * Expired hidden suspects are restored, not discarded.
+     */
     public void removeOfflineDismissals() {
         restoreExpiredDismissals();
     }
@@ -141,28 +196,45 @@ public final class SuspectService {
 
     private void restoreExpiredDismissals() {
         long now = System.currentTimeMillis();
+
         Iterator<Map.Entry<UUID, DismissedSuspect>> iterator =
                 dismissed.entrySet().iterator();
 
         while (iterator.hasNext()) {
-            Map.Entry<UUID, DismissedSuspect> item = iterator.next();
+            Map.Entry<UUID, DismissedSuspect> item =
+                    iterator.next();
+
             DismissedSuspect hidden = item.getValue();
+
             if (hidden.expiresAtMillis() > now) {
                 continue;
             }
 
-            suspects.putIfAbsent(item.getKey(), hidden.entry());
+            suspects.putIfAbsent(
+                    item.getKey(),
+                    hidden.entry()
+            );
+
             iterator.remove();
         }
     }
 
     private void restoreAllDismissed() {
-        for (Map.Entry<UUID, DismissedSuspect> item : dismissed.entrySet()) {
-            suspects.putIfAbsent(item.getKey(), item.getValue().entry());
+        for (Map.Entry<UUID, DismissedSuspect> item
+                : dismissed.entrySet()) {
+
+            suspects.putIfAbsent(
+                    item.getKey(),
+                    item.getValue().entry()
+            );
         }
+
         dismissed.clear();
     }
 
-    private record DismissedSuspect(SuspectEntry entry, long expiresAtMillis) {
+    private record DismissedSuspect(
+            SuspectEntry entry,
+            long expiresAtMillis
+    ) {
     }
 }
