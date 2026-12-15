@@ -33,17 +33,17 @@ commands:
     description: Mở cửa hàng máy chủ.
     usage: "/shop"
 
+  kit:
+    description: Mở Starter Kit và nhận từng vật phẩm trong chu kỳ 24 giờ.
+    usage: "/kit"
+
   duel:
     description: Mở menu Duel để thách đấu người chơi.
-    usage: "/duel"
+    usage: "/duel [người chơi|accept|deny]"
 
   leavefight:
-    description: Đầu hàng trận Duel hiện tại.
+    description: Đầu hàng khi đang Duel hoặc rời đấu trường sau trận.
     usage: "/leavefight"
-
-  leave:
-    description: Rời đấu trường sau Duel Drop.
-    usage: "/leave"
 
   sell:
     description: Mở menu bán vật phẩm.
