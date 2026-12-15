@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** In-memory evidence summary shown in /sus. */
+/** Aggregated, persisted Anti-Cheat evidence for one player. */
 public final class SuspectEntry {
 
     private final UUID playerId;
@@ -16,6 +16,7 @@ public final class SuspectEntry {
 
     private long lastDetectedAt;
     private int score;
+    private int evidenceCount;
 
     private final LinkedHashMap<String, String> reasons =
             new LinkedHashMap<>();
@@ -45,6 +46,8 @@ public final class SuspectEntry {
         this.worldName = worldName;
         this.lastDetectedAt = detectedAt;
 
+        this.evidenceCount++;
+
         this.score = Math.min(
                 100,
                 score + Math.max(1, weight)
@@ -54,6 +57,12 @@ public final class SuspectEntry {
                 reason,
                 detail == null ? "" : detail
         );
+
+        while (reasons.size() > 30) {
+            reasons.remove(
+                    reasons.keySet().iterator().next()
+            );
+        }
     }
 
     public UUID playerId() {
@@ -78,6 +87,14 @@ public final class SuspectEntry {
 
     public int score() {
         return score;
+    }
+
+    public int evidenceCount() {
+        return evidenceCount;
+    }
+
+    public int distinctChecks() {
+        return reasons.size();
     }
 
     public Map<String, String> reasons() {
