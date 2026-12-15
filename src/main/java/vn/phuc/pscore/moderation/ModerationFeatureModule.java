@@ -5,11 +5,14 @@ import org.bukkit.command.PluginCommand;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
 
-/** Enables persistent bans, unbans and the /sus staff review system. */
+/**
+ * Enables persistent bans, unbans and Anti-Cheat evidence tracking.
+ */
 public final class ModerationFeatureModule
         implements PSCore.FeatureModule {
 
     private SuspectDetectionListener suspectDetector;
+    private AdvancedAntiCheatListener advancedDetector;
 
     @Override
     public void enable(PSCore plugin) {
@@ -17,7 +20,9 @@ public final class ModerationFeatureModule
                 plugin.requireFeature(RoleDisplayService.class);
 
         PlayerBanRepository repository =
-                new PlayerBanRepository(plugin.getDatabaseManager());
+                new PlayerBanRepository(
+                        plugin.getDatabaseManager()
+                );
 
         BanService banService = new BanService(
                 plugin,
@@ -39,10 +44,12 @@ public final class ModerationFeatureModule
                 "ban"
         );
 
-        banCommand.setExecutor((sender, command, label, args) -> {
-            banExecutor.execute(sender, args);
-            return true;
-        });
+        banCommand.setExecutor(
+                (sender, command, label, args) -> {
+                    banExecutor.execute(sender, args);
+                    return true;
+                }
+        );
 
         banCommand.setTabCompleter(
                 (sender, command, alias, args) ->
@@ -68,6 +75,9 @@ public final class ModerationFeatureModule
         suspectDetector =
                 new SuspectDetectionListener(suspectService);
 
+        advancedDetector =
+                new AdvancedAntiCheatListener(suspectService);
+
         SuspectMenuController suspectMenu =
                 new SuspectMenuController(
                         plugin,
@@ -77,6 +87,11 @@ public final class ModerationFeatureModule
 
         Bukkit.getPluginManager().registerEvents(
                 suspectDetector,
+                plugin
+        );
+
+        Bukkit.getPluginManager().registerEvents(
+                advancedDetector,
                 plugin
         );
 
@@ -106,11 +121,13 @@ public final class ModerationFeatureModule
             PSCore plugin,
             String name
     ) {
-        PluginCommand command = plugin.getCommand(name);
+        PluginCommand command =
+                plugin.getCommand(name);
 
         if (command == null) {
             throw new IllegalStateException(
-                    "Command '" + name + "' is missing from plugin.yml."
+                    "Command '" + name
+                            + "' is missing from plugin.yml."
             );
         }
 
@@ -122,6 +139,11 @@ public final class ModerationFeatureModule
         if (suspectDetector != null) {
             suspectDetector.resetSamples();
             suspectDetector = null;
+        }
+
+        if (advancedDetector != null) {
+            advancedDetector.resetSamples();
+            advancedDetector = null;
         }
     }
         }
