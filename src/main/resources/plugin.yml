@@ -17,6 +17,12 @@ commands:
     description: Kích hoạt Owner lần đầu bằng mã một lần.
     usage: "/code <mã>"
 
+  kit:
+    description: Nhận bộ trang bị khởi đầu PS-SMP
+    usage: /kit
+    aliases: [kits]
+    permission: pscore.kit
+
   bal:
     description: Xem số dư tài khoản.
     usage: "/bal"
@@ -265,6 +271,10 @@ permissions:
   pscore.staff.teleport:
     description: Quyền dịch chuyển quản trị dành cho Staff được chỉ định.
     default: false
+
+  pscore.kit:
+    description: Cho phép sử dụng lệnh /kit
+    default: true
 
   pscore.staff.reset-account:
     description: Quyền đặt lại tài khoản người chơi.
