@@ -50,12 +50,12 @@ import vn.phuc.pscore.economy.AccountSnapshot;
 import vn.phuc.pscore.economy.EconomyTransaction;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.economy.MoneyFormatter;
-import vn.phuc.pscore.economy.MoneyParser;
 import vn.phuc.pscore.economy.SqliteAccountRepository;
 import vn.phuc.pscore.economy.SqliteTransactionRepository;
 import vn.phuc.pscore.economy.TransactionRepository;
 import vn.phuc.pscore.economy.TransactionStatus;
 import vn.phuc.pscore.economy.TransactionType;
+import vn.phuc.pscore.settings.DuelInvitePreferenceAccess;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -77,8 +77,9 @@ import java.util.UUID;
 /**
  * Duel implementation for PS-SMP.
  *
- * A selected round count means the number of round wins required to win the
- * match. Money stakes are escrowed in one SQLite transaction. Player state
+ * A selected round count is the total number of rounds played. The match
+ * winner is determined by the number of rounds won after all configured rounds.
+ * Money stakes are escrowed in one SQLite transaction. Player state
  * snapshots are persisted before teleporting into an arena so an interrupted
  * match can be recovered after a restart.
  */
@@ -87,11 +88,10 @@ public final class DuelFeatureModule
 
     private static final int ARENA_SIZE = 100;
     private static final int ARENA_FLOOR_Y = 100;
-    private static final long INVITE_TICKS = 20L * 60L;
     private static final long POST_GAME_TICKS = 20L * 120L;
     private static final long BORDER_SHRINK_SECONDS = 10L * 60L;
     private static final int DUEL_MENU_SIZE = 54;
-    private static final int DUEL_PLAYER_PAGE_SIZE = 45;
+    private static final int DUEL_PLAYER_PAGE_SIZE = 44;
     private static final long[] DUEL_BET_OPTIONS = {
             1_000L, 10_000L, 100_000L, 1_000_000L, 10_000_000L
     };
@@ -115,7 +115,6 @@ public final class DuelFeatureModule
         recoverInterruptedMatches();
         register("duel");
         register("leavefight");
-        register("leave");
         Bukkit.getPluginManager().registerEvents(this, plugin);
 
         inviteExpiryTask = Bukkit.getScheduler().runTaskTimer(
@@ -148,9 +147,6 @@ public final class DuelFeatureModule
         if (name.equals("leavefight")) {
             return leaveFight(sender);
         }
-        if (name.equals("leave")) {
-            return leavePostGame(sender);
-        }
         return duelCommand(sender, args);
     }
 
@@ -160,7 +156,6 @@ public final class DuelFeatureModule
             return true;
         }
 
-        // Keep text shortcuts for accessibility, but the primary workflow is GUI.
         if (args.length == 1 && args[0].equalsIgnoreCase("accept")) {
             acceptInvite(player);
             return true;
@@ -169,8 +164,30 @@ public final class DuelFeatureModule
             denyInvite(player);
             return true;
         }
-        if (args.length > 0) {
-            player.sendMessage("§eDuel đã chuyển sang giao diện menu. Dùng §f/duel §eđể mở menu.");
+        if (args.length > 1) {
+            player.sendMessage("§eSử dụng: §f/duel [người chơi|accept|deny]");
+            return true;
+        }
+
+        if (args.length == 1) {
+            Player target = Bukkit.getPlayerExact(args[0]);
+            if (target == null) {
+                target = Bukkit.getOnlinePlayers().stream()
+                        .filter(candidate -> candidate.getName().equalsIgnoreCase(args[0]))
+                        .findFirst()
+                        .orElse(null);
+            }
+            String reason = validateChallenge(player, target);
+            if (reason != null) {
+                player.sendMessage(reason);
+                return true;
+            }
+            openConfigurationMenu(
+                    player,
+                    target,
+                    new DuelMenuConfiguration(target.getUniqueId())
+            );
+            return true;
         }
 
         Invitation incoming = invitationsByTarget.get(player.getUniqueId());
@@ -217,7 +234,8 @@ public final class DuelFeatureModule
             UUID targetId = pagePlayers.get(index);
             Player target = Bukkit.getPlayer(targetId);
             if (target == null || !target.isOnline()) continue;
-            inventory.setItem(index, menuItem(
+            int slot = index >= 4 ? index + 1 : index;
+            inventory.setItem(slot, menuItem(
                     Material.PLAYER_HEAD,
                     "§f" + target.getName(),
                     "§7Chọn người chơi này làm đối thủ.",
@@ -280,7 +298,7 @@ public final class DuelFeatureModule
                 Material.WRITABLE_BOOK,
                 "§6§lCẤU HÌNH DUEL",
                 "§7Đối thủ: §f" + target.getName(),
-                "§7Số round là số round thắng cần đạt để chiến thắng."
+                "§7Tổng số round sẽ chơi trước khi tính kết quả."
         ));
         inventory.setItem(10, menuItem(
                 Material.SAND,
@@ -294,13 +312,13 @@ public final class DuelFeatureModule
                 "§7Đấu trường đồng cỏ.",
                 configuration.arena == ArenaType.PLAINS ? "§aĐang chọn" : "§eNhấn để chọn"
         ));
-        inventory.setItem(18, menuItem(Material.RED_DYE, "§cGiảm round", "§7Giảm số round thắng cần đạt."));
+        inventory.setItem(18, menuItem(Material.RED_DYE, "§cGiảm round", "§7Giảm tổng số round của trận."));
         inventory.setItem(22, menuItem(
                 Material.PAPER,
-                "§e§l" + configuration.roundsToWin + " round thắng",
-                "§7Giới hạn: 1–10 round."
+                "§e§l" + configuration.roundsToWin + " round tổng",
+                "§7Tổng số round: 1–10."
         ));
-        inventory.setItem(26, menuItem(Material.LIME_DYE, "§aTăng round", "§7Tăng số round thắng cần đạt."));
+        inventory.setItem(26, menuItem(Material.LIME_DYE, "§aTăng round", "§7Tăng tổng số round của trận."));
         inventory.setItem(28, menuItem(
                 Material.CHEST,
                 configuration.mode == DuelMode.DROP_ITEMS ? "§a§lDrop Items ✓" : "§fDrop Items",
@@ -331,7 +349,7 @@ public final class DuelFeatureModule
                 "§a§lGỬI LỜI MỜI",
                 "§7Đối thủ: §f" + target.getName(),
                 "§7Bản đồ: §e" + configuration.arena.label,
-                "§7Round thắng: §e" + configuration.roundsToWin,
+                "§7Số round: §e" + configuration.roundsToWin,
                 "§7Chế độ: §e" + configuration.mode.label,
                 configuration.mode == DuelMode.MONEY_BET
                         ? "§7Cược mỗi người: §6" + MoneyFormatter.format(Money.of(bet))
@@ -364,7 +382,7 @@ public final class DuelFeatureModule
                 "§6§lLỜI MỜI DUEL",
                 "§7Người mời: §f" + invitation.challengerName,
                 "§7Bản đồ: §e" + invitation.arena.label,
-                "§7Round thắng: §e" + invitation.roundsToWin,
+                "§7Số round: §e" + invitation.roundsToWin,
                 "§7Chế độ: §e" + invitation.mode.label,
                 invitation.mode == DuelMode.MONEY_BET
                         ? "§7Cược mỗi người: §6" + MoneyFormatter.format(invitation.bet)
@@ -393,6 +411,10 @@ public final class DuelFeatureModule
             challenger.sendMessage(invalidReason);
             return;
         }
+        if (!DuelInvitePreferenceAccess.isEnabled(target.getUniqueId())) {
+            challenger.sendMessage("§cNgười chơi này đã tắt nhận lời mời Duel trong /setting.");
+            return;
+        }
         if (mode == DuelMode.MONEY_BET && (bet == null || bet.isZero())) {
             challenger.sendMessage("§cTiền cược phải lớn hơn 0.");
             return;
@@ -417,6 +439,9 @@ public final class DuelFeatureModule
         }
         if (target.getUniqueId().equals(challenger.getUniqueId())) {
             return "§cBạn không thể thách đấu chính mình.";
+        }
+        if (!DuelInvitePreferenceAccess.isEnabled(target.getUniqueId())) {
+            return "§cNgười chơi này đã tắt nhận lời mời Duel trong /setting.";
         }
         if (isBusy(challenger) || isBusy(target)) {
             return "§cBạn hoặc đối thủ đang ở trong một trận Duel khác.";
@@ -472,8 +497,10 @@ public final class DuelFeatureModule
                     openPlayerSelectionMenu(player, holder.pageIndex - 1);
                 } else if (slot == 53) {
                     openPlayerSelectionMenu(player, holder.pageIndex + 1);
-                } else if (slot >= 0 && slot < holder.playerChoices.size()) {
-                    Player target = Bukkit.getPlayer(holder.playerChoices.get(slot));
+                } else if (slot >= 0 && slot <= 44 && slot != 4) {
+                    int choiceIndex = slot < 4 ? slot : slot - 1;
+                    if (choiceIndex >= holder.playerChoices.size()) return;
+                    Player target = Bukkit.getPlayer(holder.playerChoices.get(choiceIndex));
                     if (target == null || !target.isOnline()) {
                         player.sendMessage("§cNgười chơi đã ngoại tuyến. Hãy chọn người khác.");
                         openPlayerSelectionMenu(player, holder.pageIndex);
@@ -567,6 +594,14 @@ public final class DuelFeatureModule
             target.sendMessage("§cBạn không có lời mời Duel còn hiệu lực.");
             return;
         }
+        if (!DuelInvitePreferenceAccess.isEnabled(target.getUniqueId())) {
+            target.sendMessage("§cBạn đã tắt nhận lời mời Duel. Lời mời này đã bị hủy.");
+            Player challenger = Bukkit.getPlayer(invitation.challengerId);
+            if (challenger != null) {
+                challenger.sendMessage("§cLời mời Duel bị hủy vì đối thủ đã tắt nhận lời mời.");
+            }
+            return;
+        }
 
         Player challenger = Bukkit.getPlayer(invitation.challengerId);
         if (challenger == null || !challenger.isOnline()) {
@@ -613,8 +648,8 @@ public final class DuelFeatureModule
             matchesByArena.put(invitation.arena, match);
             prepareArena(match);
 
-            challenger.sendMessage("§aDuel bắt đầu! Đánh bại đối thủ " + match.roundsToWin + " round để chiến thắng.");
-            target.sendMessage("§aDuel bắt đầu! Đánh bại đối thủ " + match.roundsToWin + " round để chiến thắng.");
+            challenger.sendMessage("§aDuel bắt đầu! Đánh bại đối thủ " + match.roundsToWin + " round tổng cộng để tính kết quả.");
+            target.sendMessage("§aDuel bắt đầu! Đánh bại đối thủ " + match.roundsToWin + " round tổng cộng để tính kết quả.");
             challenger.sendMessage("§7Bản đồ: §e" + invitation.arena.label + " §8• §7Border sẽ thu nhỏ trong 10 phút.");
             target.sendMessage("§7Bản đồ: §e" + invitation.arena.label + " §8• §7Border sẽ thu nhỏ trong 10 phút.");
         } catch (RuntimeException exception) {
@@ -745,9 +780,10 @@ public final class DuelFeatureModule
 
         Set<UUID> deaths = new HashSet<>(match.roundDeaths);
         match.roundDeaths.clear();
+        match.completedRounds++;
 
         if (deaths.size() >= 2) {
-            announce(match, "§eRound hòa vì cả hai cùng bị hạ.");
+            announce(match, "§eRound " + match.completedRounds + " hòa vì cả hai cùng bị hạ.");
         } else {
             UUID loser = deaths.iterator().next();
             UUID winner = match.other(loser);
@@ -756,13 +792,23 @@ public final class DuelFeatureModule
                 return;
             }
             match.roundWins.merge(winner, 1, Integer::sum);
-            announce(match, "§a" + match.nameOf(winner) + " §7thắng round! §e"
-                    + match.roundWins.get(winner) + "§7/§e" + match.roundsToWin);
+            announce(match, "§a" + match.nameOf(winner) + " §7thắng round "
+                    + match.completedRounds + "/" + match.roundsToWin + "! §e"
+                    + match.roundWins.get(winner) + "§7–§e"
+                    + match.roundWins.get(match.other(winner)));
+        }
 
-            if (match.roundWins.get(winner) >= match.roundsToWin) {
-                finishMatch(match, winner, "Đạt đủ số round thắng.");
-                return;
+        if (match.completedRounds >= match.roundsToWin) {
+            int winsA = match.roundWins.getOrDefault(match.playerA, 0);
+            int winsB = match.roundWins.getOrDefault(match.playerB, 0);
+            if (winsA == winsB) {
+                finishDraw(match);
+            } else {
+                UUID winner = winsA > winsB ? match.playerA : match.playerB;
+                finishMatch(match, winner, "Thắng nhiều round hơn sau khi hoàn thành "
+                        + match.roundsToWin + " round.");
             }
+            return;
         }
 
         match.roundResetPending = true;
@@ -809,6 +855,38 @@ public final class DuelFeatureModule
         player.setSaturation(20.0f);
     }
 
+    private void finishDraw(Match match) {
+        if (match.finished) {
+            return;
+        }
+        match.finished = true;
+        match.world.getWorldBorder().setSize(ARENA_SIZE);
+
+        if (match.mode == DuelMode.MONEY_BET) {
+            try {
+                store.settleMoneyMatch(match, null);
+            } catch (RuntimeException settlementError) {
+                plugin.getLogger().severe("Duel draw refund failed for " + match.id
+                        + ": " + settlementError.getMessage());
+                store.abortOneMatch(match);
+                restorePlayer(match, match.playerA, true);
+                restorePlayer(match, match.playerB, true);
+                removeRuntimeMatch(match);
+                announce(match, "§cDuel hòa nhưng hoàn tiền gặp lỗi. Dữ liệu khôi phục vẫn được giữ.");
+                return;
+            }
+            restorePlayer(match, match.playerA, true);
+            restorePlayer(match, match.playerB, true);
+        } else {
+            store.setState(match.id, "FINISHED");
+            restorePlayer(match, match.playerA, false);
+            restorePlayer(match, match.playerB, false);
+        }
+
+        removeRuntimeMatch(match);
+        announce(match, "§e§lDUEL HÒA §8• §7Hai người thắng số round bằng nhau. Không ai mất đồ.");
+    }
+
     private void finishMatch(Match match, UUID winnerId, String reason) {
         if (match.finished) {
             return;
@@ -842,6 +920,9 @@ public final class DuelFeatureModule
 
         if (loser != null) {
             dropPlayerInventory(loser);
+            if (!loser.isDead() && loser.getHealth() > 0.0) {
+                loser.setHealth(0.0);
+            }
         }
         store.setState(match.id, "POSTGAME");
         matchesByPlayer.remove(match.playerA);
@@ -868,7 +949,7 @@ public final class DuelFeatureModule
                 + " §7chiến thắng. §8(" + reason + ")";
         announce(match, text);
         if (mode == DuelMode.DROP_ITEMS) {
-            announce(match, "§eBạn có 2 phút để nhặt vật phẩm và dùng /leave để rời đấu trường.");
+            announce(match, "§eBạn có 2 phút để nhặt vật phẩm. Dùng /leavefight để rời đấu trường.");
         }
     }
 
@@ -909,29 +990,22 @@ public final class DuelFeatureModule
             sender.sendMessage("§cLệnh này chỉ dành cho người chơi.");
             return true;
         }
+
+        PostGame postGame = postGames.get(player.getUniqueId());
+        if (postGame != null && !postGame.closed) {
+            exitPostGamePlayer(postGame, player);
+            player.sendMessage("§aBạn đã rời đấu trường Duel.");
+            return true;
+        }
+
         Match match = matchesByPlayer.get(player.getUniqueId());
         if (match == null || match.finished) {
-            player.sendMessage("§cBạn hiện không ở trong trận Duel.");
+            player.sendMessage("§cBạn hiện không ở trong trận Duel hoặc giai đoạn nhận đồ.");
             return true;
         }
         UUID winner = match.other(player.getUniqueId());
         finishMatch(match, winner, player.getName() + " đã đầu hàng bằng /leavefight.");
         player.sendMessage("§cBạn đã đầu hàng trận Duel.");
-        return true;
-    }
-
-    private boolean leavePostGame(CommandSender sender) {
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage("§cLệnh này chỉ dành cho người chơi.");
-            return true;
-        }
-        PostGame postGame = postGames.get(player.getUniqueId());
-        if (postGame == null) {
-            player.sendMessage("§cBạn chỉ có thể dùng /leave trong 2 phút sau Duel Drop.");
-            return true;
-        }
-        exitPostGamePlayer(postGame, player);
-        player.sendMessage("§aBạn đã rời đấu trường Duel.");
         return true;
     }
 
@@ -1138,6 +1212,20 @@ public final class DuelFeatureModule
             return;
         }
 
+        PostGame postGame = postGames.get(playerId);
+        if (postGame != null && !postGame.closed) {
+            Match finishedMatch = postGame.match;
+            event.setRespawnLocation(
+                    spawnFor(finishedMatch, playerId.equals(finishedMatch.playerA))
+            );
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (player.isOnline() && postGames.get(playerId) == postGame) {
+                    resetCombatVitals(player);
+                }
+            });
+            return;
+        }
+
         Match match = matchesByPlayer.get(playerId);
         if (match != null && !match.finished) {
             event.setRespawnLocation(spawnFor(match, playerId.equals(match.playerA)));
@@ -1157,6 +1245,13 @@ public final class DuelFeatureModule
                 && projectile.getShooter() instanceof Player shooter) {
             attacker = shooter;
         }
+
+        if (postGames.containsKey(victim.getUniqueId())
+                || (attacker != null && postGames.containsKey(attacker.getUniqueId()))) {
+            event.setCancelled(true);
+            return;
+        }
+
         Match victimMatch = matchesByPlayer.get(victim.getUniqueId());
         Match attackerMatch = attacker == null ? null : matchesByPlayer.get(attacker.getUniqueId());
 
@@ -1255,9 +1350,9 @@ public final class DuelFeatureModule
             return;
         }
         if (postGames.containsKey(player.getUniqueId())) {
-            if (message.equals("/leave") || message.startsWith("/leave ")) return;
+            if (message.equals("/leavefight") || message.startsWith("/leavefight ")) return;
             event.setCancelled(true);
-            player.sendMessage("§cSau Duel Drop, hãy dùng /leave để rời đấu trường.");
+            player.sendMessage("§cSau Duel Drop, hãy dùng /leavefight để rời đấu trường.");
         }
     }
 
@@ -1406,13 +1501,6 @@ public final class DuelFeatureModule
         private final String label;
         DuelMode(String label) { this.label = label; }
 
-        private static DuelMode parse(String value) {
-            return switch (value.toLowerCase(Locale.ROOT)) {
-                case "drop", "items", "drop-items" -> DROP_ITEMS;
-                case "money", "bet", "money-bet" -> MONEY_BET;
-                default -> null;
-            };
-        }
     }
 
     private enum ArenaType {
@@ -1426,13 +1514,6 @@ public final class DuelFeatureModule
             this.worldName = worldName;
         }
 
-        private static ArenaType parse(String input) {
-            return switch (input.toLowerCase(Locale.ROOT)) {
-                case "desert", "sa-mac", "samac" -> DESERT;
-                case "plains", "grass", "grass-plains", "dong-co" -> PLAINS;
-                default -> null;
-            };
-        }
     }
 
     private record Invitation(
@@ -1462,6 +1543,7 @@ public final class DuelFeatureModule
         private final PlayerSnapshot snapshotB;
         private final Map<UUID, Integer> roundWins = new HashMap<>();
         private final Set<UUID> roundDeaths = new HashSet<>();
+        private int completedRounds;
         private boolean roundResolveScheduled;
         private boolean roundResetPending;
         private boolean finished;
@@ -1516,6 +1598,7 @@ public final class DuelFeatureModule
         private final Set<UUID> left = new HashSet<>();
         private BukkitTask task;
         private boolean closed;
+
         private PostGame(Match match) { this.match = match; }
     }
 
@@ -1879,4 +1962,4 @@ public final class DuelFeatureModule
         private record StoredMatch(String id, UUID playerA, UUID playerB,
                                    String mode, long bet) { }
     }
-                          }
+                    }
