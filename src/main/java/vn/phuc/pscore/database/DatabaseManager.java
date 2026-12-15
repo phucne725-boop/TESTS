@@ -25,7 +25,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.InteractionBountyMigrationV16",
             "vn.phuc.pscore.database.CommunicationSettingsMigrationV17",
             "vn.phuc.pscore.database.BanMigrationV18",
-            "vn.phuc.pscore.database.DuelMigrationV19"
+            "vn.phuc.pscore.database.DuelMigrationV19",
+            "vn.phuc.pscore.database.SettingsAndKitMigrationV20"
     );
 
     private final PSCore plugin;
