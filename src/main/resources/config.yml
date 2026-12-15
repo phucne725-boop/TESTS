@@ -27,6 +27,13 @@ teleport:
   cancel-in-combat: true
   rtp-cooldown-seconds: 60
 
+kit:
+  enabled: true
+  cooldown-hours: 24
+  require-inventory-space: true
+  prevent-duplicate-claim: true
+  reset-after-full-cooldown: true
+
   death-rtp:
     enabled: true
     same-environment: true
