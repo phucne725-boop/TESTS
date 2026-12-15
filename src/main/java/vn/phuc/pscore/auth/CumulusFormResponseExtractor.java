@@ -4,6 +4,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Reads Bedrock custom-form inputs by their declared index. */
 public final class CumulusFormResponseExtractor {
 
     public List<String> extract(
@@ -11,46 +12,31 @@ public final class CumulusFormResponseExtractor {
             int expectedFields
     ) throws ReflectiveOperationException {
         if (result == null || expectedFields < 1) {
-            throw new IllegalArgumentException(
-                    "Invalid form response."
-            );
+            throw new IllegalArgumentException("Invalid form response.");
         }
 
-        Object response = result;
-
-        Method responseMethod = findNoArgMethod(
-                result.getClass(),
-                "response"
-        );
-
-        if (responseMethod != null) {
-            response = responseMethod.invoke(result);
-        }
-
+        Object response = unwrapResponse(result);
         if (response == null) {
-            throw new IllegalArgumentException(
-                    "Form response is empty."
-            );
+            throw new IllegalArgumentException("Form response is empty.");
         }
 
-        List<String> values = new ArrayList<>();
-
-        for (int i = 0; i < expectedFields; i++) {
+        List<String> values = new ArrayList<>(expectedFields);
+        for (int index = 0; index < expectedFields; index++) {
             Object value = CumulusReflection.invoke(
                     response,
-                    "asInput"
+                    "asInput",
+                    index
             );
 
             if (value == null) {
-                // Cumulus may return null for an empty optional-style input.
-                // Preserve the field position; the submission factory will
-                // reject it as an empty required password without skipping it.
+                // Keep the input position. Validation below decides whether
+                // an empty value is allowed for the corresponding field.
                 values.add("");
             } else if (value instanceof String text) {
                 values.add(text);
             } else {
                 throw new IllegalArgumentException(
-                        "Invalid text input at index " + i
+                        "Invalid text input at index " + index
                 );
             }
         }
@@ -58,17 +44,25 @@ public final class CumulusFormResponseExtractor {
         return List.copyOf(values);
     }
 
-    private Method findNoArgMethod(
-            Class<?> type,
-            String name
-    ) {
+    private Object unwrapResponse(Object result)
+            throws ReflectiveOperationException {
+        Method responseMethod = findNoArgMethod(
+                result.getClass(),
+                "response"
+        );
+
+        return responseMethod == null
+                ? result
+                : responseMethod.invoke(result);
+    }
+
+    private Method findNoArgMethod(Class<?> type, String name) {
         for (Method method : type.getMethods()) {
             if (method.getName().equals(name)
                     && method.getParameterCount() == 0) {
                 return method;
             }
         }
-
         return null;
     }
 }
