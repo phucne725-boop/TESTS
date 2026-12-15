@@ -26,7 +26,7 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.CommunicationSettingsMigrationV17",
             "vn.phuc.pscore.database.BanMigrationV18",
             "vn.phuc.pscore.database.DuelMigrationV19",
-            "vn.phuc.pscore.database.SettingsAndKitMigrationV20"
+            "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV20"
     );
 
     private final PSCore plugin;
@@ -43,16 +43,26 @@ public final class DatabaseManager {
     public DatabaseManager(PSCore plugin) {
         this.plugin = plugin;
         this.config = new DatabaseConfig(plugin);
-        this.connectionFactory = new SqliteConnectionFactory(config);
-        this.migrationRunner = new MigrationRunner(loadMigrations());
-        this.health = new DatabaseHealth(connectionFactory);
-        this.transactions = new DatabaseTransactionRunner(
-                connectionFactory
-        );
-        this.backups = new DatabaseBackupService(
-                config,
-                connectionFactory
-        );
+
+        this.connectionFactory =
+                new SqliteConnectionFactory(config);
+
+        this.migrationRunner =
+                new MigrationRunner(loadMigrations());
+
+        this.health =
+                new DatabaseHealth(connectionFactory);
+
+        this.transactions =
+                new DatabaseTransactionRunner(
+                        connectionFactory
+                );
+
+        this.backups =
+                new DatabaseBackupService(
+                        config,
+                        connectionFactory
+                );
     }
 
     private List<Migration> loadMigrations() {
@@ -75,16 +85,19 @@ public final class DatabaseManager {
                         DatabaseManager.class.getClassLoader()
                 );
 
-                if (!Migration.class.isAssignableFrom(migrationClass)) {
+                if (!Migration.class.isAssignableFrom(
+                        migrationClass
+                )) {
                     throw new DatabaseException(
                             "Configured migration does not implement Migration: "
                                     + className
                     );
                 }
 
-                Migration migration = (Migration) migrationClass
-                        .getDeclaredConstructor()
-                        .newInstance();
+                Migration migration =
+                        (Migration) migrationClass
+                                .getDeclaredConstructor()
+                                .newInstance();
 
                 migrations.add(migration);
 
@@ -95,7 +108,8 @@ public final class DatabaseManager {
 
             } catch (ReflectiveOperationException exception) {
                 throw new DatabaseException(
-                        "Could not create database migration: " + className,
+                        "Could not create database migration: "
+                                + className,
                         exception
                 );
             }
@@ -126,9 +140,10 @@ public final class DatabaseManager {
             health.verify();
 
             if (config.isRecoveryEnabled()) {
-                int pending = new DatabaseTransactionRecoveryService(
-                        transactions
-                ).inspectPendingEconomyTransactions();
+                int pending =
+                        new DatabaseTransactionRecoveryService(
+                                transactions
+                        ).inspectPendingEconomyTransactions();
 
                 if (pending > 0) {
                     plugin.getLogger().warning(
@@ -216,4 +231,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-            }
+    }
