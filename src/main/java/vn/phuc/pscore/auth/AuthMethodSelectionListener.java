@@ -43,10 +43,6 @@ public final class AuthMethodSelectionListener implements Listener {
         this.stateManager = stateManager;
     }
 
-    public static boolean isSelectionInventory(Inventory inventory) {
-        return inventory != null && inventory.getHolder() instanceof SelectionHolder;
-    }
-
     public boolean openSelection(Player player) {
         if (player == null || !player.isOnline()
                 || authService.isAuthenticated(player.getUniqueId())
@@ -124,13 +120,8 @@ public final class AuthMethodSelectionListener implements Listener {
             holder.selected = true;
             player.closeInventory();
             if (!formCoordinator.openForm(player, holder.formType)) {
-                player.sendMessage("§eMenu xác thực không khả dụng ở phiên bản server này; chuyển sang Chat riêng.");
-                if (!chatInputListener.begin(player, holder.formType)) {
-                    reopen(player);
-                }
+                reopen(player);
             }
-        } else if (slot == 22) {
-            player.closeInventory();
         }
     }
 
@@ -199,4 +190,4 @@ public final class AuthMethodSelectionListener implements Listener {
             return inventory;
         }
     }
-            }
+        }
