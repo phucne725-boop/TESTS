@@ -8,17 +8,18 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.economy.MoneyFormatter;
+import vn.phuc.pscore.economy.MoneyParser;
 import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.sell.SellMaterialResolver;
 import vn.phuc.pscore.sell.SellPriceAdminService;
 import vn.phuc.pscore.sell.SellPriceChangeResult;
 import vn.phuc.pscore.sell.SellPriceMaterialPolicy;
 
+import java.util.Arrays;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
-/** /price is available to Owner, Admin, System and explicit price managers. */
+/** /price supports material names with spaces, such as /price mossy cobblestone 250. */
 public final class PriceCommand implements CommandExecutor {
 
     private final SellPriceAdminService adminService;
@@ -28,14 +29,8 @@ public final class PriceCommand implements CommandExecutor {
             SellPriceAdminService adminService,
             SellPriceMaterialPolicy materialPolicy
     ) {
-        this.adminService = Objects.requireNonNull(
-                adminService,
-                "adminService"
-        );
-        this.materialPolicy = Objects.requireNonNull(
-                materialPolicy,
-                "materialPolicy"
-        );
+        this.adminService = Objects.requireNonNull(adminService, "adminService");
+        this.materialPolicy = Objects.requireNonNull(materialPolicy, "materialPolicy");
     }
 
     @Override
@@ -45,47 +40,48 @@ public final class PriceCommand implements CommandExecutor {
             String label,
             String[] args
     ) {
-        if (sender instanceof Player
-                && !RoleDisplayService.canEditPricesFor(sender)) {
+        if (sender instanceof Player && !RoleDisplayService.canEditPricesFor(sender)) {
             sender.sendMessage(
                     "§cLệnh /price chỉ dành cho Owner, Admin, System hoặc người được cấp quyền riêng."
             );
             return true;
         }
 
-        if (args.length != 2) {
-            sender.sendMessage("§cCách dùng: /price <item> <giá>");
-            sender.sendMessage("§7Ví dụ: /price DIAMOND 220");
-            sender.sendMessage("§7Nhập 0 để ngừng bán vật phẩm.");
+        if (args.length < 2) {
+            sendUsage(sender);
             return true;
         }
 
-        Optional<Material> resolved =
-                SellMaterialResolver.resolve(args[0]);
+        String priceInput = args[args.length - 1];
+        String materialInput = String.join(
+                " ",
+                Arrays.copyOf(args, args.length - 1)
+        );
 
-        if (resolved.isEmpty()) {
-            sender.sendMessage("§cVật phẩm không hợp lệ.");
+        if (materialInput.isBlank()) {
+            sendUsage(sender);
             return true;
         }
 
-        Material material = resolved.get();
+        Material material = SellMaterialResolver.resolve(materialInput)
+                .orElse(null);
+        if (material == null) {
+            sender.sendMessage("§cKhông tìm thấy vật phẩm: §f" + materialInput);
+            sender.sendMessage("§7Ví dụ: §f/price mossy cobblestone 250");
+            return true;
+        }
 
-        SellPriceMaterialPolicy.Validation validation =
-                materialPolicy.validate(material);
-
+        SellPriceMaterialPolicy.Validation validation = materialPolicy.validate(material);
         if (!validation.allowed()) {
             sender.sendMessage("§c" + validation.reason());
             return true;
         }
 
         final long amount;
-
         try {
-            amount = parsePrice(args[1]);
+            amount = parsePrice(priceInput);
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage(
-                    "§cGiá không hợp lệ: " + exception.getMessage()
-            );
+            sender.sendMessage("§cGiá không hợp lệ: " + exception.getMessage());
             return true;
         }
 
@@ -106,44 +102,43 @@ public final class PriceCommand implements CommandExecutor {
                 return true;
             }
 
-            if (amount == 0) {
-                sender.sendMessage(
-                        "§aĐã tắt giá bán của §f" + material.name()
-                );
+            String displayName = SellMaterialResolver.displayName(material);
+            if (amount == 0L) {
+                sender.sendMessage("§aĐã tắt giá bán của §f" + displayName + "§a.");
             } else {
                 sender.sendMessage(
-                        "§aĐã đặt giá §f" + material.name()
-                                + " §alà §e"
-                                + MoneyFormatter.format(Money.of(amount))
+                        "§aĐã đặt giá bán của §f" + displayName
+                                + " §alà §e" + MoneyFormatter.format(Money.of(amount))
                 );
             }
 
             if (!result.isAuditSaved()) {
-                sender.sendMessage(
-                        "§cCảnh báo: Không lưu được nhật ký thay đổi giá."
-                );
+                sender.sendMessage("§cCảnh báo: Không lưu được nhật ký thay đổi giá.");
             }
         } catch (RuntimeException exception) {
             Bukkit.getLogger().warning(
                     "[PSCore] Price command failed for " + sender.getName()
                             + ": " + exception.getMessage()
             );
-
             sender.sendMessage(
                     "§cKhông thể cập nhật giá vật phẩm. Vui lòng kiểm tra console."
             );
         }
-
         return true;
     }
 
+    private void sendUsage(CommandSender sender) {
+        sender.sendMessage("§cCách dùng: /price <tên vật phẩm> <giá>");
+        sender.sendMessage("§7Ví dụ: §f/price diamond 220");
+        sender.sendMessage("§7Ví dụ: §f/price mossy cobblestone 250");
+        sender.sendMessage("§7Có thể dùng tên có khoảng trắng hoặc dấu gạch dưới.");
+        sender.sendMessage("§7Nhập 0 để ngừng bán vật phẩm.");
+    }
+
     private static long parsePrice(String input) {
-        if ("0".equals(input.trim())) {
+        if (input != null && "0".equals(input.trim())) {
             return 0L;
         }
-
-        return vn.phuc.pscore.economy.MoneyParser
-                .parsePositive(input)
-                .getAmount();
+        return MoneyParser.parsePositive(input).getAmount();
     }
-}
+                    }
