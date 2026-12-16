@@ -15,7 +15,7 @@ softdepend:
 commands:
   code:
     description: Kích hoạt Owner lần đầu bằng mã một lần.
-    usage: "/code <mã>"
+    usage: /code
 
   kit:
     description: Nhận bộ trang bị khởi đầu PS-SMP
@@ -50,10 +50,6 @@ commands:
   leavefight:
     description: Đầu hàng trận Duel hiện tại.
     usage: "/leavefight"
-
-  leave:
-    description: Rời đấu trường sau Duel Drop.
-    usage: "/leave"
 
   sell:
     description: Mở menu bán vật phẩm.
