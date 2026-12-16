@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
 
     private static final Pattern DURATION = Pattern.compile("([1-9][0-9]*)([smhdw])");
-    private static final List<String> TIMED_ROLES = List.of("media", "donator");
+    private static final List<String> TIMED_ROLES = List.of("media", "donater", "donator");
 
     private final PSCore plugin;
     private final RoleService roleService;
@@ -50,7 +50,7 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
         if (args.length < 2 || args.length > 3) {
             sender.sendMessage("§eSử dụng: /staffrole <người chơi> <role> [thời hạn]");
             sender.sendMessage("§7Ví dụ: /staffrole Steve media 30d");
-            sender.sendMessage("§7Media và Donator bắt buộc phải có thời hạn.");
+            sender.sendMessage("§7Media và Donater bắt buộc phải có thời hạn.");
             return true;
         }
 
@@ -106,7 +106,7 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
         }
 
         if (needsDuration && expiresAt == null) {
-            sender.sendMessage("§cMedia và Donator không được cấp vĩnh viễn; phải nhập thời hạn cụ thể.");
+            sender.sendMessage("§cMedia và Donater không được cấp vĩnh viễn; phải nhập thời hạn cụ thể.");
             return true;
         }
 
@@ -215,4 +215,4 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
         }
         return List.of();
     }
-    }
+        }
