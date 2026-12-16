@@ -124,8 +124,13 @@ public final class AuthMethodSelectionListener implements Listener {
             holder.selected = true;
             player.closeInventory();
             if (!formCoordinator.openForm(player, holder.formType)) {
-                reopen(player);
+                player.sendMessage("§eMenu xác thực không khả dụng ở phiên bản server này; chuyển sang Chat riêng.");
+                if (!chatInputListener.begin(player, holder.formType)) {
+                    reopen(player);
+                }
             }
+        } else if (slot == 22) {
+            player.closeInventory();
         }
     }
 
@@ -194,4 +199,4 @@ public final class AuthMethodSelectionListener implements Listener {
             return inventory;
         }
     }
-          }
+            }
