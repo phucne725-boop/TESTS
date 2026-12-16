@@ -345,7 +345,7 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
         player.setOp(true);
 
         reconcileOperators();
-        refreshRole(player);
+        refreshRole(player.getUniqueId());
 
         plugin.getLogger().warning(
                 "Owner bootstrap đã được sử dụng. Owner UUID: "
