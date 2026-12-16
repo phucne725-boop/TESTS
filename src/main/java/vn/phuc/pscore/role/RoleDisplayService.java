@@ -457,7 +457,7 @@ public final class RoleDisplayService
                 && actorRole.priority() > targetRole.priority();
     }
 
-    /** Owner/Admin can always edit prices; System requires active Staff Mode. */
+    /** Owner, Admin and System may edit prices regardless of Staff Mode. */
     public boolean canEditPrices(CommandSender sender) {
         if (!(sender instanceof Player player)) {
             return true;
@@ -472,7 +472,7 @@ public final class RoleDisplayService
             return true;
         }
         if (role != null && role.id().equalsIgnoreCase("system")) {
-            return StaffModeAccess.isGlobalModeEnabled();
+            return true;
         }
 
         return player.hasPermission("pscore.sell.price");
