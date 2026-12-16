@@ -205,7 +205,7 @@ public final class DuelFeatureModule
             return;
         }
 
-        List<Player> eligible = Bukkit.getOnlinePlayers().stream()
+        List<? extends Player> eligible = Bukkit.getOnlinePlayers().stream()
                 .filter(target -> !target.getUniqueId().equals(player.getUniqueId()))
                 .filter(target -> !isBusy(target))
                 .filter(target -> !store.hasRecovery(target.getUniqueId()))
@@ -1698,13 +1698,21 @@ public final class DuelFeatureModule
             for (PotionEffect active : new ArrayList<>(player.getActivePotionEffects())) {
                 player.removePotionEffect(active.getType());
             }
-            for (Map<String, Object> effectMap : config.getMapList("effects")) {
-                try {
-                    PotionEffect effect = PotionEffect.deserialize(effectMap);
-                    player.addPotionEffect(effect, true);
-                } catch (RuntimeException ignored) {
-                    // Preserve the rest of the snapshot if one legacy effect is invalid.
-                }
+            for (Map<?, ?> rawEffectMap : config.getMapList("effects")) {
+    try {
+        Map<String, Object> effectMap = new java.util.HashMap<>();
+
+        for (Map.Entry<?, ?> entry : rawEffectMap.entrySet()) {
+            if (entry.getKey() instanceof String key) {
+                effectMap.put(key, entry.getValue());
+            }
+        }
+
+        PotionEffect effect = PotionEffect.deserialize(effectMap);
+        player.addPotionEffect(effect, true);
+    } catch (RuntimeException ignored) {
+        // Preserve the rest of the snapshot if one legacy effect is invalid.
+    }
             }
 
             double health = config.getDouble("health", player.getMaxHealth());
