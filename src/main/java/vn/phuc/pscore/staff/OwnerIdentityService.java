@@ -1,19 +1,22 @@
 package vn.phuc.pscore.staff;
 
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.scheduler.BukkitTask;
-import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.configuration.InvalidConfigurationException;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
 
@@ -22,11 +25,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** One canonical Owner identity, stored separately from config.yml. */
@@ -35,8 +41,7 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
     private static final AtomicReference<OwnerIdentityService> ACTIVE =
             new AtomicReference<>();
 
-    private static final String BOOTSTRAP_CODE = "725725";
-    private static final String BOOTSTRAP_HASH = sha256(BOOTSTRAP_CODE);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private PSCore plugin;
     private File ownerFile;
@@ -50,6 +55,7 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
 
     private final Map<UUID, Integer> failedAttempts = new HashMap<>();
     private final Map<UUID, Long> lastAttempt = new HashMap<>();
+    private final Set<UUID> awaitingBootstrapInput = ConcurrentHashMap.newKeySet();
 
     @Override
     public void enable(PSCore plugin) {
@@ -105,49 +111,31 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
     }
 
     private void loadOwnerFile() {
-        if (!ownerFile.exists()) {
-            ownerConfig = new YamlConfiguration();
+        ownerConfig = new YamlConfiguration();
 
+        if (!ownerFile.exists()) {
             String legacyUuid = plugin.getConfig()
                     .getString("owner.uuid", "")
                     .trim();
-
             if (!legacyUuid.isEmpty()) {
                 try {
                     ownerUuid = UUID.fromString(legacyUuid);
-
-                    OfflinePlayer legacy =
-                            Bukkit.getOfflinePlayer(ownerUuid);
-
-                    ownerName = legacy.getName() == null
-                            ? ""
-                            : legacy.getName();
-
-                    ownerConfig.set(
-                            "owner.uuid",
-                            ownerUuid.toString()
-                    );
-
+                    OfflinePlayer legacy = Bukkit.getOfflinePlayer(ownerUuid);
+                    ownerName = legacy.getName() == null ? "" : legacy.getName();
+                    ownerConfig.set("owner.uuid", ownerUuid.toString());
                     ownerConfig.set("owner.name", ownerName);
                     ownerConfig.set("bootstrap.used", true);
                     ownerConfig.set("bootstrap.failed-attempts", 0);
-                    ownerConfig.set(
-                            "bootstrap.code-hash",
-                            BOOTSTRAP_HASH
-                    );
-
+                    ownerConfig.set("bootstrap.code-hash", "");
                     saveOwnerFile();
-
                     plugin.getLogger().info(
-                            "Migrated legacy Owner UUID from config.yml to owner.yml."
-                    );
-
+                            "Migrated legacy Owner UUID from config.yml to owner.yml.");
                     return;
-
                 } catch (IllegalArgumentException exception) {
                     plugin.getLogger().severe(
-                            "owner.uuid cũ không hợp lệ. Không tự chọn Owner."
-                    );
+                            "owner.uuid cũ không hợp lệ. Không tự chọn Owner.");
+                    ownerFileInvalid = true;
+                    return;
                 }
             }
 
@@ -155,55 +143,34 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
             ownerConfig.set("owner.name", "");
             ownerConfig.set("bootstrap.used", false);
             ownerConfig.set("bootstrap.failed-attempts", 0);
-            ownerConfig.set(
-                    "bootstrap.code-hash",
-                    BOOTSTRAP_HASH
-            );
-
             saveOwnerFile();
+            prepareBootstrapCode();
             return;
         }
-
-        ownerConfig = new YamlConfiguration();
 
         try {
             ownerConfig.load(ownerFile);
-
         } catch (IOException | InvalidConfigurationException exception) {
             ownerFileInvalid = true;
-
             plugin.getLogger().severe(
-                    "owner.yml bị lỗi cú pháp/không đọc được. "
-                            + "Đã khóa /code để tránh chiếm Owner; "
-                            + "hãy sửa file rồi khởi động lại."
-            );
-
+                    "owner.yml bị lỗi cú pháp/không đọc được. Đã khóa /code để tránh chiếm Owner; hãy sửa file rồi khởi động lại.");
             return;
         }
 
-        String configuredUuid = ownerConfig
-                .getString("owner.uuid", "")
-                .trim();
-
-        ownerName = ownerConfig
-                .getString("owner.name", "")
-                .trim();
-
+        String configuredUuid = ownerConfig.getString("owner.uuid", "").trim();
+        ownerName = ownerConfig.getString("owner.name", "").trim();
         if (!configuredUuid.isEmpty()) {
             try {
                 ownerUuid = UUID.fromString(configuredUuid);
-
                 ownerConfig.set("bootstrap.used", true);
+                ownerConfig.set("bootstrap.code-hash", "");
                 saveOwnerFile();
-
             } catch (IllegalArgumentException exception) {
                 ownerUuid = null;
                 ownerFileInvalid = true;
-
                 plugin.getLogger().severe(
-                        "UUID trong plugins/PSCore/owner.yml không hợp lệ. "
-                                + "Đã khóa /code; sửa UUID rồi khởi động lại."
-                );
+                        "UUID trong plugins/PSCore/owner.yml không hợp lệ. Đã khóa /code; sửa UUID rồi khởi động lại.");
+                return;
             }
         }
 
@@ -212,19 +179,26 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
             saveOwnerFile();
         }
 
-        String storedHash = ownerConfig.getString(
-                "bootstrap.code-hash",
-                ""
-        );
-
-        if (storedHash.isBlank()) {
-            ownerConfig.set(
-                    "bootstrap.code-hash",
-                    BOOTSTRAP_HASH
-            );
-
-            saveOwnerFile();
+        if (ownerUuid == null && !ownerConfig.getBoolean("bootstrap.used", false)) {
+            // Never preserve a well-known or stale bootstrap secret across restarts.
+            prepareBootstrapCode();
         }
+    }
+
+    /** Creates a fresh one-startup secret and prints it only to the server console. */
+    private void prepareBootstrapCode() {
+        if (ownerFileInvalid || ownerUuid != null
+                || ownerConfig.getBoolean("bootstrap.used", false)) {
+            return;
+        }
+        int codeNumber = 10_000_000 + SECURE_RANDOM.nextInt(90_000_000);
+        String code = Integer.toString(codeNumber);
+        ownerConfig.set("bootstrap.code-hash", sha256(code));
+        ownerConfig.set("bootstrap.failed-attempts", 0);
+        ownerConfig.set("bootstrap.generated-at", System.currentTimeMillis());
+        saveOwnerFile();
+        plugin.getLogger().warning("Owner bootstrap code for this startup: " + code
+                + " (nhập /code rồi gửi mã trong chat; mã không được lưu dạng chữ thuần).");
     }
 
     private void saveOwnerFile() {
@@ -299,10 +273,7 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
             return false;
         }
 
-        String expectedHash = ownerConfig.getString(
-                "bootstrap.code-hash",
-                BOOTSTRAP_HASH
-        );
+        String expectedHash = ownerConfig.getString("bootstrap.code-hash", "");
 
         if (!constantTimeEquals(
                 expectedHash,
@@ -339,11 +310,13 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
 
         ownerConfig.set("owner.name", ownerName);
         ownerConfig.set("bootstrap.used", true);
+        ownerConfig.set("bootstrap.code-hash", "");
 
         saveOwnerFile();
 
         player.setOp(true);
 
+        awaitingBootstrapInput.remove(player.getUniqueId());
         reconcileOperators();
         refreshRole(player.getUniqueId());
 
@@ -437,10 +410,28 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        Bukkit.getScheduler().runTask(
-                plugin,
-                this::reconcileOperators
-        );
+        Bukkit.getScheduler().runTask(plugin, this::reconcileOperators);
+    }
+
+    @EventHandler
+    public void onBootstrapChat(AsyncChatEvent event) {
+        UUID playerId = event.getPlayer().getUniqueId();
+        if (!awaitingBootstrapInput.remove(playerId)) {
+            return;
+        }
+        event.setCancelled(true);
+        String code = PlainTextComponentSerializer.plainText().serialize(event.message());
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player != null && player.isOnline()) {
+                claimOwner(player, code);
+            }
+        });
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        awaitingBootstrapInput.remove(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
@@ -492,12 +483,18 @@ public final class OwnerIdentityService implements PSCore.FeatureModule, Listene
                 return true;
             }
 
-            if (args.length != 1) {
-                player.sendMessage("§eSử dụng: /code <mã>");
+            if (args.length != 0) {
+                player.sendMessage("§eSử dụng: /code");
+                player.sendMessage("§cKhông nhập mã trong lệnh vì nội dung lệnh có thể xuất hiện trong log.");
                 return true;
             }
-
-            claimOwner(player, args[0]);
+            if (ownerUuid != null || ownerFileInvalid
+                    || ownerConfig.getBoolean("bootstrap.used", false)) {
+                player.sendMessage("§cOwner đã được thiết lập hoặc mã khởi tạo đã bị khóa.");
+                return true;
+            }
+            awaitingBootstrapInput.add(player.getUniqueId());
+            player.sendMessage("§eHãy gửi mã Owner vào chat trong tin nhắn tiếp theo. Tin nhắn sẽ bị ẩn.");
             return true;
         }
     }
