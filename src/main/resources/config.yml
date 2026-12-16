@@ -34,6 +34,10 @@ kit:
   prevent-duplicate-claim: true
   reset-after-full-cooldown: true
 
+  armor-trim:
+    pattern: "eye"
+    material: "diamond"
+
   death-rtp:
     enabled: true
     same-environment: true
@@ -178,6 +182,7 @@ features:
     - vn.phuc.pscore.moderation.ModerationFeatureModule
 
     - vn.phuc.pscore.settings.SettingsMenuController
+    - vn.phuc.pscore.settings.DuelInviteSettingsFeatureModule
     - vn.phuc.pscore.settings.PaySettingsFeatureModule
     - vn.phuc.pscore.settings.CommunicationSettingsFeatureModule
     - vn.phuc.pscore.chat.ChatBlockFeatureModule
@@ -190,5 +195,6 @@ features:
     - vn.phuc.pscore.auction.AuctionFeatureModule
     - vn.phuc.pscore.auction.order.OrderFeatureModule
     - vn.phuc.pscore.tool.SpecialToolFeatureModule
+    - vn.phuc.pscore.kit.KitFeatureModule
     - vn.phuc.pscore.auth.AuthFeatureModule
     - vn.phuc.pscore.duel.DuelFeatureModule
