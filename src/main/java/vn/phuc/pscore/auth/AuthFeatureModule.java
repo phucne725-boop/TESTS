@@ -26,7 +26,6 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
     private FloodgateFormProvider floodgateProvider;
     private AuthChatInputListener chatInputListener;
     private AuthMethodSelectionListener methodSelectionListener;
-    private AuthPlayerSnapshotService playerSnapshotService;
 
     @Override
     public void enable(PSCore plugin) {
@@ -84,13 +83,13 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
     private void initializeFormProviders() {
         paperProvider = PaperDialogFormProviderFactory.create(plugin);
 
-        if (paperProvider.isAvailable()) {
-            providerRegistry.register(paperProvider);
-        } else {
-            plugin.getLogger().warning(
-                    "Paper Dialog API is unavailable. PSCore will stay enabled; Java players can use private Chat authentication until the server exposes the Dialog API."
+        if (!paperProvider.isAvailable()) {
+            throw new IllegalStateException(
+                    "Paper Dialog API is unavailable; PSCore requires Paper 1.21.11+."
             );
         }
+
+        providerRegistry.register(paperProvider);
 
         Optional<FloodgateFormProvider> optionalFloodgate =
                 new FloodgateFormProviderFactory().create(plugin);
@@ -103,8 +102,11 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
                     "Floodgate/Cumulus authentication forms enabled."
             );
         } else {
+            // Floodgate is optional for Java-only servers. Bedrock forms activate
+            // automatically when Floodgate and Cumulus are installed.
             plugin.getLogger().warning(
-                    "Floodgate/Cumulus was not detected. Java players can still authenticate; Bedrock forms require Floodgate and Cumulus."
+                    "Floodgate/Cumulus was not detected. Java players can authenticate "
+                            + "with Paper Dialog; Bedrock forms will be unavailable until Floodgate is installed."
             );
         }
 
@@ -159,13 +161,6 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
                 authService::isAuthenticated
         );
 
-        playerSnapshotService = new AuthPlayerSnapshotService(
-                plugin,
-                authService,
-                stateManager
-        );
-        manager.registerEvents(playerSnapshotService, plugin);
-
         chatInputListener = new AuthChatInputListener(plugin, formCoordinator);
         methodSelectionListener = new AuthMethodSelectionListener(
                 plugin,
@@ -177,7 +172,6 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
 
         manager.registerEvents(chatInputListener, plugin);
         manager.registerEvents(methodSelectionListener, plugin);
-
         manager.registerEvents(
                 new AuthFormJoinListener(
                         plugin,
@@ -278,18 +272,14 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
         if (sessionManager != null) {
             sessionManager.clear();
         }
-
         if (chatInputListener != null) {
             chatInputListener.clearAll();
             chatInputListener = null;
         }
-
         if (methodSelectionListener != null) {
             methodSelectionListener.clearAll();
             methodSelectionListener = null;
         }
-
-        playerSnapshotService = null;
 
         if (plugin != null) {
             for (Player viewer : Bukkit.getOnlinePlayers()) {
@@ -314,4 +304,4 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
 
         plugin = null;
     }
-}
+    }
