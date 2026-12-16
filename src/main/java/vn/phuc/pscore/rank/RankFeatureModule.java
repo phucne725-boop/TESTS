@@ -113,7 +113,7 @@ public final class RankFeatureModule
                         "§aNhấn để xem cách nhận rank.")));
         inventory.setItem(12, createItem(
                 Material.GOLD_INGOT,
-                "§6§lDONATOR",
+                "§6§lDONATER",
                 List.of(
                         "§7Donate ủng hộ server phát triển.",
                         "§7Cách xác nhận được hướng dẫn trên Discord.",
@@ -164,7 +164,7 @@ public final class RankFeatureModule
 
         switch (event.getRawSlot()) {
             case 10 -> showMediaDetails(player);
-            case 12 -> showDonatorDetails(player);
+            case 12 -> showDonaterDetails(player);
             case 28 -> showSystemRankDetails(player, "HELPER");
             case 30 -> showSystemRankDetails(player, "SYSTEM");
             case 32 -> showSystemRankDetails(player, "SPECTATOR");
@@ -192,12 +192,12 @@ public final class RankFeatureModule
         sendLink(player, "Discord để xem hướng dẫn Media", DISCORD_URL);
     }
 
-    private void showDonatorDetails(Player player) {
+    private void showDonaterDetails(Player player) {
         player.closeInventory();
-        player.sendMessage("§6§lRANK DONATOR");
+        player.sendMessage("§6§lRANK DONATER");
         player.sendMessage("§7Dành cho người chơi donate/ủng hộ để server có thêm nguồn lực duy trì và phát triển.");
         player.sendMessage("§7Cách donate, xác nhận đóng góp và nhận rank được hướng dẫn trên Discord.");
-        sendLink(player, "Discord để xem hướng dẫn Donator", DISCORD_URL);
+        sendLink(player, "Discord để xem hướng dẫn Donater", DISCORD_URL);
     }
 
     private void showSystemRankDetails(Player player, String rank) {
@@ -268,4 +268,4 @@ public final class RankFeatureModule
             return inventory;
         }
     }
-        }
+                    }
