@@ -30,13 +30,33 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         boolean changed = false;
 
+        // Migrate existing custom Donator settings without discarding their values.
+        if (yaml.isConfigurationSection("roles.donator")) {
+            ConfigurationSection legacy = yaml.getConfigurationSection("roles.donator");
+            if (legacy != null) {
+                for (String key : legacy.getKeys(false)) {
+                    String target = "roles.donater." + key;
+                    if (!yaml.contains(target)) {
+                        yaml.set(target, legacy.get(key));
+                    }
+                }
+                yaml.set("roles.donator", null);
+                changed = true;
+            }
+        }
+
         changed |= addDefaultRole(yaml, "owner", "Owner", "&6", true, 700);
         changed |= addDefaultRole(yaml, "admin", "Admin", "&c", true, 600);
         changed |= addDefaultRole(yaml, "helper", "Helper", "&a", true, 500);
         changed |= addDefaultRole(yaml, "spectator", "Spectator", "&b", false, 400);
         changed |= addDefaultRole(yaml, "system", "System", "&d", true, 300);
         changed |= addDefaultRole(yaml, "media", "Media", "&e", false, 200);
-        changed |= addDefaultRole(yaml, "donator", "Donator", "&6", true, 100);
+        changed |= addDefaultRole(yaml, "donater", "Donater", "&6", true, 100);
+        String donaterDisplay = yaml.getString("roles.donater.display-name", "Donater");
+        if (donaterDisplay.equalsIgnoreCase("Donator")) {
+            yaml.set("roles.donater.display-name", "Donater");
+            changed = true;
+        }
 
         if (changed || !file.exists()) {
             save(yaml);
@@ -75,7 +95,7 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
         }
 
         for (String required : List.of(
-                "owner", "admin", "helper", "spectator", "system", "media", "donator")) {
+                "owner", "admin", "helper", "spectator", "system", "media", "donater")) {
             if (!roles.containsKey(required)) {
                 throw new IllegalStateException(
                         "Required PS-SMP role is missing or invalid: " + required
@@ -133,7 +153,11 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
         if (roleId == null) {
             return Optional.empty();
         }
-        return Optional.ofNullable(roles.get(roleId.trim().toLowerCase(Locale.ROOT)));
+        String normalized = roleId.trim().toLowerCase(Locale.ROOT);
+        if (normalized.equals("donator")) {
+            normalized = "donater";
+        }
+        return Optional.ofNullable(roles.get(normalized));
     }
 
     public List<RoleDefinition> getRoles() {
