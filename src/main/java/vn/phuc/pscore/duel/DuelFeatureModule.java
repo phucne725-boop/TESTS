@@ -677,7 +677,9 @@ public final class DuelFeatureModule
         WorldBorder border = world.getWorldBorder();
         border.setCenter(0.0, 0.0);
         border.setSize(ARENA_SIZE);
-        border.setDamageAmount(0.0);
+        // The border shrinks over ten minutes; players caught outside it must take damage.
+        border.setDamageAmount(0.2);
+        border.setDamageBuffer(0.0);
         border.setWarningDistance(3);
         border.setWarningTime(5);
         border.changeSize(6.0, BORDER_SHRINK_SECONDS * 20L);
@@ -1970,4 +1972,4 @@ public final class DuelFeatureModule
         private record StoredMatch(String id, UUID playerA, UUID playerB,
                                    String mode, long bet) { }
     }
-}
+                    }
