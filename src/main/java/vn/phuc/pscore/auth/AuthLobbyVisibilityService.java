@@ -7,37 +7,41 @@ import vn.phuc.pscore.staff.GhostStateService;
 
 import java.util.Objects;
 
-/** Coordinates Auth Lobby isolation with other PSCore player-visibility states. */
+/** Keeps authenticated and unauthenticated players in separate visibility groups. */
 public final class AuthLobbyVisibilityService {
 
     private static volatile AuthLobbyWorldManager activeWorldManager;
+    private static volatile AuthLobbyStateManager activeStateManager;
 
     private final Plugin plugin;
     private final AuthLobbyWorldManager worldManager;
+    private final AuthLobbyStateManager stateManager;
 
     public AuthLobbyVisibilityService(
             Plugin plugin,
-            AuthLobbyWorldManager worldManager
+            AuthLobbyWorldManager worldManager,
+            AuthLobbyStateManager stateManager
     ) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.worldManager = Objects.requireNonNull(worldManager, "worldManager");
+        this.stateManager = Objects.requireNonNull(stateManager, "stateManager");
         activeWorldManager = worldManager;
+        activeStateManager = stateManager;
     }
 
-    /** True when the target must remain hidden from this viewer. */
     public static boolean mustHide(Player viewer, Player target) {
         if (viewer == null || target == null) {
             return true;
         }
-
         if (GhostStateService.isHiddenGhost(target.getUniqueId())) {
             return true;
         }
-
-        AuthLobbyWorldManager manager = activeWorldManager;
-        return manager != null
-                && (manager.isAuthLobby(viewer.getWorld())
-                || manager.isAuthLobby(target.getWorld()));
+        AuthLobbyStateManager states = activeStateManager;
+        if (states == null) {
+            return false;
+        }
+        return states.isPending(viewer.getUniqueId())
+                != states.isPending(target.getUniqueId());
     }
 
     public void refresh() {
@@ -46,7 +50,6 @@ public final class AuthLobbyVisibilityService {
                 if (viewer.equals(target)) {
                     continue;
                 }
-
                 if (mustHide(viewer, target)) {
                     viewer.hidePlayer(plugin, target);
                 } else {
@@ -57,16 +60,17 @@ public final class AuthLobbyVisibilityService {
     }
 
     public void refresh(Player player) {
-        if (player == null || !player.isOnline()) {
-            return;
+        if (player != null && player.isOnline()) {
+            refresh();
         }
-
-        refresh();
     }
 
     public void clearWorldManager() {
         if (activeWorldManager == worldManager) {
             activeWorldManager = null;
+        }
+        if (activeStateManager == stateManager) {
+            activeStateManager = null;
         }
     }
 }
