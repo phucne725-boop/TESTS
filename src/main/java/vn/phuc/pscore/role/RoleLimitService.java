@@ -1,6 +1,7 @@
 package vn.phuc.pscore.role;
 
 import org.bukkit.Bukkit;
+
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -10,13 +11,7 @@ import java.util.UUID;
 public final class RoleLimitService {
 
     private static final Set<String> RANK_LIMIT_ROLES = Set.of(
-            "owner",
-            "admin",
-            "helper",
-            "spectator",
-            "system",
-            "media",
-            "donator"
+            "owner", "admin", "helper", "spectator", "system", "media", "donater", "donator"
     );
 
     private final RoleService roleService;
