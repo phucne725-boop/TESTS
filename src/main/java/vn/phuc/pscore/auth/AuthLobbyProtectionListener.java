@@ -85,7 +85,10 @@ public final class AuthLobbyProtectionListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onInventoryClick(InventoryClickEvent event) {
         if (event.getWhoClicked() instanceof Player player
-                && isProtected(player)) {
+                && isProtected(player)
+                && !AuthMethodSelectionListener.isSelectionInventory(
+                        event.getView().getTopInventory()
+                )) {
             event.setCancelled(true);
         }
     }
@@ -93,7 +96,10 @@ public final class AuthLobbyProtectionListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onInventoryDrag(InventoryDragEvent event) {
         if (event.getWhoClicked() instanceof Player player
-                && isProtected(player)) {
+                && isProtected(player)
+                && !AuthMethodSelectionListener.isSelectionInventory(
+                        event.getView().getTopInventory()
+                )) {
             event.setCancelled(true);
         }
     }
