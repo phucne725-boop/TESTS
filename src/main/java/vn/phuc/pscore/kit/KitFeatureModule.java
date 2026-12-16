@@ -70,11 +70,11 @@ public final class KitFeatureModule
         this.repository = new KitRepository(plugin.getDatabaseManager());
         this.trimPatternKey = plugin.getConfig().getString(
                 "kit.armor-trim.pattern",
-                "sentry"
+                "eye"
         );
         this.trimMaterialKey = plugin.getConfig().getString(
                 "kit.armor-trim.material",
-                "amethyst"
+                "diamond"
         );
 
         PluginCommand command = plugin.getCommand("kit");
@@ -326,7 +326,7 @@ public final class KitFeatureModule
 
     private String normalizeKey(String value) {
         return value == null || value.isBlank()
-                ? "sentry"
+                ? "eye"
                 : value.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
@@ -482,4 +482,4 @@ public final class KitFeatureModule
             }
         }
     }
-      }
+        }
