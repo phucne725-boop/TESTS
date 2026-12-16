@@ -1499,8 +1499,10 @@ public final class DuelFeatureModule
         MONEY_BET("Money Bet");
 
         private final String label;
-        DuelMode(String label) { this.label = label; }
 
+        DuelMode(String label) {
+            this.label = label;
+        }
     }
 
     private enum ArenaType {
@@ -1509,11 +1511,11 @@ public final class DuelFeatureModule
 
         private final String label;
         private final String worldName;
+
         ArenaType(String label, String worldName) {
             this.label = label;
             this.worldName = worldName;
         }
-
     }
 
     private record Invitation(
@@ -1699,20 +1701,18 @@ public final class DuelFeatureModule
                 player.removePotionEffect(active.getType());
             }
             for (Map<?, ?> rawEffectMap : config.getMapList("effects")) {
-    try {
-        Map<String, Object> effectMap = new java.util.HashMap<>();
-
-        for (Map.Entry<?, ?> entry : rawEffectMap.entrySet()) {
-            if (entry.getKey() instanceof String key) {
-                effectMap.put(key, entry.getValue());
-            }
-        }
-
-        PotionEffect effect = PotionEffect.deserialize(effectMap);
-        player.addPotionEffect(effect, true);
-    } catch (RuntimeException ignored) {
-        // Preserve the rest of the snapshot if one legacy effect is invalid.
-    }
+                try {
+                    Map<String, Object> effectMap = new HashMap<>();
+                    for (Map.Entry<?, ?> entry : rawEffectMap.entrySet()) {
+                        if (entry.getKey() instanceof String key) {
+                            effectMap.put(key, entry.getValue());
+                        }
+                    }
+                    PotionEffect effect = PotionEffect.deserialize(effectMap);
+                    player.addPotionEffect(effect, true);
+                } catch (RuntimeException ignored) {
+                    // Preserve the rest of the snapshot if one legacy effect is invalid.
+                }
             }
 
             double health = config.getDouble("health", player.getMaxHealth());
@@ -1970,4 +1970,4 @@ public final class DuelFeatureModule
         private record StoredMatch(String id, UUID playerA, UUID playerB,
                                    String mode, long bet) { }
     }
-                    }
+}
