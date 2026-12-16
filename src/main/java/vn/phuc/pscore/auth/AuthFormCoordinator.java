@@ -38,25 +38,86 @@ public final class AuthFormCoordinator {
                 : resultLogger;
     }
 
-    public boolean openInitialForm(Player player) {
-        Objects.requireNonNull(player);
-
-        UUID playerId = player.getUniqueId();
-
-        if (authService.isAuthenticated(playerId)) {
-            return false;
-        }
-
-        AuthFormType type = authRepository.exists(playerId)
+    public AuthFormType getInitialType(UUID playerId) {
+        Objects.requireNonNull(playerId, "playerId");
+        return authRepository.exists(playerId)
                 ? AuthFormType.LOGIN
                 : AuthFormType.REGISTER;
+    }
 
-        AuthFormDefinition definition =
-                type == AuthFormType.LOGIN
-                        ? AuthFormFactory.login()
-                        : AuthFormFactory.register();
+    /** Opens the selected login/register form for either Paper Dialog or Cumulus. */
+    public boolean openForm(Player player, AuthFormType type) {
+        Objects.requireNonNull(player, "player");
+        if (type != AuthFormType.LOGIN && type != AuthFormType.REGISTER) {
+            return false;
+        }
+        if (!player.isOnline() || authService.isAuthenticated(player.getUniqueId())) {
+            return false;
+        }
+        return open(player, type == AuthFormType.LOGIN
+                ? AuthFormFactory.login()
+                : AuthFormFactory.register());
+    }
 
-        return open(player, definition);
+    /** Kept for callers from existing integrations; initial entry now goes through method selection. */
+    public boolean openInitialForm(Player player) {
+        Objects.requireNonNull(player, "player");
+        return openForm(player, getInitialType(player.getUniqueId()));
+    }
+
+    /** Processes password data captured privately by AuthChatInputListener. */
+    public void submitChat(
+            Player player,
+            AuthFormType type,
+            char[] password,
+            char[] confirmation
+    ) {
+        Objects.requireNonNull(player, "player");
+        Objects.requireNonNull(type, "type");
+        UUID playerId = player.getUniqueId();
+        if (!player.isOnline() || authService.isAuthenticated(playerId)
+                || (type != AuthFormType.LOGIN && type != AuthFormType.REGISTER)) {
+            clear(password);
+            clear(confirmation);
+            return;
+        }
+        if (!sessions.open(playerId, type)) {
+            clear(password);
+            clear(confirmation);
+            player.sendMessage("§cMột thao tác xác thực khác đang được xử lý. Hãy thử lại.");
+            return;
+        }
+
+        AuthFormResult result;
+        try {
+            if (type == AuthFormType.LOGIN) {
+                authService.login(playerId, password);
+                result = AuthFormResult.success("Đăng nhập thành công!");
+            } else {
+                authService.register(playerId, player.getName(), password, confirmation);
+                result = AuthFormResult.success("Đăng ký thành công!");
+            }
+        } catch (AuthException exception) {
+            result = AuthFormResult.failure(exception.getMessage());
+        } catch (RuntimeException exception) {
+            plugin.getLogger().severe("Chat authentication failed: "
+                    + exception.getClass().getSimpleName());
+            result = AuthFormResult.failure("Có lỗi xảy ra. Vui lòng thử lại.");
+        } finally {
+            clear(password);
+            clear(confirmation);
+            sessions.finish(playerId);
+        }
+
+        if (player.isOnline()) {
+            publishResult(player, type, result);
+        }
+    }
+
+    private static void clear(char[] value) {
+        if (value != null) {
+            Arrays.fill(value, '\0');
+        }
     }
 
     public boolean openChangePasswordForm(Player player) {
@@ -337,4 +398,4 @@ public final class AuthFormCoordinator {
     public void shutdown() {
         sessions.clear();
     }
-                        }
+            }
