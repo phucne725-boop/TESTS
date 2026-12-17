@@ -2,31 +2,47 @@ package vn.phuc.pscore.auction.order;
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
-import vn.phuc.pscore.role.RoleLimitService;
-import vn.phuc.pscore.role.RoleService;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryMatcher;
 import vn.phuc.pscore.auction.order.delivery.OrderDeliveryService;
 import vn.phuc.pscore.auction.order.delivery.SqliteOrderDeliveryRepository;
+import vn.phuc.pscore.role.RoleLimitService;
+import vn.phuc.pscore.role.RoleService;
 
 import java.util.Objects;
 
+/**
+ * Registers Order House, account bootstrap, recovery, expiry
+ * and archive maintenance.
+ */
 public final class OrderFeatureModule
-        implements PSCore.FeatureModule {
+        implements PSCore.FeatureModule, Listener {
 
+    private PSCore plugin;
     private OrderMenuController controller;
     private BukkitTask maintenanceTask;
 
+    private OrderService orderService;
+    private OrderDeliveryService deliveryService;
+    private OrderArchiveMaintenanceService archiveService;
+
     @Override
     public void enable(PSCore plugin) {
-        Objects.requireNonNull(plugin, "plugin");
+        this.plugin = Objects.requireNonNull(
+                plugin,
+                "plugin"
+        );
 
         RoleLimitService roleLimits = new RoleLimitService(
                 plugin.requireFeature(RoleService.class)
         );
 
-        OrderService orderService = new OrderService(
+        orderService = new OrderService(
                 new SqliteOrderRepository(
                         plugin.getDatabaseManager()
                 ),
@@ -34,25 +50,50 @@ public final class OrderFeatureModule
                 roleLimits
         );
 
-        OrderDeliveryService deliveryService =
-                new OrderDeliveryService(
-                        new SqliteOrderDeliveryRepository(
-                                plugin.getDatabaseManager()
-                        ),
-                        new OrderDeliveryMatcher(),
-                        orderService
-                );
+        deliveryService = new OrderDeliveryService(
+                new SqliteOrderDeliveryRepository(
+                        plugin.getDatabaseManager()
+                ),
+                new OrderDeliveryMatcher(),
+                orderService
+        );
+
+        archiveService = new OrderArchiveMaintenanceService(
+                plugin.getDatabaseManager()
+        );
+
+        Bukkit.getPluginManager().registerEvents(
+                this,
+                plugin
+        );
 
         /*
-         * Khôi phục trạng thái trước khi chạy kiểm tra hết hạn.
-         * Đơn có delivery chưa được xử lý sẽ không bị hoàn escrow tự động.
+         * Make sure every online player has an Economy account before
+         * the Order UI allows the player to create a paid order.
          */
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            ensurePlayerAccount(online);
+        }
+
         try {
             deliveryService.recoverPending();
 
+            int archived = archiveService.archiveEligible(
+                    System.currentTimeMillis()
+            );
+
+            if (archived > 0) {
+                plugin.getLogger().info(
+                        "Archived "
+                                + archived
+                                + " fully received Order(s) during startup."
+                );
+            }
+
         } catch (RuntimeException exception) {
             throw new IllegalStateException(
-                    "Could not recover pending order deliveries.",
+                    "Could not recover pending Order deliveries "
+                            + "and archive state.",
                     exception
             );
         }
@@ -94,13 +135,9 @@ public final class OrderFeatureModule
 
         maintenanceTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
-                () -> runMaintenance(
-                        plugin,
-                        orderService,
-                        deliveryService
-                ),
-                6000L,
-                6000L
+                this::runMaintenance,
+                600L,
+                600L
         );
 
         plugin.getLogger().info(
@@ -108,23 +145,58 @@ public final class OrderFeatureModule
         );
     }
 
-    private void runMaintenance(
-            PSCore plugin,
-            OrderService orderService,
-            OrderDeliveryService deliveryService
-    ) {
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        ensurePlayerAccount(event.getPlayer());
+    }
+
+    private void ensurePlayerAccount(Player player) {
+        try {
+            plugin.getEconomyService().getOrCreateAccount(
+                    player.getUniqueId(),
+                    player.getName()
+            );
+
+        } catch (RuntimeException exception) {
+            plugin.getLogger().warning(
+                    "Could not ensure Economy account for "
+                            + player.getName()
+                            + ": "
+                            + exception.getMessage()
+            );
+        }
+    }
+
+    private void runMaintenance() {
+        if (plugin == null
+                || orderService == null
+                || deliveryService == null
+                || archiveService == null) {
+            return;
+        }
+
         try {
             deliveryService.recoverPending();
 
-            int expired = orderService.expireDueOrders(
-                    System.currentTimeMillis()
-            );
+            long now = System.currentTimeMillis();
+
+            int expired = orderService.expireDueOrders(now);
 
             if (expired > 0) {
                 plugin.getLogger().info(
                         "Expired and refunded "
                                 + expired
                                 + " player orders."
+                );
+            }
+
+            int archived = archiveService.archiveEligible(now);
+
+            if (archived > 0) {
+                plugin.getLogger().info(
+                        "Archived "
+                                + archived
+                                + " fully delivered and fully claimed Order(s)."
                 );
             }
 
@@ -153,5 +225,10 @@ public final class OrderFeatureModule
             controller.shutdown();
             controller = null;
         }
+
+        orderService = null;
+        deliveryService = null;
+        archiveService = null;
+        plugin = null;
     }
-    }
+                }
