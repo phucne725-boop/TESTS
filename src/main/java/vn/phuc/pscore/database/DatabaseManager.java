@@ -29,8 +29,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV20",
             "vn.phuc.pscore.database.SettingsAndKitMigrationV21",
             "vn.phuc.pscore.database.OrderReceivingMigrationV22",
-            "vn.phuc.pscore.database.OrderArchiveAfterReceiveMigrationV23",
-            "vn.phuc.pscore.database.PlayerRespawnPreferenceMigrationV24"
+            "vn.phuc.pscore.database.PlayerRespawnPreferenceMigrationV24",
+            "vn.phuc.pscore.database.OrderArchiveAfterReceiveMigrationV25"
     );
 
     private final PSCore plugin;
@@ -46,12 +46,16 @@ public final class DatabaseManager {
 
     public DatabaseManager(PSCore plugin) {
         this.plugin = plugin;
+
         config = new DatabaseConfig(plugin);
         connectionFactory = new SqliteConnectionFactory(config);
         migrationRunner = new MigrationRunner(loadMigrations());
         health = new DatabaseHealth(connectionFactory);
         transactions = new DatabaseTransactionRunner(connectionFactory);
-        backups = new DatabaseBackupService(config, connectionFactory);
+        backups = new DatabaseBackupService(
+                config,
+                connectionFactory
+        );
     }
 
     private List<Migration> loadMigrations() {
@@ -89,7 +93,8 @@ public final class DatabaseManager {
 
             } catch (ClassNotFoundException exception) {
                 plugin.getLogger().fine(
-                        "Migration is not present yet: " + className
+                        "Migration is not present yet: "
+                                + className
                 );
 
             } catch (ReflectiveOperationException exception) {
@@ -118,6 +123,7 @@ public final class DatabaseManager {
 
             try (Connection connection =
                          connectionFactory.openConnection()) {
+
                 connectionFactory.initializeJournalMode(connection);
                 migrationRunner.run(connection);
             }
@@ -215,4 +221,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-}
+                }
