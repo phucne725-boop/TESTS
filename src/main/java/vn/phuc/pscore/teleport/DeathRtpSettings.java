@@ -13,19 +13,30 @@ public record DeathRtpSettings(
     public static DeathRtpSettings from(FileConfiguration config) {
         Objects.requireNonNull(config, "config");
 
+        /*
+         * Prefer the canonical teleport.* path if it exists.
+         * Read the existing kit.* path as fallback so older config.yml
+         * values are not silently discarded.
+         */
+        String canonical = "teleport.death-rtp.";
+        String legacy = "kit.death-rtp.";
+
         return new DeathRtpSettings(
                 config.getBoolean(
-                        "teleport.death-rtp.enabled",
-                        true
+                        canonical + "enabled",
+                        config.getBoolean(legacy + "enabled", true)
                 ),
                 config.getBoolean(
-                        "teleport.death-rtp.same-environment",
-                        true
+                        canonical + "same-environment",
+                        config.getBoolean(legacy + "same-environment", true)
                 ),
                 config.getBoolean(
-                        "teleport.death-rtp.only-when-no-bed-or-anchor",
-                        false
+                        canonical + "only-when-no-bed-or-anchor",
+                        config.getBoolean(
+                                legacy + "only-when-no-bed-or-anchor",
+                                false
+                        )
                 )
         );
     }
-      }
+}
