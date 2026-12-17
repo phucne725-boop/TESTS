@@ -10,17 +10,30 @@ import vn.phuc.pscore.PSCore;
 
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
-/** Hides the seed command from player suggestions and blocks player use. */
+/**
+ * Hides and blocks the Seed and plugin-information commands for every player.
+ * This module applies in every world, so it covers both PS-Eco and PS-Chill.
+ */
 public final class SeedVisibilityModule
         implements PSCore.FeatureModule, Listener {
+
+    private static final Set<String> BLOCKED_ROOTS = Set.of(
+            "seed",
+            "plugin",
+            "plugins",
+            "pl"
+    );
 
     @Override
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
+
         Bukkit.getPluginManager().registerEvents(this, plugin);
+
         plugin.getLogger().info(
-                "Seed command is hidden from player suggestions and blocked for players."
+                "Seed and plugin-information commands are hidden and blocked for players."
         );
     }
 
@@ -31,40 +44,47 @@ public final class SeedVisibilityModule
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerCommand(PlayerCommandPreprocessEvent event) {
-        if (isSeedInvocation(event.getMessage())) {
-            event.setCancelled(true);
-            event.getPlayer().sendMessage("§cLệnh này không khả dụng.");
+        if (!isBlockedInvocation(event.getMessage())) {
+            return;
         }
+
+        event.setCancelled(true);
+        event.getPlayer().sendMessage("§cLệnh này không khả dụng.");
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerCommandSend(PlayerCommandSendEvent event) {
-        event.getCommands().removeIf(SeedVisibilityModule::isSeedLabel);
+        event.getCommands().removeIf(
+                SeedVisibilityModule::isBlockedLabel
+        );
     }
 
-    private static boolean isSeedInvocation(String rawCommand) {
+    private static boolean isBlockedInvocation(String rawCommand) {
         if (rawCommand == null || rawCommand.isBlank()) {
             return false;
         }
 
         String command = rawCommand.trim();
+
         if (command.startsWith("/")) {
             command = command.substring(1).trim();
         }
+
         if (command.isEmpty()) {
             return false;
         }
 
         String[] tokens = command.split("\\s+");
-        if (isSeedLabel(tokens[0])) {
+
+        if (isBlockedLabel(tokens[0])) {
             return true;
         }
 
-        // Block /execute ... run seed as an indirect invocation as well.
+        // Also reject indirect execution such as /execute ... run seed.
         if (isCommandLabel(tokens[0], "execute")) {
             for (int index = 1; index + 1 < tokens.length; index++) {
                 if (isCommandLabel(tokens[index], "run")
-                        && isSeedLabel(tokens[index + 1])) {
+                        && isBlockedLabel(tokens[index + 1])) {
                     return true;
                 }
             }
@@ -73,20 +93,36 @@ public final class SeedVisibilityModule
         return false;
     }
 
-    private static boolean isSeedLabel(String value) {
-        return isCommandLabel(value, "seed");
-    }
-
-    private static boolean isCommandLabel(String value, String expected) {
+    private static boolean isBlockedLabel(String value) {
         if (value == null || value.isBlank()) {
             return false;
         }
 
         String label = value.toLowerCase(Locale.ROOT);
         int namespaceSeparator = label.lastIndexOf(':');
+
         if (namespaceSeparator >= 0) {
             label = label.substring(namespaceSeparator + 1);
         }
+
+        return BLOCKED_ROOTS.contains(label);
+    }
+
+    private static boolean isCommandLabel(
+            String value,
+            String expected
+    ) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+
+        String label = value.toLowerCase(Locale.ROOT);
+        int namespaceSeparator = label.lastIndexOf(':');
+
+        if (namespaceSeparator >= 0) {
+            label = label.substring(namespaceSeparator + 1);
+        }
+
         return label.equals(expected);
     }
         }
