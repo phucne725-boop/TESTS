@@ -252,7 +252,7 @@ public final class SettingsMenuController
                                 "Scoreboard",
                                 settings.scoreboardEnabled()
                         ),
-                        "§7Tắt sẽ chỉ hiển thị IP máy chủ.",
+                        "§7Tắt sẽ ẩn bảng điểm cá nhân.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -322,7 +322,8 @@ public final class SettingsMenuController
                 item(
                         Material.ENDER_PEARL,
                         statusName("TPAuto", settings.tpAutoEnabled()),
-                        "§7Tự động chấp nhận yêu cầu TPA và TPAHere.",
+                        "§7Chỉ tự động chấp nhận yêu cầu /tpa gửi đến bạn.",
+                        "§7Không tự động chấp nhận /tpahere hoặc /tphere.",
                         "§eNhấn để đổi trạng thái."
                 )
         );
@@ -588,7 +589,7 @@ public final class SettingsMenuController
                 player.sendMessage(
                         enabled
                                 ? "§aĐã bật Scoreboard."
-                                : "§eScoreboard sẽ chỉ hiển thị IP máy chủ."
+                                : "§eĐã ẩn Scoreboard cá nhân."
                 );
 
                 openMain(player);
@@ -654,8 +655,8 @@ public final class SettingsMenuController
 
                 player.sendMessage(
                         enabled
-                                ? "§aĐã bật tự động chấp nhận TPA và TPAHere."
-                                : "§eĐã tắt tự động chấp nhận TPA và TPAHere."
+                                ? "§aĐã bật tự động chấp nhận TPA gửi đến bạn."
+                                : "§eĐã tắt tự động chấp nhận TPA gửi đến bạn."
                 );
 
                 openMain(player);
@@ -856,4 +857,4 @@ public final class SettingsMenuController
 
         plugin = null;
     }
-                        }
+}
