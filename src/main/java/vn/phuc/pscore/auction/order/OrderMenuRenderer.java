@@ -4,9 +4,13 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.economy.MoneyFormatter;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryRecord;
+import vn.phuc.pscore.auction.order.delivery.OrderDeliveryService;
 
+import java.util.UUID;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -53,9 +57,18 @@ public final class OrderMenuRenderer {
     }
 
     private final OrderService service;
+    private final OrderDeliveryService deliveryService;
 
     public OrderMenuRenderer(OrderService service) {
+        this(service, null);
+    }
+
+    public OrderMenuRenderer(
+            OrderService service,
+            OrderDeliveryService deliveryService
+    ) {
         this.service = service;
+        this.deliveryService = deliveryService;
     }
 
     public Inventory render(
@@ -80,6 +93,8 @@ public final class OrderMenuRenderer {
             case MANAGEMENT -> "§8Quản lý đơn mua";
             case MATERIAL_PICKER -> "§8Chọn vật phẩm đặt mua";
             case CONFIRM_CREATE -> "§8Xác nhận tạo đơn";
+            case ORDER_DETAIL -> "§8Chi tiết đơn mua";
+            case RECEIVE_WAREHOUSE -> "§8Kho nhận hàng";
         };
 
         Inventory inventory = Bukkit.createInventory(
@@ -114,6 +129,22 @@ public final class OrderMenuRenderer {
                             inventory,
                             holder,
                             session
+                    );
+
+            case ORDER_DETAIL ->
+                    renderOrderDetail(
+                            inventory,
+                            holder,
+                            session,
+                            player
+                    );
+
+            case RECEIVE_WAREHOUSE ->
+                    renderReceiveWarehouse(
+                            inventory,
+                            holder,
+                            session,
+                            player
                     );
         }
 
@@ -220,8 +251,8 @@ public final class OrderMenuRenderer {
                                 "§7Trang: §f"
                                         + (pageIndex + 1)
                                         + "/" + totalPages,
-                                "§eNhấn cùng một đơn hai lần để đóng",
-                                "§7Tiền còn lại sẽ được hoàn về tài khoản"
+                                "§eNhấn vào đơn để quản lý và nhận hàng",
+                                "§7Có thể đóng đơn trong màn hình chi tiết"
                         )
                 )
         );
@@ -530,6 +561,384 @@ public final class OrderMenuRenderer {
         );
     }
 
+    private void renderOrderDetail(
+            Inventory inventory,
+            OrderMenuHolder holder,
+            OrderMenuSession session,
+            Player player
+    ) {
+        UUID orderId = session.getSelectedOrderId();
+        OrderListing order = orderId == null
+                ? null
+                : service.find(orderId).orElse(null);
+
+        if (order == null) {
+            inventory.setItem(
+                    22,
+                    OrderMenuItemFactory.button(
+                            Material.BARRIER,
+                            "§cKhông tìm thấy đơn",
+                            List.of("§7Đơn có thể đã bị xóa.")
+                    )
+            );
+
+            setButton(
+                    inventory,
+                    holder,
+                    49,
+                    OrderMenuHolder.Action.BACK_TO_BOARD,
+                    Material.ARROW,
+                    "§eQuay lại",
+                    List.of()
+            );
+
+            return;
+        }
+
+        inventory.setItem(
+                13,
+                OrderMenuItemFactory.orderItem(order)
+        );
+
+        boolean owner = order.getOwnerUuid().equals(
+                player.getUniqueId()
+        );
+
+        inventory.setItem(
+                4,
+                OrderMenuItemFactory.button(
+                        Material.PAPER,
+                        owner ? "§6Quản lý đơn của bạn" : "§6Chi tiết đơn mua",
+                        List.of(
+                                "§7Người đặt: §f" + offlineName(order.getOwnerUuid()),
+                                "§7Vật phẩm: §f"
+                                        + OrderMenuItemFactory.displayMaterial(
+                                                order.getMaterialKey()
+                                        ),
+                                "§7Đã giao: §f" + order.getDeliveredQuantity(),
+                                "§7Còn thiếu: §f" + order.getRemainingQuantity(),
+                                "§7Giá/món: §a"
+                                        + MoneyFormatter.format(order.getUnitPrice()),
+                                "§7Trạng thái: §f" + order.getStatus().name()
+                        )
+                )
+        );
+
+        if (owner) {
+            setButton(
+                    inventory,
+                    holder,
+                    29,
+                    OrderMenuHolder.Action.OPEN_RECEIVE_WAREHOUSE,
+                    Material.CHEST,
+                    "§aKho nhận hàng",
+                    List.of(
+                            "§7Nhận những vật phẩm đã giao vào đơn này.",
+                            "§7Túi đầy thì phần còn lại vẫn ở trong đơn."
+                    )
+            );
+
+            if (order.isActive()) {
+                setButton(
+                        inventory,
+                        holder,
+                        31,
+                        OrderMenuHolder.Action.CLOSE_ORDER,
+                        Material.BARRIER,
+                        "§cĐóng đơn",
+                        List.of(
+                                "§7Hoàn lại phần tiền escrow chưa sử dụng.",
+                                "§eNhấn để xác nhận đóng đơn."
+                        )
+                );
+            }
+        } else if (order.isActive()) {
+            setButton(
+                    inventory,
+                    holder,
+                    29,
+                    OrderMenuHolder.Action.DELIVER_ALL,
+                    Material.HOPPER,
+                    "§aGiao tất cả vật phẩm phù hợp",
+                    List.of(
+                            "§7Quét túi đồ và tự lấy đúng vật phẩm của đơn.",
+                            "§7Không lấy quá số lượng còn thiếu.",
+                            "§eNhấn để giao tối đa."
+                    )
+            );
+
+            setButton(
+                    inventory,
+                    holder,
+                    31,
+                    OrderMenuHolder.Action.DELIVER_AMOUNT,
+                    Material.WRITABLE_BOOK,
+                    "§eNhập số lượng muốn giao",
+                    List.of(
+                            "§7Tự lấy vật phẩm phù hợp trong túi đồ.",
+                            "§7Vật phẩm dư vẫn nằm trong túi."
+                    )
+            );
+        } else {
+            inventory.setItem(
+                    30,
+                    OrderMenuItemFactory.button(
+                            Material.BARRIER,
+                            "§cĐơn không còn nhận giao",
+                            List.of()
+                    )
+            );
+        }
+
+        setButton(
+                inventory,
+                holder,
+                49,
+                OrderMenuHolder.Action.BACK_TO_BOARD,
+                Material.ARROW,
+                session.getReturnView() == OrderMenuSession.View.MANAGEMENT
+                        ? "§eQuay lại quản lý đơn"
+                        : "§eQuay lại bảng đơn",
+                List.of()
+        );
+
+        setButton(
+                inventory,
+                holder,
+                53,
+                OrderMenuHolder.Action.CLOSE,
+                Material.BARRIER,
+                "§cĐóng",
+                List.of()
+        );
+    }
+
+    private void renderReceiveWarehouse(
+            Inventory inventory,
+            OrderMenuHolder holder,
+            OrderMenuSession session,
+            Player player
+    ) {
+        UUID orderId = session.getSelectedOrderId();
+        OrderListing order = orderId == null
+                ? null
+                : service.find(orderId).orElse(null);
+
+        if (order == null
+                || !order.getOwnerUuid().equals(player.getUniqueId())) {
+            inventory.setItem(
+                    22,
+                    OrderMenuItemFactory.button(
+                            Material.BARRIER,
+                            "§cKhông có quyền truy cập kho",
+                            List.of()
+                    )
+            );
+
+            setButton(
+                    inventory,
+                    holder,
+                    51,
+                    OrderMenuHolder.Action.BACK_TO_ORDER_DETAIL,
+                    Material.ARROW,
+                    "§eQuay lại",
+                    List.of()
+            );
+
+            return;
+        }
+
+        List<OrderDeliveryRecord> records = deliveryService == null
+                ? List.of()
+                : deliveryService.findClaimableByOwner(
+                        player.getUniqueId(),
+                        orderId
+                );
+
+        int totalUnclaimed = records.stream()
+                .mapToInt(OrderDeliveryRecord::getUnclaimedAmount)
+                .sum();
+
+        inventory.setItem(
+                4,
+                OrderMenuItemFactory.button(
+                        Material.CHEST,
+                        "§6Kho nhận hàng của đơn",
+                        List.of(
+                                "§7Vật phẩm: §f"
+                                        + OrderMenuItemFactory.displayMaterial(
+                                                order.getMaterialKey()
+                                        ),
+                                "§7Delivery chờ nhận: §f" + records.size(),
+                                "§7Tổng còn trong kho: §f" + totalUnclaimed,
+                                "§eChuột trái: lấy tối đa có thể",
+                                "§eChuột phải: nhập số lượng muốn lấy"
+                        )
+                )
+        );
+
+        int totalPages = Math.max(
+                1,
+                (records.size() + PAGE_SIZE - 1) / PAGE_SIZE
+        );
+
+        int pageIndex = Math.min(
+                session.getPage(),
+                totalPages - 1
+        );
+
+        int from = Math.min(
+                records.size(),
+                pageIndex * PAGE_SIZE
+        );
+
+        int to = Math.min(
+                records.size(),
+                from + PAGE_SIZE
+        );
+
+        List<Integer> slots = getContentSlots();
+
+        for (int index = from; index < to; index++) {
+            OrderDeliveryRecord record = records.get(index);
+            int slot = slots.get(index - from);
+
+            List<ItemStack> preview = deliveryService.getClaimPreview(record);
+
+            ItemStack icon = preview.isEmpty()
+                    ? new ItemStack(Material.BARRIER)
+                    : preview.get(0).clone();
+
+            var meta = icon.getItemMeta();
+
+            if (meta != null) {
+                meta.lore(List.of(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
+                                .deserialize(
+                                        "§7Người giao: §f"
+                                                + offlineName(record.getSupplierUuid())
+                                ),
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
+                                .deserialize(
+                                        "§7Đã nhận: §f"
+                                                + record.getClaimedAmount()
+                                                + "§7/§f"
+                                                + record.getAcceptedAmount()
+                                ),
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
+                                .deserialize(
+                                        "§7Còn trong kho: §a"
+                                                + record.getUnclaimedAmount()
+                                ),
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
+                                .deserialize("§eNhấn để lấy hàng")
+                ));
+
+                icon.setItemMeta(meta);
+            }
+
+            inventory.setItem(slot, icon);
+            holder.setDelivery(slot, record.getDeliveryId());
+        }
+
+        if (records.isEmpty()) {
+            inventory.setItem(
+                    22,
+                    OrderMenuItemFactory.button(
+                            Material.BARREL,
+                            "§7Kho đang trống",
+                            List.of(
+                                    "§7Khi có người giao hàng, vật phẩm sẽ hiện ở đây."
+                            )
+                    )
+            );
+        }
+
+        setButton(
+                inventory,
+                holder,
+                48,
+                OrderMenuHolder.Action.CLAIM_ALL,
+                Material.CHEST_MINECART,
+                "§aLấy tất cả",
+                List.of(
+                        "§7Lấy tối đa số vật phẩm túi đồ còn chứa được.",
+                        "§7Phần chưa lấy vẫn nằm trong kho đơn."
+                )
+        );
+
+        setButton(
+                inventory,
+                holder,
+                50,
+                OrderMenuHolder.Action.CLAIM_AMOUNT,
+                Material.WRITABLE_BOOK,
+                "§eLấy theo số lượng",
+                List.of(
+                        "§7Nhập số lượng muốn lấy khỏi kho đơn.",
+                        "§7Phần còn lại vẫn được giữ nguyên."
+                )
+        );
+
+        setButton(
+                inventory,
+                holder,
+                45,
+                OrderMenuHolder.Action.PREVIOUS_PAGE,
+                Material.ARROW,
+                "§eTrang trước",
+                List.of()
+        );
+
+        inventory.setItem(
+                46,
+                OrderMenuItemFactory.button(
+                        Material.PAPER,
+                        "§fTrang " + (pageIndex + 1) + "/" + totalPages,
+                        List.of(
+                                "§7Tổng lượt giao đang chờ: §f" + records.size()
+                        )
+                )
+        );
+
+        setButton(
+                inventory,
+                holder,
+                51,
+                OrderMenuHolder.Action.BACK_TO_ORDER_DETAIL,
+                Material.ARROW,
+                "§eQuay lại đơn",
+                List.of()
+        );
+
+        setButton(
+                inventory,
+                holder,
+                52,
+                OrderMenuHolder.Action.CLOSE,
+                Material.BARRIER,
+                "§cĐóng",
+                List.of()
+        );
+
+        setButton(
+                inventory,
+                holder,
+                53,
+                OrderMenuHolder.Action.NEXT_PAGE,
+                Material.ARROW,
+                "§eTrang tiếp",
+                List.of()
+        );
+    }
+
+    private String offlineName(UUID uuid) {
+        String name = Bukkit.getOfflinePlayer(uuid).getName();
+        return name == null || name.isBlank()
+                ? uuid.toString().substring(0, 8)
+                : name;
+    }
+
     private List<Material> getPickerMaterials(String query) {
         String normalized = query == null
                 ? ""
@@ -593,4 +1002,4 @@ public final class OrderMenuRenderer {
     private String emptyAsDash(String value) {
         return value == null || value.isBlank() ? "-" : value;
     }
-        }
+                                           }
