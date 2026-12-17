@@ -243,6 +243,22 @@ commands:
     description: Hiển thị liên kết YouTube PS-SMP.
     usage: "/youtube"
 
+  spawn:
+    description: Dịch chuyển về Spawn.
+    usage: "/spawn"
+
+  unlockspawn:
+    description: Mở khóa xây dựng Spawn dành cho Owner.
+    usage: "/unlockspawn"
+
+  lockspawn:
+    description: Lưu vị trí Spawn hiện tại và khóa bảo vệ lại.
+    usage: "/lockspawn"
+
+  info:
+    description: Mở bảng thông tin máy chủ dành cho Owner.
+    usage: "/info"
+
 permissions:
   pscore.admin:
     description: Quyền quản trị PSCore.
