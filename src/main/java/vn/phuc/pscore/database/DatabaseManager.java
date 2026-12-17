@@ -28,7 +28,9 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.DuelMigrationV19",
             "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV20",
             "vn.phuc.pscore.database.SettingsAndKitMigrationV21",
-            "vn.phuc.pscore.database.OrderReceivingMigrationV22"
+            "vn.phuc.pscore.database.OrderReceivingMigrationV22",
+            "vn.phuc.pscore.database.OrderArchiveAfterReceiveMigrationV23",
+            "vn.phuc.pscore.database.PlayerRespawnPreferenceMigrationV24"
     );
 
     private final PSCore plugin;
@@ -44,32 +46,17 @@ public final class DatabaseManager {
 
     public DatabaseManager(PSCore plugin) {
         this.plugin = plugin;
-        this.config = new DatabaseConfig(plugin);
-
-        this.connectionFactory =
-                new SqliteConnectionFactory(config);
-
-        this.migrationRunner =
-                new MigrationRunner(loadMigrations());
-
-        this.health =
-                new DatabaseHealth(connectionFactory);
-
-        this.transactions =
-                new DatabaseTransactionRunner(
-                        connectionFactory
-                );
-
-        this.backups =
-                new DatabaseBackupService(
-                        config,
-                        connectionFactory
-                );
+        config = new DatabaseConfig(plugin);
+        connectionFactory = new SqliteConnectionFactory(config);
+        migrationRunner = new MigrationRunner(loadMigrations());
+        health = new DatabaseHealth(connectionFactory);
+        transactions = new DatabaseTransactionRunner(connectionFactory);
+        backups = new DatabaseBackupService(config, connectionFactory);
     }
 
     private List<Migration> loadMigrations() {
         List<Migration> migrations = new ArrayList<>(
-                List.<Migration>of(
+                List.of(
                         new SchemaMigrationV1(),
                         new AuthMigrationV2(),
                         new OrderDeliveryMigrationV3(),
@@ -87,19 +74,16 @@ public final class DatabaseManager {
                         DatabaseManager.class.getClassLoader()
                 );
 
-                if (!Migration.class.isAssignableFrom(
-                        migrationClass
-                )) {
+                if (!Migration.class.isAssignableFrom(migrationClass)) {
                     throw new DatabaseException(
                             "Configured migration does not implement Migration: "
                                     + className
                     );
                 }
 
-                Migration migration =
-                        (Migration) migrationClass
-                                .getDeclaredConstructor()
-                                .newInstance();
+                Migration migration = (Migration) migrationClass
+                        .getDeclaredConstructor()
+                        .newInstance();
 
                 migrations.add(migration);
 
@@ -134,7 +118,6 @@ public final class DatabaseManager {
 
             try (Connection connection =
                          connectionFactory.openConnection()) {
-
                 connectionFactory.initializeJournalMode(connection);
                 migrationRunner.run(connection);
             }
@@ -175,7 +158,6 @@ public final class DatabaseManager {
 
     private void createStartupBackupIfConfigured()
             throws Exception {
-
         if (!config.isBackupEnabled()
                 || !config.isBackupBeforeStartupEnabled()) {
             return;
