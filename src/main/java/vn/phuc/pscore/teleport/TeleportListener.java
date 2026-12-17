@@ -12,7 +12,10 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.settings.RespawnPreferenceService;
+import vn.phuc.pscore.settings.RespawnSettingFeatureModule;
 import vn.phuc.pscore.sound.SoundCue;
+import vn.phuc.pscore.spawn.SpawnFeatureModule;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -28,7 +31,10 @@ public final class TeleportListener
         this.plugin = plugin;
         this.countdownService = new TeleportCountdownService(plugin);
 
-        Bukkit.getPluginManager().registerEvents(this, plugin);
+        Bukkit.getPluginManager().registerEvents(
+                this,
+                plugin
+        );
     }
 
     public TeleportCountdownService getCountdownService() {
@@ -81,21 +87,51 @@ public final class TeleportListener
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent event) {
-        countdownService.cancel(event.getEntity().getUniqueId());
+        countdownService.cancel(
+                event.getEntity().getUniqueId()
+        );
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onRespawn(PlayerRespawnEvent event) {
-        if (plugin == null || !plugin.getConfig().getBoolean(
-                "teleport.death-rtp.enabled",
-                true
-        )) {
+        if (plugin == null) {
             return;
         }
 
-        DeathRtpSettings settings = DeathRtpSettings.from(
-                plugin.getConfig()
-        );
+        Player player = event.getPlayer();
+        UUID playerId = player.getUniqueId();
+
+        /*
+         * Per-player choice has priority over the server-wide Death RTP setting.
+         */
+        RespawnSettingFeatureModule preferenceModule =
+                plugin.getFeature(RespawnSettingFeatureModule.class);
+
+        if (preferenceModule != null) {
+            RespawnPreferenceService preferenceService =
+                    preferenceModule.getPreferenceService();
+
+            if (preferenceService.isSpawnEnabled(playerId)) {
+                SpawnFeatureModule spawnModule =
+                        plugin.getFeature(SpawnFeatureModule.class);
+
+                if (spawnModule != null) {
+                    event.setRespawnLocation(
+                            spawnModule.getSpawnService().getSpawnLocation()
+                    );
+
+                    sendRespawnNotice(playerId, true);
+                    return;
+                }
+
+                plugin.getLogger().warning(
+                        "Player selected Spawn respawn, but Spawn module is unavailable."
+                );
+            }
+        }
+
+        DeathRtpSettings settings =
+                DeathRtpSettings.from(plugin.getConfig());
 
         if (!settings.enabled()) {
             return;
@@ -116,7 +152,8 @@ public final class TeleportListener
             return;
         }
 
-        RtpCommand rtpCommand = plugin.getFeature(RtpCommand.class);
+        RtpCommand rtpCommand =
+                plugin.getFeature(RtpCommand.class);
 
         if (rtpCommand == null) {
             plugin.getLogger().warning(
@@ -135,7 +172,7 @@ public final class TeleportListener
 
         } catch (RuntimeException exception) {
             plugin.getLogger().warning(
-                    "Death RTP failed for " + event.getPlayer().getName()
+                    "Death RTP failed for " + player.getName()
                             + ": " + exception.getMessage()
             );
             return;
@@ -144,40 +181,45 @@ public final class TeleportListener
         if (destination.isEmpty()) {
             plugin.getLogger().warning(
                     "Death RTP found no safe destination for "
-                            + event.getPlayer().getName()
+                            + player.getName()
                             + "; keeping the normal respawn location."
             );
             return;
         }
 
         event.setRespawnLocation(destination.get());
+        sendRespawnNotice(playerId, false);
+    }
 
-        UUID playerId = event.getPlayer().getUniqueId();
+    private void sendRespawnNotice(
+            UUID playerId,
+            boolean atSpawn
+    ) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Player player = Bukkit.getPlayer(playerId);
 
-        Bukkit.getScheduler().runTask(
-                plugin,
-                () -> {
-                    Player player = Bukkit.getPlayer(playerId);
+            if (player == null || !player.isOnline()) {
+                return;
+            }
 
-                    if (player == null || !player.isOnline()) {
-                        return;
-                    }
+            player.sendMessage(
+                    atSpawn
+                            ? "§aBạn đã hồi sinh tại Spawn theo cài đặt cá nhân."
+                            : "§aBạn đã được đưa đến một vị trí ngẫu nhiên sau khi hồi sinh."
+            );
 
-                    player.sendMessage(
-                            "§aBạn đã được đưa đến một vị trí ngẫu nhiên sau khi hồi sinh."
-                    );
-
-                    plugin.getSoundService().play(
-                            player,
-                            SoundCue.RTP
-                    );
-                }
-        );
+            plugin.getSoundService().play(
+                    player,
+                    atSpawn ? SoundCue.TELEPORT : SoundCue.RTP
+            );
+        });
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        countdownService.cancel(event.getPlayer().getUniqueId());
+        countdownService.cancel(
+                event.getPlayer().getUniqueId()
+        );
     }
 
     @Override
@@ -189,4 +231,4 @@ public final class TeleportListener
 
         plugin = null;
     }
-                }
+                                    }
