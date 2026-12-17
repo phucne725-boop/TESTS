@@ -16,7 +16,10 @@ import vn.phuc.pscore.sound.SoundCue;
 import java.util.List;
 import java.util.Objects;
 
-/** Adds the personal respawn choice to the existing /setting menu without rewriting its controller. */
+/**
+ * Adds one personal respawn choice to the existing /setting menu.
+ * There is no separate per-player RTP toggle.
+ */
 public final class RespawnSettingFeatureModule
         implements PSCore.FeatureModule, Listener {
 
@@ -41,7 +44,7 @@ public final class RespawnSettingFeatureModule
         );
 
         plugin.getLogger().info(
-                "Personal Spawn/RTP respawn setting enabled."
+                "Personal Spawn respawn setting enabled."
         );
     }
 
@@ -84,20 +87,24 @@ public final class RespawnSettingFeatureModule
             meta.setDisplayName(
                     spawn
                             ? "§aHồi sinh tại Spawn: BẬT"
-                            : "§eHồi sinh bằng RTP: BẬT"
+                            : "§eHồi sinh tại Spawn: TẮT"
             );
 
             meta.setLore(List.of(
                     "§7BẬT: Khi chết, bạn hồi sinh tại Spawn.",
-                    "§7TẮT: Khi chết, hệ thống dùng Death RTP.",
-                    "§8Cài đặt này chỉ áp dụng cho tài khoản của bạn.",
+                    "§7TẮT: Dùng Death RTP nếu server đang bật.",
+                    "§7Nếu Death RTP server tắt, Minecraft tự xử lý.",
+                    "§8Đây là lựa chọn hồi sinh duy nhất của bạn.",
                     "§eNhấn để đổi trạng thái."
             ));
 
             item.setItemMeta(meta);
         }
 
-        event.getInventory().setItem(MENU_SLOT, item);
+        event.getInventory().setItem(
+                MENU_SLOT,
+                item
+        );
     }
 
     @EventHandler(
@@ -125,12 +132,15 @@ public final class RespawnSettingFeatureModule
         player.sendMessage(
                 enabled
                         ? "§aKhi chết, bạn sẽ hồi sinh tại Spawn."
-                        : "§eKhi chết, bạn sẽ sử dụng Death RTP."
+                        : "§eKhi chết, dùng Death RTP nếu server bật; "
+                                + "nếu không sẽ hồi sinh bình thường."
         );
 
         plugin.getSoundService().play(
                 player,
-                enabled ? SoundCue.SUCCESS : SoundCue.GUI_CLICK
+                enabled
+                        ? SoundCue.SUCCESS
+                        : SoundCue.GUI_CLICK
         );
 
         SettingsMenuController settings =
