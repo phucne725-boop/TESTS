@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.scoreboard;
 
 import org.bukkit.Bukkit;
@@ -27,8 +26,9 @@ public final class ScoreboardRenderer {
 
     private static final String OBJECTIVE_NAME = "pscore";
     private static final int MAX_LINE_LENGTH = 40;
+
     private static final String SCOREBOARD_TITLE =
-            ChatColor.GOLD + "ツ PS-Smp";
+            ChatColor.AQUA + "PS-Smp ☺";
 
     private final PSCore plugin;
     private final RoleDisplayService roleDisplay;
@@ -59,13 +59,7 @@ public final class ScoreboardRenderer {
 
         boolean enabled = globallyEnabled && personallyEnabled;
 
-        boolean showAddressWhenDisabled =
-                plugin.getConfig().getBoolean(
-                        "scoreboard.show-server-address-when-disabled",
-                        true
-                );
-
-        if (!enabled && !showAddressWhenDisabled) {
+        if (!enabled) {
             ScoreboardManager manager =
                     Bukkit.getScoreboardManager();
 
@@ -88,7 +82,9 @@ public final class ScoreboardRenderer {
             roleDisplay.refreshBoard(player);
         }
 
-        Objective objective = board.getObjective(OBJECTIVE_NAME);
+        Objective objective = board.getObjective(
+                OBJECTIVE_NAME
+        );
 
         if (objective == null) {
             objective = board.registerNewObjective(
@@ -103,8 +99,7 @@ public final class ScoreboardRenderer {
 
         List<ScoreboardLine> lines = buildLines(
                 player,
-                enabled,
-                showAddressWhenDisabled
+                enabled
         );
 
         Set<String> oldEntries = previousEntries.getOrDefault(
@@ -128,7 +123,10 @@ public final class ScoreboardRenderer {
                 continue;
             }
 
-            objective.getScore(entry).setScore(line.score());
+            objective.getScore(entry).setScore(
+                    line.score()
+            );
+
             newEntries.add(entry);
         }
 
@@ -164,6 +162,7 @@ public final class ScoreboardRenderer {
 
     private Scoreboard ensurePrivateScoreboard(Player player) {
         Scoreboard current = player.getScoreboard();
+
         ScoreboardManager manager =
                 Bukkit.getScoreboardManager();
 
@@ -183,15 +182,17 @@ public final class ScoreboardRenderer {
 
     private List<ScoreboardLine> buildLines(
             Player player,
-            boolean enabled,
-            boolean showAddressWhenDisabled
+            boolean enabled
     ) {
         String roleName = roleDisplay.getRole(player)
                 .map(RoleDefinition::displayName)
                 .orElse("");
 
         String balance = "0$";
+
         long playtimeSeconds = 0L;
+        long kills = 0L;
+        long deaths = 0L;
 
         try {
             balance = MoneyFormatter.format(
@@ -209,6 +210,9 @@ public final class ScoreboardRenderer {
                             player.getUniqueId()
                     );
 
+            kills = statistics.getKills();
+            deaths = statistics.getDeaths();
+
             playtimeSeconds = statistics.getPlaytimeSeconds()
                     + plugin.getStatisticsManager()
                     .getPlaytimeTracker()
@@ -220,17 +224,14 @@ public final class ScoreboardRenderer {
             // A failed statistics read is displayed as 0m until the next refresh.
         }
 
-        String address =
-                plugin.getConfigManager().getServerAddress();
-
         return ScoreboardLayout.build(
                 enabled,
-                showAddressWhenDisabled,
                 player.getName(),
                 roleName,
                 balance,
-                playtimeSeconds / 60L,
-                address
+                kills,
+                deaths,
+                playtimeSeconds / 60L
         );
     }
 
@@ -245,4 +246,4 @@ public final class ScoreboardRenderer {
     public void clearAll() {
         previousEntries.clear();
     }
-}
+    }
