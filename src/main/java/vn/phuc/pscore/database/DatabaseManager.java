@@ -27,7 +27,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.BanMigrationV18",
             "vn.phuc.pscore.database.DuelMigrationV19",
             "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV20",
-            "vn.phuc.pscore.database.SettingsAndKitMigrationV21"
+            "vn.phuc.pscore.database.SettingsAndKitMigrationV21",
+            "vn.phuc.pscore.database.OrderReceivingMigrationV22"
     );
 
     private final PSCore plugin;
@@ -232,4 +233,4 @@ public final class DatabaseManager {
     public synchronized void shutdown() {
         initialized.set(false);
     }
-            }
+}
