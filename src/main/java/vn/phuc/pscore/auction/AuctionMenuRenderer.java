@@ -43,12 +43,25 @@ public final class AuctionMenuRenderer {
 
         if (session.getMenuType()
                 == AuctionMenuType.PUBLIC_LISTINGS) {
-            renderPublicListings(inventory, holder, session);
+            renderPublicListings(
+                    inventory,
+                    holder,
+                    session
+            );
         } else {
-            renderOwnListings(inventory, holder, player);
+            renderOwnListings(
+                    inventory,
+                    holder,
+                    player
+            );
         }
 
-        renderControls(inventory, holder, session);
+        renderControls(
+                inventory,
+                holder,
+                session
+        );
+
         return inventory;
     }
 
@@ -83,7 +96,10 @@ public final class AuctionMenuRenderer {
                     )
             );
 
-            holder.setListing(slot, listing.getListingId());
+            holder.setListing(
+                    slot,
+                    listing.getListingId()
+            );
         }
 
         inventory.setItem(
@@ -94,8 +110,10 @@ public final class AuctionMenuRenderer {
                         List.of(
                                 "§7Trang: §f"
                                         + (page.getPageIndex() + 1)
-                                        + "§7/§f" + page.getTotalPages(),
-                                "§7Tin đăng: §f" + page.getTotalItems(),
+                                        + "§7/§f"
+                                        + page.getTotalPages(),
+                                "§7Tin đăng: §f"
+                                        + page.getTotalItems(),
                                 session.getSearchQuery().isBlank()
                                         ? "§7Tìm kiếm: §fKhông có"
                                         : "§7Tìm kiếm: §f"
@@ -137,7 +155,10 @@ public final class AuctionMenuRenderer {
                     AuctionMenuItemFactory.ownListing(listing)
             );
 
-            holder.setListing(slot, listing.getListingId());
+            holder.setListing(
+                    slot,
+                    listing.getListingId()
+            );
         }
 
         inventory.setItem(
@@ -167,26 +188,6 @@ public final class AuctionMenuRenderer {
                 Material.ARROW,
                 "§eTrang trước",
                 List.of("§7Quay lại trang trước")
-        );
-
-        setButton(
-                inventory,
-                holder,
-                AuctionMenuSettings.QUICK_BUY_SLOT,
-                AuctionMenuAction.TOGGLE_QUICK_BUY,
-                session.isQuickBuyEnabled()
-                        ? Material.LIME_DYE
-                        : Material.GRAY_DYE,
-                session.isQuickBuyEnabled()
-                        ? "§a☑ Quick Buy"
-                        : "§c☐ Quick Buy",
-                List.of(
-                        "§7Khi bật: nhấn tin đăng để mua ngay",
-                        "§7Khi tắt: nhấn 2 lần để xác nhận",
-                        session.isQuickBuyEnabled()
-                                ? "§aTrạng thái: Đang bật"
-                                : "§cTrạng thái: Đang tắt"
-                )
         );
 
         setButton(
@@ -294,8 +295,13 @@ public final class AuctionMenuRenderer {
     ) {
         inventory.setItem(
                 slot,
-                AuctionMenuItemFactory.button(material, name, lore)
+                AuctionMenuItemFactory.button(
+                        material,
+                        name,
+                        lore
+                )
         );
+
         holder.setAction(slot, action);
     }
 }
