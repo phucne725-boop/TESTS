@@ -4,6 +4,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.endworld.EndWorldFeatureModule;
+import vn.phuc.pscore.endworld.EndWorldService;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,47 +19,73 @@ public final class RtpWorldResolver {
     private final PSCore plugin;
 
     public RtpWorldResolver(PSCore plugin) {
-        this.plugin = Objects.requireNonNull(plugin);
+        this.plugin = Objects.requireNonNull(plugin, "plugin");
     }
 
     public List<World> resolve() {
         List<World> worlds = new ArrayList<>();
 
-        addWorld(worlds, "overworld", World.Environment.NORMAL, "world");
-        addWorld(worlds, "nether", World.Environment.NETHER, "world_nether");
-        addWorld(worlds, "end", World.Environment.THE_END, "world_the_end");
+        addWorld(
+                worlds,
+                "overworld",
+                World.Environment.NORMAL,
+                "world"
+        );
+
+        addWorld(
+                worlds,
+                "nether",
+                World.Environment.NETHER,
+                "world_nether"
+        );
+
+        // Only the current End generation is valid for RTP.
+        activeEndWorld().ifPresent(
+                world -> addResolved(worlds, world)
+        );
 
         return List.copyOf(worlds);
     }
 
     public Optional<World> resolve(World.Environment environment) {
-        Objects.requireNonNull(environment);
+        Objects.requireNonNull(environment, "environment");
 
-        String key;
-        String defaultName;
+        return switch (environment) {
+            case NORMAL -> configuredWorld(
+                    "overworld",
+                    World.Environment.NORMAL,
+                    "world"
+            );
 
-        switch (environment) {
-            case NORMAL -> {
-                key = "overworld";
-                defaultName = "world";
-            }
-            case NETHER -> {
-                key = "nether";
-                defaultName = "world_nether";
-            }
-            case THE_END -> {
-                key = "end";
-                defaultName = "world_the_end";
-            }
-            default -> {
-                return Optional.empty();
-            }
+            case NETHER -> configuredWorld(
+                    "nether",
+                    World.Environment.NETHER,
+                    "world_nether"
+            );
+
+            case THE_END -> activeEndWorld();
+
+            default -> Optional.empty();
+        };
+    }
+
+    private Optional<World> activeEndWorld() {
+        EndWorldFeatureModule module =
+                plugin.getFeature(EndWorldFeatureModule.class);
+
+        if (module == null) {
+            return Optional.empty();
         }
 
-        List<World> matches = new ArrayList<>();
-        addWorld(matches, key, environment, defaultName);
+        EndWorldService service = module.getService();
+        World world = service.getCurrentWorld();
 
-        return matches.stream().findFirst();
+        if (world == null) {
+            return Optional.empty();
+        }
+
+        applyBorder(world, "end");
+        return Optional.of(world);
     }
 
     public Optional<World> resolveDeathWorld(
@@ -72,7 +100,8 @@ public final class RtpWorldResolver {
             }
         }
 
-        Optional<World> overworld = resolve(World.Environment.NORMAL);
+        Optional<World> overworld =
+                resolve(World.Environment.NORMAL);
 
         if (overworld.isPresent()) {
             return overworld;
@@ -82,7 +111,7 @@ public final class RtpWorldResolver {
     }
 
     public double getSearchRadius(World world) {
-        Objects.requireNonNull(world);
+        Objects.requireNonNull(world, "world");
 
         String key = getEnvironmentKey(world.getEnvironment());
 
@@ -94,7 +123,10 @@ public final class RtpWorldResolver {
 
         double configured = plugin.getConfig().getDouble(
                 "teleport.rtp-worlds." + key + ".search-radius",
-                0.0
+                plugin.getConfig().getDouble(
+                        "kit.rtp-worlds." + key + ".search-radius",
+                        0.0
+                )
         );
 
         if (!Double.isFinite(configured) || configured < 0.0) {
@@ -105,11 +137,26 @@ public final class RtpWorldResolver {
             return borderRadius;
         }
 
-        if (configured == 0.0) {
-            return borderRadius;
-        }
+        return configured == 0.0
+                ? borderRadius
+                : Math.min(configured, borderRadius);
+    }
 
-        return Math.min(configured, borderRadius);
+    private Optional<World> configuredWorld(
+            String key,
+            World.Environment expected,
+            String defaultName
+    ) {
+        List<World> matches = new ArrayList<>();
+
+        addWorld(
+                matches,
+                key,
+                expected,
+                defaultName
+        );
+
+        return matches.stream().findFirst();
     }
 
     private double getUsableBorderRadius(World world) {
@@ -133,66 +180,77 @@ public final class RtpWorldResolver {
     private void addWorld(
             List<World> result,
             String key,
-            World.Environment expectedEnvironment,
+            World.Environment expected,
             String defaultName
     ) {
-        String configPath = "teleport.rtp-worlds." + key + ".world";
+        String path = "teleport.rtp-worlds." + key + ".world";
 
-        String worldName = plugin.getConfig().getString(
-                configPath,
-                defaultName
+        String name = plugin.getConfig().getString(
+                path,
+                plugin.getConfig().getString(
+                        "kit.rtp-worlds." + key + ".world",
+                        defaultName
+                )
         );
 
-        if (worldName == null || worldName.isBlank()) {
+        if (name == null || name.isBlank()) {
             plugin.getLogger().warning(
-                    "RTP world name is empty: " + configPath
+                    "RTP world name is empty: " + path
             );
             return;
         }
 
-        World world = Bukkit.getWorld(worldName.trim());
+        World world = Bukkit.getWorld(name.trim());
 
         if (world == null) {
             plugin.getLogger().warning(
-                    "Configured RTP world is not loaded: " + worldName
+                    "Configured RTP world is not loaded: " + name
             );
             return;
         }
 
-        if (world.getEnvironment() != expectedEnvironment) {
+        if (world.getEnvironment() != expected) {
             plugin.getLogger().warning(
-                    "RTP world has the wrong environment: " + worldName
+                    "RTP world has the wrong environment: " + name
             );
             return;
         }
 
-        // Kích thước WorldBorder là chiều rộng đầy đủ của hình vuông.
-        // Cả ba thế giới đều lấy tâm tại tọa độ (0, 0).
-        double borderSize = switch (key) {
+        applyBorder(world, key);
+        addResolved(result, world);
+    }
+
+    private void addResolved(
+            List<World> result,
+            World world
+    ) {
+        if (result.stream().noneMatch(
+                existing -> existing.getUID().equals(world.getUID())
+        )) {
+            result.add(world);
+        }
+    }
+
+    private void applyBorder(World world, String key) {
+        double size = switch (key) {
             case "overworld", "end" -> 50_000.0;
             case "nether" -> 6_250.0;
             default -> 0.0;
         };
 
-        if (borderSize > 0.0) {
-            WorldBorder border = world.getWorldBorder();
-
-            if (Math.abs(border.getCenter().getX()) > 0.01
-                    || Math.abs(border.getCenter().getZ()) > 0.01) {
-                border.setCenter(0.0, 0.0);
-            }
-
-            if (Math.abs(border.getSize() - borderSize) > 0.01) {
-                border.setSize(borderSize);
-            }
+        if (size <= 0.0) {
+            return;
         }
 
-        boolean alreadyAdded = result.stream().anyMatch(
-                existing -> existing.getUID().equals(world.getUID())
-        );
+        WorldBorder border = world.getWorldBorder();
 
-        if (!alreadyAdded) {
-            result.add(world);
+        if (Math.abs(border.getCenter().getX()) > 0.01
+                || Math.abs(border.getCenter().getZ()) > 0.01) {
+            border.setCenter(0.0, 0.0);
+        }
+
+        if (Math.abs(border.getSize() - size) > 0.01) {
+            border.setSize(size);
         }
     }
-    }
+                }
