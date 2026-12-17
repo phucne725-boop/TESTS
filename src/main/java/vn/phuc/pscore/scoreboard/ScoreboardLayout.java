@@ -18,44 +18,73 @@ public final class ScoreboardLayout {
             long playtimeMinutes,
             String serverAddress
     ) {
+        return build(
+                enabled,
+                playerName,
+                roleName,
+                balance,
+                0L,
+                0L,
+                playtimeMinutes
+        );
+    }
+
+    public static List<ScoreboardLine> build(
+            boolean enabled,
+            String playerName,
+            String roleName,
+            String balance,
+            long kills,
+            long deaths,
+            long playtimeMinutes
+    ) {
+        if (!enabled) {
+            return List.of();
+        }
+
         List<ScoreboardLine> lines = new ArrayList<>();
 
-        if (!enabled) {
-            if (showAddressWhenDisabled) {
-                lines.add(new ScoreboardLine(
-                        "§8IP: §7" + safe(serverAddress),
-                        1
-                ));
-            }
-            return List.copyOf(lines);
-        }
-
-        lines.add(new ScoreboardLine(
-                "§e✦ §f" + safe(playerName),
-                5
-        ));
+        lines.add(
+                new ScoreboardLine(
+                        "§b☺ §f" + safe(playerName),
+                        6
+                )
+        );
 
         if (roleName != null && !roleName.isBlank()) {
-            lines.add(new ScoreboardLine(
-                    "§d◆ §f" + safe(roleName),
-                    4
-            ));
+            lines.add(
+                    new ScoreboardLine(
+                            "§d◆ §f" + safe(roleName),
+                            5
+                    )
+            );
         }
 
-        lines.add(new ScoreboardLine(
-                "§6$ §f" + safe(balance),
-                3
-        ));
+        lines.add(
+                new ScoreboardLine(
+                        "§6$ §f" + safe(balance),
+                        4
+                )
+        );
 
-        lines.add(new ScoreboardLine(
-                "§b◷ §f" + Math.max(0L, playtimeMinutes) + "m",
-                2
-        ));
+        lines.add(
+                new ScoreboardLine(
+                        "§c⚔ §f"
+                                + Math.max(0L, kills)
+                                + " §7/ §f"
+                                + Math.max(0L, deaths),
+                        3
+                )
+        );
 
-        lines.add(new ScoreboardLine(
-                "§8IP: §7" + safe(serverAddress),
-                1
-        ));
+        lines.add(
+                new ScoreboardLine(
+                        "§b◷ §f"
+                                + Math.max(0L, playtimeMinutes)
+                                + "m",
+                        2
+                )
+        );
 
         return List.copyOf(lines);
     }
@@ -64,6 +93,9 @@ public final class ScoreboardLayout {
         if (value == null || value.isBlank()) {
             return "-";
         }
-        return value.replace('\n', ' ').replace('\r', ' ');
+
+        return value
+                .replace('\n', ' ')
+                .replace('\r', ' ');
     }
 }
