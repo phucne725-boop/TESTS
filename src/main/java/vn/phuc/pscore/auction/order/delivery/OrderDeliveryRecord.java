@@ -4,24 +4,28 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
 
+/** A delivery ledger entry. offeredItemData is recovery evidence; acceptedItemData is claimable cargo. */
 public final class OrderDeliveryRecord {
 
     private final UUID deliveryId;
     private final UUID orderId;
     private final UUID supplierUuid;
     private final byte[] offeredItemData;
+    private final byte[] acceptedItemData;
     private final int offeredAmount;
     private final int acceptedAmount;
     private final int surplusAmount;
+    private final int claimedAmount;
+    private final int claimReservedAmount;
+    private final String claimStatus;
     private final OrderDeliveryStatus status;
     private final OrderDeliveryStage stage;
     private final String failureReason;
     private final long createdAt;
     private final long updatedAt;
+    private final long claimUpdatedAt;
 
-    /**
-     * Constructor tương thích với các bản ghi trước migration V14.
-     */
+    /** Compatibility constructor for records created before V14. */
     public OrderDeliveryRecord(
             UUID deliveryId,
             UUID orderId,
@@ -35,21 +39,14 @@ public final class OrderDeliveryRecord {
             long updatedAt
     ) {
         this(
-                deliveryId,
-                orderId,
-                supplierUuid,
-                offeredItemData,
-                offeredAmount,
-                acceptedAmount,
-                surplusAmount,
-                status,
-                legacyStage(status),
-                "",
-                createdAt,
-                updatedAt
+                deliveryId, orderId, supplierUuid, offeredItemData, null,
+                offeredAmount, acceptedAmount, surplusAmount,
+                0, 0, "UNAVAILABLE", status, legacyStage(status), "",
+                createdAt, updatedAt, 0L
         );
     }
 
+    /** Compatibility constructor for records created with delivery stages but without receive payloads. */
     public OrderDeliveryRecord(
             UUID deliveryId,
             UUID orderId,
@@ -64,92 +61,96 @@ public final class OrderDeliveryRecord {
             long createdAt,
             long updatedAt
     ) {
-        this.deliveryId = Objects.requireNonNull(
-                deliveryId,
-                "deliveryId"
+        this(
+                deliveryId, orderId, supplierUuid, offeredItemData, null,
+                offeredAmount, acceptedAmount, surplusAmount,
+                0, 0, "UNAVAILABLE", status, stage, failureReason,
+                createdAt, updatedAt, 0L
         );
+    }
 
-        this.orderId = Objects.requireNonNull(
-                orderId,
-                "orderId"
-        );
-
-        this.supplierUuid = Objects.requireNonNull(
-                supplierUuid,
-                "supplierUuid"
-        );
-
-        this.status = Objects.requireNonNull(
-                status,
-                "status"
-        );
-
-        this.stage = Objects.requireNonNull(
-                stage,
-                "stage"
-        );
+    public OrderDeliveryRecord(
+            UUID deliveryId,
+            UUID orderId,
+            UUID supplierUuid,
+            byte[] offeredItemData,
+            byte[] acceptedItemData,
+            int offeredAmount,
+            int acceptedAmount,
+            int surplusAmount,
+            int claimedAmount,
+            int claimReservedAmount,
+            String claimStatus,
+            OrderDeliveryStatus status,
+            OrderDeliveryStage stage,
+            String failureReason,
+            long createdAt,
+            long updatedAt,
+            long claimUpdatedAt
+    ) {
+        this.deliveryId = Objects.requireNonNull(deliveryId, "deliveryId");
+        this.orderId = Objects.requireNonNull(orderId, "orderId");
+        this.supplierUuid = Objects.requireNonNull(supplierUuid, "supplierUuid");
+        this.status = Objects.requireNonNull(status, "status");
+        this.stage = Objects.requireNonNull(stage, "stage");
 
         if (offeredItemData == null || offeredItemData.length == 0) {
-            throw new IllegalArgumentException(
-                    "Serialized offered item is required."
-            );
+            throw new IllegalArgumentException("Serialized offered item is required.");
+        }
+        if (offeredAmount <= 0 || acceptedAmount < 0 || surplusAmount < 0
+                || (long) acceptedAmount + surplusAmount != offeredAmount) {
+            throw new IllegalArgumentException("Invalid delivery quantities.");
+        }
+        if (claimedAmount < 0 || claimedAmount > acceptedAmount
+                || claimReservedAmount < 0
+                || (long) claimedAmount + claimReservedAmount > acceptedAmount) {
+            throw new IllegalArgumentException("Invalid delivery claim quantities.");
+        }
+        if (acceptedItemData != null && acceptedItemData.length == 0) {
+            throw new IllegalArgumentException("Accepted payload cannot be empty.");
+        }
+        if (acceptedItemData == null && isClaimableState(claimStatus)) {
+            throw new IllegalArgumentException("Claimable delivery requires an accepted payload.");
+        }
+        if (createdAt < 0 || updatedAt < createdAt || claimUpdatedAt < 0) {
+            throw new IllegalArgumentException("Invalid delivery timestamps.");
         }
 
-        if (offeredAmount <= 0
-                || acceptedAmount < 0
-                || surplusAmount < 0
-                || (long) acceptedAmount + surplusAmount
-                        != offeredAmount) {
-            throw new IllegalArgumentException(
-                    "Invalid delivery quantities."
-            );
-        }
-
-        if (stage.isRecoverable() && acceptedAmount <= 0) {
-            throw new IllegalArgumentException(
-                    "Recoverable delivery must accept at least one item."
-            );
-        }
-
-        if (createdAt < 0 || updatedAt < createdAt) {
-            throw new IllegalArgumentException(
-                    "Invalid delivery timestamps."
-            );
-        }
-
-        this.offeredItemData = Arrays.copyOf(
-                offeredItemData,
-                offeredItemData.length
-        );
-
+        this.offeredItemData = Arrays.copyOf(offeredItemData, offeredItemData.length);
+        this.acceptedItemData = acceptedItemData == null
+                ? null : Arrays.copyOf(acceptedItemData, acceptedItemData.length);
         this.offeredAmount = offeredAmount;
         this.acceptedAmount = acceptedAmount;
         this.surplusAmount = surplusAmount;
-
-        this.failureReason = failureReason == null
-                ? ""
-                : failureReason.trim();
-
+        this.claimedAmount = claimedAmount;
+        this.claimReservedAmount = claimReservedAmount;
+        this.claimStatus = normalizeClaimStatus(claimStatus);
+        this.failureReason = failureReason == null ? "" : failureReason.trim();
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.claimUpdatedAt = claimUpdatedAt;
     }
 
-    private static OrderDeliveryStage legacyStage(
-            OrderDeliveryStatus status
-    ) {
+    private static boolean isClaimableState(String value) {
+        return "PENDING".equalsIgnoreCase(value) || "PARTIAL".equalsIgnoreCase(value)
+                || "CLAIMING".equalsIgnoreCase(value);
+    }
+
+    private static String normalizeClaimStatus(String value) {
+        if (value == null || value.isBlank()) {
+            return "UNAVAILABLE";
+        }
+        String normalized = value.trim().toUpperCase(java.util.Locale.ROOT);
+        return switch (normalized) {
+            case "UNAVAILABLE", "PENDING", "PARTIAL", "CLAIMING", "CLAIMED", "NEEDS_REVIEW" -> normalized;
+            default -> throw new IllegalArgumentException("Unknown claim status: " + value);
+        };
+    }
+
+    private static OrderDeliveryStage legacyStage(OrderDeliveryStatus status) {
         return switch (status) {
-            case COMPLETED, REJECTED, CANCELLED ->
-                    OrderDeliveryStage.SETTLED;
-
-            case NEEDS_REVIEW ->
-                    OrderDeliveryStage.NEEDS_REVIEW;
-
-            /*
-             * Bản cũ không lưu checkpoint lấy vật phẩm.
-             * Không thể biết PREPARED cũ đã lấy item hay chưa.
-             */
-            case PREPARED ->
-                    OrderDeliveryStage.NEEDS_REVIEW;
+            case COMPLETED, REJECTED, CANCELLED -> OrderDeliveryStage.SETTLED;
+            case NEEDS_REVIEW, PREPARED -> OrderDeliveryStage.NEEDS_REVIEW;
         };
     }
 
@@ -160,69 +161,42 @@ public final class OrderDeliveryRecord {
             long timestamp
     ) {
         return new OrderDeliveryRecord(
-                deliveryId,
-                orderId,
-                supplierUuid,
-                offeredItemData,
-                offeredAmount,
-                acceptedAmount,
-                surplusAmount,
-                newStatus,
-                newStage,
-                reason,
-                createdAt,
-                timestamp
+                deliveryId, orderId, supplierUuid, offeredItemData, acceptedItemData,
+                offeredAmount, acceptedAmount, surplusAmount, claimedAmount,
+                claimReservedAmount, claimStatus, newStatus, newStage, reason,
+                createdAt, timestamp, claimUpdatedAt
         );
     }
 
-    public UUID getDeliveryId() {
-        return deliveryId;
+    public UUID getDeliveryId() { return deliveryId; }
+    public UUID getOrderId() { return orderId; }
+    public UUID getSupplierUuid() { return supplierUuid; }
+    public byte[] getOfferedItemData() { return Arrays.copyOf(offeredItemData, offeredItemData.length); }
+    public byte[] getAcceptedItemData() {
+        return acceptedItemData == null ? null : Arrays.copyOf(acceptedItemData, acceptedItemData.length);
+    }
+    public int getOfferedAmount() { return offeredAmount; }
+    public int getAcceptedAmount() { return acceptedAmount; }
+    public int getSurplusAmount() { return surplusAmount; }
+    public int getClaimedAmount() { return claimedAmount; }
+    public int getClaimReservedAmount() { return claimReservedAmount; }
+    public String getClaimStatus() { return claimStatus; }
+    public OrderDeliveryStatus getStatus() { return status; }
+    public OrderDeliveryStage getStage() { return stage; }
+    public String getFailureReason() { return failureReason; }
+    public long getCreatedAt() { return createdAt; }
+    public long getUpdatedAt() { return updatedAt; }
+    public long getClaimUpdatedAt() { return claimUpdatedAt; }
+
+    public int getUnclaimedAmount() {
+        return Math.max(0, acceptedAmount - claimedAmount);
     }
 
-    public UUID getOrderId() {
-        return orderId;
+    public boolean isClaimable() {
+        return acceptedItemData != null
+                && stage == OrderDeliveryStage.SETTLED
+                && status == OrderDeliveryStatus.COMPLETED
+                && ("PENDING".equals(claimStatus) || "PARTIAL".equals(claimStatus))
+                && claimedAmount < acceptedAmount;
     }
-
-    public UUID getSupplierUuid() {
-        return supplierUuid;
-    }
-
-    public byte[] getOfferedItemData() {
-        return Arrays.copyOf(
-                offeredItemData,
-                offeredItemData.length
-        );
-    }
-
-    public int getOfferedAmount() {
-        return offeredAmount;
-    }
-
-    public int getAcceptedAmount() {
-        return acceptedAmount;
-    }
-
-    public int getSurplusAmount() {
-        return surplusAmount;
-    }
-
-    public OrderDeliveryStatus getStatus() {
-        return status;
-    }
-
-    public OrderDeliveryStage getStage() {
-        return stage;
-    }
-
-    public String getFailureReason() {
-        return failureReason;
-    }
-
-    public long getCreatedAt() {
-        return createdAt;
-    }
-
-    public long getUpdatedAt() {
-        return updatedAt;
-    }
-    }
+        }
