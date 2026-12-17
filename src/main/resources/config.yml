@@ -38,14 +38,13 @@ kit:
     pattern: "eye"
     material: "diamond"
 
+  # Giữ đường dẫn cũ để không ghi đè cài đặt máy chủ đã có.
   death-rtp:
     enabled: true
     same-environment: true
     # false: Death RTP cũng thay thế điểm hồi sinh từ giường/Respawn Anchor.
     only-when-no-bed-or-anchor: false
 
-  # Tên thế giới và bán kính tìm kiếm RTP.
-  # search-radius: 0 nghĩa là dùng toàn bộ phạm vi World Border.
   rtp-worlds:
     overworld:
       world: "world"
@@ -56,6 +55,7 @@ kit:
       search-radius: 3125
 
     end:
+      # World End dùng cho RTP được lấy từ EndWorldService khi đang bật.
       world: "world_the_end"
       search-radius: 25000
 
@@ -63,16 +63,13 @@ combat:
   duration-seconds: 20
 
 settings:
-  # Bán kính xác định khu vực có người chơi cho phép sinh mob.
-  # Tối thiểu 8, tối đa 256 block.
   mob-spawn-radius: 64
 
 security:
   max-input-length: 64
   max-transaction-retries: 3
 
-# Legacy Owner UUID. Chỉ được dùng để chuyển dữ liệu sang owner.yml
-# khi owner.yml chưa tồn tại. Sau đó owner.yml là nguồn chính thức.
+# Legacy Owner UUID. Chỉ dùng để chuyển dữ liệu sang owner.yml khi owner.yml chưa tồn tại.
 owner:
   uuid: ""
 
@@ -95,20 +92,16 @@ sounds:
     combat-start: "ENTITY_EXPERIENCE_ORB_PICKUP"
     combat-end: "BLOCK_NOTE_BLOCK_PLING"
 
-# Shop-only purchase prices override the sell-price + 10% formula.
-# These overrides do not change /sell prices.
 shop:
   buy-prices:
     DIAMOND_SWORD: 5000
     MACE: 10000000
 
-# Account authentication
 auth:
   password:
     min-length: 6
     max-length: 64
 
-# Authentication lobby
 auth-lobby:
   world: "auth_lobby"
   spawn:
@@ -123,11 +116,9 @@ sus:
 
   auto-ban:
     enabled: true
-    # Chỉ tự ban khi đạt đồng thời cả 3 điều kiện dưới đây.
     minimum-score: 30
     minimum-distinct-checks: 3
     minimum-evidence: 8
-    # 0 = vĩnh viễn; nên cân nhắc kiểm tra log khi tinh chỉnh ngưỡng.
     duration-hours: 0
 
   detection:
@@ -147,16 +138,12 @@ sus:
       violations-to-flag: 2
 
     autoclicker:
-      # Chỉ ghi nhận khi số lần vung tay vượt ngưỡng trong cửa sổ 1 giây.
       swings-per-second: 24
 
     scaffold:
-      # Số lần đặt block gần chân khi đang trên không trong cửa sổ 5 giây.
       placements-per-window: 7
 
     xray:
-      # So sánh quặng với địa hình đã đào trong cửa sổ 10 phút.
-      # Chỉ là tín hiệu nghi vấn; không tự kết luận X-ray.
       minimum-ores: 8
       minimum-blocks: 40
       ore-ratio: 0.18
@@ -182,9 +169,11 @@ features:
     - vn.phuc.pscore.moderation.ModerationFeatureModule
 
     - vn.phuc.pscore.settings.SettingsMenuController
+    - vn.phuc.pscore.settings.RespawnSettingFeatureModule
     - vn.phuc.pscore.settings.DuelInviteSettingsFeatureModule
     - vn.phuc.pscore.settings.PaySettingsFeatureModule
     - vn.phuc.pscore.settings.CommunicationSettingsFeatureModule
+
     - vn.phuc.pscore.chat.ChatBlockFeatureModule
     - vn.phuc.pscore.chat.PrivateMessageService
     - vn.phuc.pscore.bounty.BountyFeatureModule
@@ -196,5 +185,10 @@ features:
     - vn.phuc.pscore.auction.order.OrderFeatureModule
     - vn.phuc.pscore.tool.SpecialToolFeatureModule
     - vn.phuc.pscore.kit.KitFeatureModule
+
     - vn.phuc.pscore.auth.AuthFeatureModule
+    - vn.phuc.pscore.spawn.SpawnFeatureModule
+    - vn.phuc.pscore.endworld.EndWorldFeatureModule
+    - vn.phuc.pscore.info.InfoFeatureModule
+
     - vn.phuc.pscore.duel.DuelFeatureModule
