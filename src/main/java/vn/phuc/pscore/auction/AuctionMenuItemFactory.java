@@ -2,6 +2,7 @@ package vn.phuc.pscore.auction;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -70,24 +71,52 @@ public final class AuctionMenuItemFactory {
 
         List<Component> lore = new ArrayList<>();
 
-        lore.add(LEGACY.deserialize(
-                "§7Số lượng: §f" + listing.getQuantity()
-        ));
-
-        lore.add(LEGACY.deserialize(
-                "§7Giá: §a" + AuctionMenuText.formatMoney(
-                        listing.getPrice().getAmount()
+        lore.add(
+                LEGACY.deserialize(
+                        "§7Số lượng: §f" + listing.getQuantity()
                 )
-        ));
+        );
+
+        lore.add(
+                LEGACY.deserialize(
+                        "§7Giá: §a" + AuctionMenuText.formatMoney(
+                                listing.getPrice().getAmount()
+                        )
+                )
+        );
+
+        String sellerName = Bukkit.getOfflinePlayer(
+                listing.getSellerUuid()
+        ).getName();
+
+        if (sellerName == null || sellerName.isBlank()) {
+            String sellerId = listing.getSellerUuid().toString();
+
+            sellerName = sellerId.substring(
+                    0,
+                    Math.min(8, sellerId.length())
+            );
+        }
+
+        lore.add(
+                LEGACY.deserialize(
+                        "§7Người bán: §f" + sellerName
+                )
+        );
 
         if (quickBuyEnabled) {
-            lore.add(LEGACY.deserialize("§aNhấn để mua ngay"));
+            lore.add(
+                    LEGACY.deserialize("§aNhấn để mua ngay")
+            );
         } else {
-            lore.add(LEGACY.deserialize("§eNhấn 2 lần để mua"));
+            lore.add(
+                    LEGACY.deserialize("§eNhấn 2 lần để mua")
+            );
         }
 
         meta.lore(lore);
         item.setItemMeta(meta);
+
         return item;
     }
 
