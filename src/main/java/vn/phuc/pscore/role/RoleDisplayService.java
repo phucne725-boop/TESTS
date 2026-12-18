@@ -15,6 +15,7 @@ import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.staff.OwnerIdentityService;
 import vn.phuc.pscore.staff.StaffModeAccess;
+import vn.phuc.pscore.team.TeamFeatureModule;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -166,15 +167,20 @@ public final class RoleDisplayService
             Player player,
             RoleDefinition definition
     ) {
+        String teamTag = TeamFeatureModule.getDisplayTag(player.getUniqueId());
         if (definition == null) {
-            player.setDisplayName(player.getName());
-            player.setPlayerListName(player.getName());
+            String decorated = teamTag.isBlank()
+                    ? player.getName()
+                    : teamTag + " " + ChatColor.WHITE + player.getName();
+            player.setDisplayName(decorated);
+            player.setPlayerListName(decorated);
             return;
         }
 
-        String decorated =
-                "[" + formatRole(definition) + ChatColor.RESET + "] "
-                        + ChatColor.WHITE + player.getName();
+        String roleTag = "[" + formatRole(definition) + ChatColor.RESET + "]";
+        String decorated = roleTag
+                + (teamTag.isBlank() ? " " : " " + teamTag + " ")
+                + ChatColor.WHITE + player.getName();
 
         player.setDisplayName(decorated);
         player.setPlayerListName(decorated);
@@ -188,7 +194,8 @@ public final class RoleDisplayService
         Scoreboard scoreboard = viewer.getScoreboard();
 
         for (Team team : new ArrayList<>(scoreboard.getTeams())) {
-            if (team.getName().startsWith("psr_")) {
+            if (team.getName().startsWith("psr_")
+                    || team.getName().startsWith("psrt_")) {
                 team.unregister();
             }
         }
@@ -199,6 +206,8 @@ public final class RoleDisplayService
 
             if (definition != null) {
                 addRoleToBoard(scoreboard, target, definition);
+            } else {
+                addTeamOnlyToBoard(scoreboard, target);
             }
         }
     }
@@ -212,7 +221,26 @@ public final class RoleDisplayService
 
         if (definition != null) {
             addRoleToBoard(scoreboard, target, definition);
+        } else {
+            addTeamOnlyToBoard(scoreboard, target);
         }
+    }
+
+    private void addTeamOnlyToBoard(Scoreboard scoreboard, Player target) {
+        String teamTag = TeamFeatureModule.getDisplayTag(target.getUniqueId());
+        if (teamTag.isBlank()) {
+            return;
+        }
+
+        String compactId = target.getUniqueId().toString()
+                .replace("-", "");
+        String teamName = "psrt_" + compactId.substring(0, 10);
+        Team team = scoreboard.getTeam(teamName);
+        if (team == null) {
+            team = scoreboard.registerNewTeam(teamName);
+        }
+        team.setPrefix(teamTag + " ");
+        team.addEntry(target.getName());
     }
 
     private void addRoleToBoard(
@@ -228,7 +256,10 @@ public final class RoleDisplayService
         }
 
         team.setPrefix(
-                "[" + formatRole(definition) + ChatColor.RESET + "] "
+                "[" + formatRole(definition) + ChatColor.RESET + "]"
+                        + (TeamFeatureModule.getDisplayTag(target.getUniqueId()).isBlank()
+                                ? " "
+                                : " " + TeamFeatureModule.getDisplayTag(target.getUniqueId()) + " ")
         );
         team.addEntry(target.getName());
     }
@@ -238,7 +269,8 @@ public final class RoleDisplayService
             String playerName
     ) {
         for (Team team : scoreboard.getTeams()) {
-            if (team.getName().startsWith("psr_")
+            if ((team.getName().startsWith("psr_")
+                    || team.getName().startsWith("psrt_"))
                     && team.getEntries().contains(playerName)) {
                 team.removeEntry(playerName);
             }
@@ -571,4 +603,4 @@ public final class RoleDisplayService
         activeRoles.clear();
         ACTIVE.compareAndSet(this, null);
     }
-                }
+    }
