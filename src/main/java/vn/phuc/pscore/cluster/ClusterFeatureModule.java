@@ -46,6 +46,7 @@ import vn.phuc.pscore.endworld.EndWorldService;
 import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.sound.SoundCue;
 import vn.phuc.pscore.spawn.SpawnFeatureModule;
+import vn.phuc.pscore.teleport.CombatLogDeathEvent;
 import vn.phuc.pscore.teleport.CombatTagListener;
 import vn.phuc.pscore.teleport.TeleportListener;
 
@@ -76,8 +77,9 @@ public final class ClusterFeatureModule
 
     private static final Set<String> SURVIVAL_COMMANDS = Set.of(
             "spawn", "tpa", "tp", "tpahere", "tphere", "tpauto",
-            "rtp", "nv", "back", "msg", "tell", "w", "whisper",
-            "r", "reply", "team", "teamchat", "unlockspawn", "lockspawn"
+            "nv", "back", "msg", "tell", "w", "whisper",
+            "r", "reply", "tpaccept", "tpdeny", "team", "teamchat",
+            "setting", "tab", "unlockspawn", "lockspawn"
     );
 
     private static final Set<String> ALWAYS_BLOCKED_COMMANDS = Set.of(
@@ -605,6 +607,11 @@ public final class ClusterFeatureModule
             player.sendMessage("§cBạn chưa chọn cụm.");
             return true;
         }
+        if (current != ClusterId.SURVIVAL) {
+            player.sendMessage("§cLệnh /back chỉ dùng trong cụm Survival.");
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
+            return true;
+        }
 
         Optional<ClusterPlayerStateStore.DeathLocation> death =
                 stateStore.readDeath(player.getUniqueId(), current);
@@ -1048,6 +1055,21 @@ public final class ClusterFeatureModule
         );
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCombatLogDeath(CombatLogDeathEvent event) {
+        UUID playerId = event.getVictimId();
+        ClusterId cluster = activeClusters.get(playerId);
+        Location deathLocation = event.getDeathLocation();
+        if (cluster != ClusterId.SURVIVAL
+                || deathLocation == null
+                || deathLocation.getWorld() == null
+                || isDuelWorld(deathLocation.getWorld())
+                || !isWorldAllowed(cluster, deathLocation.getWorld())) {
+            return;
+        }
+        stateStore.saveDeath(playerId, cluster, deathLocation);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onRespawn(PlayerRespawnEvent event) {
         ClusterId cluster = activeClusters.get(event.getPlayer().getUniqueId());
@@ -1331,4 +1353,4 @@ public final class ClusterFeatureModule
             return inventory;
         }
     }
-              }
+                               }
