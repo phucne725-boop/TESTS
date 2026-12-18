@@ -1710,7 +1710,7 @@ public final class DuelFeatureModule
                             effectMap.put(key, entry.getValue());
                         }
                     }
-                    PotionEffect effect = PotionEffect.deserialize(effectMap);
+                    PotionEffect effect = new PotionEffect(effectMap);
                     player.addPotionEffect(effect, true);
                 } catch (RuntimeException ignored) {
                     // Preserve the rest of the snapshot if one legacy effect is invalid.
@@ -1972,4 +1972,4 @@ public final class DuelFeatureModule
         private record StoredMatch(String id, UUID playerA, UUID playerB,
                                    String mode, long bet) { }
     }
-                    }
+                           }
