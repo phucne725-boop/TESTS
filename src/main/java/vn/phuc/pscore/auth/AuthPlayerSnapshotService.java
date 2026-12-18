@@ -199,7 +199,7 @@ public final class AuthPlayerSnapshotService implements Listener {
                         serialized.put(key, entry.getValue());
                     }
                 }
-                player.addPotionEffect(PotionEffect.deserialize(serialized), true);
+                player.addPotionEffect(new PotionEffect(serialized), true);
             } catch (RuntimeException exception) {
                 plugin.getLogger().warning(
                         "Skipping one invalid saved potion effect for " + player.getUniqueId()
@@ -229,4 +229,4 @@ public final class AuthPlayerSnapshotService implements Listener {
     private Path snapshotPath(UUID playerId) {
         return snapshotDirectory.resolve(playerId + ".yml");
     }
-                 }
+    }
