@@ -16,6 +16,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.endworld.EndWorldService;
 import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.sound.SoundCue;
@@ -25,7 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-/** Owner-only server information menu and restart confirmation action. */
+/** Owner-only server information menu and independent cluster End toggles. */
 public final class InfoMenuController
         implements Listener, CommandExecutor {
 
@@ -35,8 +36,7 @@ public final class InfoMenuController
     private final PSCore plugin;
     private final EndWorldService endWorld;
     private final RestartService restartService;
-
-    private RoleDisplayService roles;
+    private final RoleDisplayService roles;
 
     public InfoMenuController(
             PSCore plugin,
@@ -45,23 +45,15 @@ public final class InfoMenuController
     ) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.endWorld = Objects.requireNonNull(endWorld, "endWorld");
-        this.restartService = Objects.requireNonNull(
-                restartService,
-                "restartService"
-        );
-
+        this.restartService = Objects.requireNonNull(restartService, "restartService");
         this.roles = plugin.requireFeature(RoleDisplayService.class);
     }
 
     public void register() {
         PluginCommand command = plugin.getCommand("info");
-
         if (command == null) {
-            throw new IllegalStateException(
-                    "Command 'info' is missing from plugin.yml."
-            );
+            throw new IllegalStateException("Command 'info' is missing from plugin.yml.");
         }
-
         command.setExecutor(this);
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
@@ -74,77 +66,68 @@ public final class InfoMenuController
             String[] args
     ) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(
-                    "Lệnh này chỉ dành cho Owner trong game."
-            );
+            sender.sendMessage("Lệnh này chỉ dành cho Owner trong game.");
             return true;
         }
-
         if (!roles.isOwner(player)) {
-            player.sendMessage(
-                    "§cChỉ Owner mới được sử dụng /info."
-            );
+            player.sendMessage("§cChỉ Owner mới được sử dụng /info.");
             return true;
         }
-
         if (args.length != 0) {
             player.sendMessage("§eSử dụng: /info");
             return true;
         }
-
         open(player);
         return true;
     }
 
     private void open(Player player) {
         InfoHolder holder = new InfoHolder();
-
         Inventory inventory = Bukkit.createInventory(
                 holder,
                 27,
                 LEGACY.deserialize("§8PS-Smp §7» §bServer Info")
         );
-
         holder.inventory = inventory;
 
-        set(
-                inventory,
-                10,
-                Material.CLOCK,
-                "§bTPS",
-                List.of("§7Hiện tại: §f" + tpsText())
-        );
-
-        set(
-                inventory,
-                12,
-                Material.PLAYER_HEAD,
-                "§aNgười chơi",
+        set(inventory, 10, Material.CLOCK, "§bTPS",
+                List.of("§7Hiện tại: §f" + tpsText()));
+        set(inventory, 12, Material.PLAYER_HEAD, "§aNgười chơi",
                 List.of(
                         "§7Online: §f" + Bukkit.getOnlinePlayers().size(),
                         "§7Tối đa: §f" + Bukkit.getMaxPlayers()
-                )
-        );
+                ));
+        set(inventory, 14, Material.OAK_SIGN, "§eServer Address",
+                List.of("§7Địa chỉ: §f" + plugin.getConfigManager().getServerAddress()));
+        set(inventory, 16, Material.PAPER, "§dUptime",
+                List.of("§7Đã chạy: §f" + uptimeText()));
 
         set(
                 inventory,
-                14,
-                Material.OAK_SIGN,
-                "§eServer Address",
+                20,
+                endWorld.isEnabled(ClusterId.ECO)
+                        ? Material.END_PORTAL_FRAME
+                        : Material.BARRIER,
+                "§6The End - ECO",
                 List.of(
-                        "§7Địa chỉ: §f"
-                                + plugin.getConfigManager().getServerAddress()
+                        endWorld.isEnabled(ClusterId.ECO) ? "§aĐang bật" : "§cĐang tắt",
+                        "§7World: §f" + configuredEndName(ClusterId.ECO),
+                        "§eNhấn để đổi trạng thái riêng của Eco."
                 )
         );
-
         set(
                 inventory,
-                16,
-                Material.PAPER,
-                "§dUptime",
-                List.of("§7Đã chạy: §f" + uptimeText())
+                24,
+                endWorld.isEnabled(ClusterId.SURVIVAL)
+                        ? Material.END_PORTAL_FRAME
+                        : Material.BARRIER,
+                "§aThe End - SURVIVAL",
+                List.of(
+                        endWorld.isEnabled(ClusterId.SURVIVAL) ? "§aĐang bật" : "§cĐang tắt",
+                        "§7World: §f" + configuredEndName(ClusterId.SURVIVAL),
+                        "§eNhấn để đổi trạng thái riêng của Survival."
+                )
         );
-
         set(
                 inventory,
                 22,
@@ -155,25 +138,8 @@ public final class InfoMenuController
                 List.of(
                         "§7Cảnh báo trước 5 phút cho toàn server.",
                         restartService.isScheduled()
-                                ? "§eCòn: "
-                                        + restartService.getRemainingSeconds()
-                                        + " giây"
+                                ? "§eCòn: " + restartService.getRemainingSeconds() + " giây"
                                 : "§eNhấn để bắt đầu đếm ngược."
-                )
-        );
-
-        set(
-                inventory,
-                24,
-                endWorld.isEnabled()
-                        ? Material.END_PORTAL_FRAME
-                        : Material.BARRIER,
-                "§5The End",
-                List.of(
-                        endWorld.isEnabled()
-                                ? "§aĐang bật"
-                                : "§cĐang tắt",
-                        "§7Trạng thái thế giới The End"
                 )
         );
 
@@ -181,14 +147,16 @@ public final class InfoMenuController
         plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
     }
 
+    private String configuredEndName(ClusterId cluster) {
+        return endWorld.getWorldName(cluster);
+    }
+
     private String tpsText() {
         try {
             double[] values = Bukkit.getServer().getTPS();
-
             if (values.length == 0) {
                 return "Không khả dụng";
             }
-
             return String.format(
                     Locale.ROOT,
                     "%.1f / 20.0",
@@ -200,17 +168,11 @@ public final class InfoMenuController
     }
 
     private String uptimeText() {
-        long seconds = ManagementFactory
-                .getRuntimeMXBean()
-                .getUptime() / 1000L;
-
+        long seconds = ManagementFactory.getRuntimeMXBean().getUptime() / 1000L;
         long days = seconds / 86_400L;
         long hours = (seconds % 86_400L) / 3_600L;
         long minutes = (seconds % 3_600L) / 60L;
-
-        return days + " ngày "
-                + hours + " giờ "
-                + minutes + " phút";
+        return days + " ngày " + hours + " giờ " + minutes + " phút";
     }
 
     private void set(
@@ -222,35 +184,24 @@ public final class InfoMenuController
     ) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-
         if (meta != null) {
             meta.displayName(LEGACY.deserialize(name));
-            meta.lore(
-                    lore.stream()
-                            .map(LEGACY::deserialize)
-                            .toList()
-            );
+            meta.lore(lore.stream().map(LEGACY::deserialize).toList());
             item.setItemMeta(meta);
         }
-
         inventory.setItem(slot, item);
     }
 
     @EventHandler
     public void onClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder()
-                instanceof InfoHolder)) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof InfoHolder)) {
             return;
         }
-
         event.setCancelled(true);
-
         if (!(event.getWhoClicked() instanceof Player player)
-                || event.getClickedInventory()
-                != event.getView().getTopInventory()) {
+                || event.getClickedInventory() != event.getView().getTopInventory()) {
             return;
         }
-
         if (!roles.isOwner(player)) {
             player.closeInventory();
             return;
@@ -258,55 +209,45 @@ public final class InfoMenuController
 
         if (event.getRawSlot() == 22) {
             if (!restartService.startCountdown()) {
-                player.sendMessage(
-                        "§eMáy chủ đã có lịch restart đang chạy."
-                );
+                player.sendMessage("§eMáy chủ đã có lịch restart đang chạy.");
             } else {
-                player.sendMessage(
-                        "§aĐã lên lịch restart. Máy chủ sẽ cảnh báo trước 5 phút."
-                );
+                player.sendMessage("§aĐã lên lịch restart. Máy chủ sẽ cảnh báo trước 5 phút.");
             }
-
             plugin.getSoundService().play(player, SoundCue.SUCCESS);
             player.closeInventory();
             return;
         }
 
-        if (event.getRawSlot() == 24) {
-            boolean enabled = endWorld.setEnabled(
-                    !endWorld.isEnabled()
-            );
-
-            if (!enabled) {
-                player.sendMessage(
-                        "§cKhông thể đổi trạng thái The End. "
-                                + "Hãy kiểm tra world chính."
-                );
-
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.FAILURE
-                );
-            } else {
-                player.sendMessage(
-                        endWorld.isEnabled()
-                                ? "§aThe End đã được bật."
-                                : "§eThe End đã được tắt."
-                );
-
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.SUCCESS
-                );
-            }
-
-            open(player);
+        ClusterId cluster = switch (event.getRawSlot()) {
+            case 20 -> ClusterId.ECO;
+            case 24 -> ClusterId.SURVIVAL;
+            default -> null;
+        };
+        if (cluster == null) {
+            return;
         }
+
+        boolean enabled = endWorld.setEnabled(
+                cluster,
+                !endWorld.isEnabled(cluster)
+        );
+        if (!enabled) {
+            player.sendMessage(
+                    "§cKhông thể đổi trạng thái End của " + cluster.displayName() + "."
+            );
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
+        } else {
+            player.sendMessage(
+                    endWorld.isEnabled(cluster)
+                            ? "§aThe End " + cluster.displayName() + " đã được bật."
+                            : "§eThe End " + cluster.displayName() + " đã được tắt."
+            );
+            plugin.getSoundService().play(player, SoundCue.SUCCESS);
+        }
+        open(player);
     }
 
-    private static final class InfoHolder
-            implements InventoryHolder {
-
+    private static final class InfoHolder implements InventoryHolder {
         private Inventory inventory;
 
         @Override
@@ -314,4 +255,4 @@ public final class InfoMenuController
             return inventory;
         }
     }
-              }
+                }
