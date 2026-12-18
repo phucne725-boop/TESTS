@@ -10,38 +10,48 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** Finds safe random locations inside each dimension's WorldBorder. */
+/**
+ * Finds safe RTP locations without descending into caves in surface worlds.
+ */
 public final class RtpLocationFinder {
 
-    private static final int OVERWORLD_ATTEMPTS = 128;
-    private static final int NETHER_ATTEMPTS = 160;
-    private static final int END_ATTEMPTS = 256;
+    private static final int OVERWORLD_ATTEMPTS = 160;
+    private static final int NETHER_ATTEMPTS = 220;
+    private static final int END_ATTEMPTS = 220;
 
     private static final double BORDER_MARGIN = 16.0;
-
-    // Không RTP vào khu vực bán kính 128 block quanh World Spawn cũ.
     private static final double WORLD_SPAWN_EXCLUSION_RADIUS = 128.0;
-
     private static final int NETHER_VERTICAL_MARGIN = 8;
+    private static final double DEATH_LOCATION_EXCLUSION_RADIUS = 512.0;
 
     public Optional<Location> findSafeLocation(World world) {
         Objects.requireNonNull(world, "world");
 
-        double radius = Math.max(
-                0.0,
-                world.getWorldBorder().getSize() / 2.0 - BORDER_MARGIN
+        return findSafeLocation(
+                world,
+                Math.max(
+                        0.0,
+                        world.getWorldBorder().getSize() / 2.0
+                                - BORDER_MARGIN
+                )
         );
-
-        return findSafeLocation(world, radius);
     }
 
-    /**
-     * Search radius is measured from the WorldBorder center.
-     * Locations near the old world spawn are excluded.
-     */
     public Optional<Location> findSafeLocation(
             World world,
             double searchRadius
+    ) {
+        return findSafeLocation(
+                world,
+                searchRadius,
+                null
+        );
+    }
+
+    public Optional<Location> findSafeLocation(
+            World world,
+            double searchRadius,
+            Location avoidLocation
     ) {
         Objects.requireNonNull(world, "world");
 
@@ -52,14 +62,23 @@ public final class RtpLocationFinder {
                 border.getSize() / 2.0 - BORDER_MARGIN
         );
 
-        if (!Double.isFinite(usableRadius) || usableRadius <= 0.0) {
+        if (!Double.isFinite(usableRadius)
+                || usableRadius <= 0.0) {
             return Optional.empty();
         }
 
-        int attempts = getAttempts(world);
+        int attempts = switch (world.getEnvironment()) {
+            case NORMAL -> OVERWORLD_ATTEMPTS;
+            case NETHER -> NETHER_ATTEMPTS;
+            case THE_END -> END_ATTEMPTS;
+            default -> OVERWORLD_ATTEMPTS;
+        };
 
         for (int attempt = 0; attempt < attempts; attempt++) {
-            int[] coordinates = randomCoordinates(world, usableRadius);
+            int[] coordinates = randomCoordinates(
+                    world,
+                    usableRadius
+            );
 
             if (coordinates == null) {
                 continue;
@@ -68,11 +87,21 @@ public final class RtpLocationFinder {
             int x = coordinates[0];
             int z = coordinates[1];
 
-            if (isInsideWorldSpawnExclusion(world, x, z)) {
+            if (isInsideWorldSpawnExclusion(world, x, z)
+                    || isInsideDeathLocationExclusion(
+                            world,
+                            x,
+                            z,
+                            avoidLocation
+                    )) {
                 continue;
             }
 
             Optional<Integer> safeY = switch (world.getEnvironment()) {
+                /*
+                 * Do not scan downward in the Overworld or End.
+                 * This avoids selecting an underground cave.
+                 */
                 case NORMAL, THE_END -> findSurfaceY(world, x, z);
                 case NETHER -> findNetherY(world, x, z);
                 default -> Optional.empty();
@@ -97,24 +126,18 @@ public final class RtpLocationFinder {
         return Optional.empty();
     }
 
-    private int getAttempts(World world) {
-        return switch (world.getEnvironment()) {
-            case NORMAL -> OVERWORLD_ATTEMPTS;
-            case NETHER -> NETHER_ATTEMPTS;
-            case THE_END -> END_ATTEMPTS;
-            default -> OVERWORLD_ATTEMPTS;
-        };
-    }
-
-    private int[] randomCoordinates(World world, double searchRadius) {
+    private int[] randomCoordinates(
+            World world,
+            double searchRadius
+    ) {
         WorldBorder border = world.getWorldBorder();
 
-        double usableRadius = Math.min(
+        double radius = Math.min(
                 searchRadius,
                 border.getSize() / 2.0 - BORDER_MARGIN
         );
 
-        if (!Double.isFinite(usableRadius) || usableRadius <= 0.0) {
+        if (!Double.isFinite(radius) || radius <= 0.0) {
             return null;
         }
 
@@ -122,17 +145,19 @@ public final class RtpLocationFinder {
         double centerZ = border.getCenter().getZ();
 
         int x = (int) Math.floor(
-                centerX + ThreadLocalRandom.current().nextDouble(
-                        -usableRadius,
-                        usableRadius
-                )
+                centerX
+                        + ThreadLocalRandom.current().nextDouble(
+                                -radius,
+                                radius
+                        )
         );
 
         int z = (int) Math.floor(
-                centerZ + ThreadLocalRandom.current().nextDouble(
-                        -usableRadius,
-                        usableRadius
-                )
+                centerZ
+                        + ThreadLocalRandom.current().nextDouble(
+                                -radius,
+                                radius
+                        )
         );
 
         Location probe = new Location(
@@ -142,11 +167,9 @@ public final class RtpLocationFinder {
                 z + 0.5
         );
 
-        if (!border.isInside(probe)) {
-            return null;
-        }
-
-        return new int[]{x, z};
+        return border.isInside(probe)
+                ? new int[]{x, z}
+                : null;
     }
 
     private boolean isInsideWorldSpawnExclusion(
@@ -159,11 +182,29 @@ public final class RtpLocationFinder {
         double dx = (x + 0.5) - spawn.getX();
         double dz = (z + 0.5) - spawn.getZ();
 
-        double radiusSquared =
-                WORLD_SPAWN_EXCLUSION_RADIUS
-                        * WORLD_SPAWN_EXCLUSION_RADIUS;
+        return dx * dx + dz * dz
+                < WORLD_SPAWN_EXCLUSION_RADIUS
+                * WORLD_SPAWN_EXCLUSION_RADIUS;
+    }
 
-        return dx * dx + dz * dz < radiusSquared;
+    private boolean isInsideDeathLocationExclusion(
+            World world,
+            int x,
+            int z,
+            Location avoidLocation
+    ) {
+        if (avoidLocation == null
+                || avoidLocation.getWorld() == null
+                || !avoidLocation.getWorld().getUID().equals(world.getUID())) {
+            return false;
+        }
+
+        double dx = (x + 0.5) - avoidLocation.getX();
+        double dz = (z + 0.5) - avoidLocation.getZ();
+
+        return dx * dx + dz * dz
+                < DEATH_LOCATION_EXCLUSION_RADIUS
+                * DEATH_LOCATION_EXCLUSION_RADIUS;
     }
 
     private Optional<Integer> findSurfaceY(
@@ -171,18 +212,37 @@ public final class RtpLocationFinder {
             int x,
             int z
     ) {
-        int startY = Math.min(
-                world.getHighestBlockYAt(x, z) + 1,
-                world.getMaxHeight() - 2
-        );
+        int groundY = world.getHighestBlockYAt(x, z);
+        int feetY = groundY + 1;
 
-        for (int y = startY; y > world.getMinHeight(); y--) {
-            if (isSafeStandingPosition(world, x, y, z)) {
-                return Optional.of(y);
+        if (feetY <= world.getMinHeight()
+                || feetY + 1 >= world.getMaxHeight()) {
+            return Optional.empty();
+        }
+
+        Block ground = world.getBlockAt(x, groundY, z);
+
+        if (!ground.getType().isSolid()
+                || ground.isLiquid()
+                || ground.getType().name().endsWith("_LEAVES")) {
+            return Optional.empty();
+        }
+
+        /*
+         * Require three clear blocks above the ground.
+         * This rejects covered columns and many holes/overhangs.
+         */
+        for (int y = feetY; y <= feetY + 2; y++) {
+            Block block = world.getBlockAt(x, y, z);
+
+            if (!block.isPassable()
+                    || block.isLiquid()
+                    || isUnsafeMaterial(block.getType())) {
+                return Optional.empty();
             }
         }
 
-        return Optional.empty();
+        return Optional.of(feetY);
     }
 
     private Optional<Integer> findNetherY(
@@ -194,7 +254,27 @@ public final class RtpLocationFinder {
         int minimumY = world.getMinHeight() + NETHER_VERTICAL_MARGIN;
 
         for (int y = startY; y > minimumY; y--) {
-            if (isSafeStandingPosition(world, x, y, z)) {
+            if (!isSafeStandingPosition(world, x, y, z)) {
+                continue;
+            }
+
+            /*
+             * Avoid narrow enclosed pockets.
+             * Require several clear blocks above the candidate.
+             */
+            boolean clearAbove = true;
+
+            for (int checkY = y + 2;
+                 checkY <= Math.min(world.getMaxHeight() - 2, y + 8);
+                 checkY++) {
+
+                if (!world.getBlockAt(x, checkY, z).isPassable()) {
+                    clearAbove = false;
+                    break;
+                }
+            }
+
+            if (clearAbove) {
                 return Optional.of(y);
             }
         }
@@ -202,13 +282,15 @@ public final class RtpLocationFinder {
         return Optional.empty();
     }
 
-    /** Returns whether a saved location is safe for a player to stand at. */
     public boolean isSafeLocation(Location location) {
         if (location == null || location.getWorld() == null) {
             return false;
         }
 
-        return isSafeLocation(location.getWorld(), location);
+        return isSafeLocation(
+                location.getWorld(),
+                location
+        );
     }
 
     private boolean isSafeLocation(
@@ -262,37 +344,34 @@ public final class RtpLocationFinder {
         if (isUnsafeMaterial(groundType)
                 || isUnsafeMaterial(feetType)
                 || isUnsafeMaterial(headType)
-                || isLeafBlock(groundType)) {
+                || groundType.name().endsWith("_LEAVES")) {
             return false;
         }
 
         return feet.isPassable() && head.isPassable();
     }
 
-    private boolean isLeafBlock(Material material) {
-        return material.name().endsWith("_LEAVES");
-    }
-
     private boolean isUnsafeMaterial(Material material) {
         return switch (material) {
             case BEDROCK,
-                 MAGMA_BLOCK,
-                 CACTUS,
-                 FIRE,
-                 SOUL_FIRE,
-                 LAVA,
-                 WATER,
-                 BUBBLE_COLUMN,
-                 CAMPFIRE,
-                 SOUL_CAMPFIRE,
-                 POWDER_SNOW,
-                 SWEET_BERRY_BUSH,
-                 WITHER_ROSE,
-                 POINTED_DRIPSTONE,
-                 COBWEB,
-                 SOUL_SAND,
-                 SOUL_SOIL -> true;
+                    MAGMA_BLOCK,
+                    CACTUS,
+                    FIRE,
+                    SOUL_FIRE,
+                    LAVA,
+                    WATER,
+                    BUBBLE_COLUMN,
+                    CAMPFIRE,
+                    SOUL_CAMPFIRE,
+                    POWDER_SNOW,
+                    SWEET_BERRY_BUSH,
+                    WITHER_ROSE,
+                    POINTED_DRIPSTONE,
+                    COBWEB,
+                    SOUL_SAND,
+                    SOUL_SOIL -> true;
+
             default -> false;
         };
     }
-        }
+                }
