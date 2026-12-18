@@ -277,7 +277,7 @@ public final class ClusterPlayerStateStore {
                         serialized.put(key, entry.getValue());
                     }
                 }
-                player.addPotionEffect(PotionEffect.deserialize(serialized), true);
+                player.addPotionEffect(new PotionEffect(serialized), true);
             } catch (RuntimeException exception) {
                 plugin.getLogger().warning(
                         "Skipping an invalid saved potion effect for "
@@ -364,4 +364,4 @@ public final class ClusterPlayerStateStore {
             Objects.requireNonNull(location, "location");
         }
     }
-    }
+                               }
