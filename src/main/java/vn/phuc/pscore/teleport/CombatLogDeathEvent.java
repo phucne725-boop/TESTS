@@ -1,5 +1,6 @@
 package vn.phuc.pscore.teleport;
 
+import org.bukkit.Location;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 
@@ -20,13 +21,15 @@ public final class CombatLogDeathEvent extends Event {
     private final UUID killerId;
     private final String killerName;
     private final long occurredAtMillis;
+    private final Location deathLocation;
 
     public CombatLogDeathEvent(
             UUID victimId,
             String victimName,
             UUID killerId,
             String killerName,
-            long occurredAtMillis
+            long occurredAtMillis,
+            Location deathLocation
     ) {
         this.victimId = Objects.requireNonNull(victimId, "victimId");
         this.victimName = Objects.requireNonNull(victimName, "victimName");
@@ -40,6 +43,9 @@ public final class CombatLogDeathEvent extends Event {
         }
 
         this.occurredAtMillis = occurredAtMillis;
+        this.deathLocation = deathLocation == null
+                ? null
+                : deathLocation.clone();
     }
 
     public UUID getVictimId() {
@@ -60,6 +66,10 @@ public final class CombatLogDeathEvent extends Event {
 
     public long getOccurredAtMillis() {
         return occurredAtMillis;
+    }
+
+    public Location getDeathLocation() {
+        return deathLocation == null ? null : deathLocation.clone();
     }
 
     @Override
