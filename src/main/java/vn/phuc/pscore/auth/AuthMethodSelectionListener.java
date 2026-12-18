@@ -43,6 +43,12 @@ public final class AuthMethodSelectionListener implements Listener {
         this.stateManager = stateManager;
     }
 
+    /** Returns whether the supplied inventory is the authentication-method selector. */
+    public static boolean isSelectionInventory(Inventory inventory) {
+        return inventory != null
+                && inventory.getHolder() instanceof SelectionHolder;
+    }
+
     public boolean openSelection(Player player) {
         if (player == null || !player.isOnline()
                 || authService.isAuthenticated(player.getUniqueId())
@@ -190,4 +196,4 @@ public final class AuthMethodSelectionListener implements Listener {
             return inventory;
         }
     }
-        }
+}
