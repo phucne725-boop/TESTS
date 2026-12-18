@@ -5,11 +5,13 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.Plugin;
+import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterFeatureModule;
 
 import java.util.Objects;
 import java.util.UUID;
 
-/** Applies successful authentication and restores the player's saved location. */
+/** Completes authentication, then requires the player to select a cluster. */
 public final class AuthFormCompletionListener implements Listener {
 
     private final Plugin plugin;
@@ -60,9 +62,21 @@ public final class AuthFormCompletionListener implements Listener {
             if (!player.isOnline()) {
                 return;
             }
-            boolean restored = locationService.restore(player);
-            if (!restored) {
-                player.sendMessage("§cKhông tìm được vị trí trước khi thoát. Bạn đang ở Spawn.");
+
+            if (plugin instanceof PSCore core) {
+                ClusterFeatureModule clusters = core.getFeature(
+                        ClusterFeatureModule.class
+                );
+                if (clusters == null) {
+                    core.getLogger().severe(
+                            "Authentication succeeded, but ClusterFeatureModule is unavailable."
+                    );
+                    player.sendMessage(
+                            "§cHệ thống chọn cụm chưa sẵn sàng. Vui lòng báo Owner."
+                    );
+                    return;
+                }
+                clusters.openSelection(player);
             }
             visibilityService.refresh();
         });
