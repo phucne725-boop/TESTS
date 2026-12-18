@@ -153,16 +153,17 @@ public final class TeleportRequestManager implements Listener {
             return false;
         }
 
-        if (SettingsAccess.isTpAutoEnabled(targetId)) {
-            Player movingPlayer = hereRequest ? target : requester;
+        /*
+         * TPAuto only applies to incoming /tpa requests.
+         * /tpahere always requires manual acceptance.
+         */
+        if (!hereRequest && SettingsAccess.isTpAutoEnabled(targetId)) {
+            Player movingPlayer = requester;
 
-            org.bukkit.Location destination = hereRequest
-                    ? requester.getLocation()
-                    : target.getLocation();
+            org.bukkit.Location destination = target.getLocation();
 
-            String destinationName = hereRequest
-                    ? "người chơi " + requester.getName()
-                    : "người chơi " + target.getName();
+            String destinationName =
+                    "người chơi " + target.getName();
 
             boolean started = countdownService.start(
                     movingPlayer,
@@ -171,27 +172,25 @@ public final class TeleportRequestManager implements Listener {
             );
 
             if (started) {
-                plugin.getSoundService().play(requester, SoundCue.TELEPORT_REQUEST);
-                plugin.getSoundService().play(target, SoundCue.TELEPORT_REQUEST);
-                requester.sendMessage(
-                        hereRequest
-                                ? "§a" + target.getName()
-                                        + " đã tự động chấp nhận lời mời đến chỗ bạn."
-                                : "§a" + target.getName()
-                                        + " đã tự động chấp nhận yêu cầu TPA của bạn."
+                plugin.getSoundService().play(
+                        requester,
+                        SoundCue.TELEPORT_REQUEST
                 );
 
-                if (hereRequest) {
-                    target.sendMessage(
-                            "§aĐang dịch chuyển đến chỗ "
-                                    + requester.getName() + "."
-                    );
-                } else {
-                    target.sendMessage(
-                            "§aĐã tự động chấp nhận yêu cầu TPA từ "
-                                    + requester.getName() + "."
-                    );
-                }
+                plugin.getSoundService().play(
+                        target,
+                        SoundCue.TELEPORT_REQUEST
+                );
+
+                requester.sendMessage(
+                        "§a" + target.getName()
+                                + " đã tự động chấp nhận yêu cầu TPA của bạn."
+                );
+
+                target.sendMessage(
+                        "§aĐã tự động chấp nhận yêu cầu TPA từ "
+                                + requester.getName() + "."
+                );
             }
 
             return started;
@@ -226,8 +225,15 @@ public final class TeleportRequestManager implements Listener {
             incomingHereRequests.add(targetId);
         }
 
-        plugin.getSoundService().play(requester, SoundCue.TELEPORT_REQUEST);
-        plugin.getSoundService().play(target, SoundCue.TELEPORT_REQUEST);
+        plugin.getSoundService().play(
+                requester,
+                SoundCue.TELEPORT_REQUEST
+        );
+
+        plugin.getSoundService().play(
+                target,
+                SoundCue.TELEPORT_REQUEST
+        );
 
         requester.sendMessage(
                 hereRequest
@@ -273,6 +279,7 @@ public final class TeleportRequestManager implements Listener {
         Objects.requireNonNull(target);
 
         UUID targetId = target.getUniqueId();
+
         TeleportRequest request = incoming.get(targetId);
 
         if (request == null) {
@@ -322,6 +329,7 @@ public final class TeleportRequestManager implements Listener {
             target.sendMessage(
                     "§cNgười gửi yêu cầu hiện không trực tuyến."
             );
+
             return false;
         }
 
@@ -445,7 +453,10 @@ public final class TeleportRequestManager implements Listener {
 
     public boolean toggleAutoAccept(Player player) {
         Objects.requireNonNull(player);
-        return SettingsAccess.toggleTpAutoEnabled(player.getUniqueId());
+
+        return SettingsAccess.toggleTpAutoEnabled(
+                player.getUniqueId()
+        );
     }
 
     public boolean isAutoAcceptEnabled(UUID playerId) {
@@ -581,4 +592,4 @@ public final class TeleportRequestManager implements Listener {
         outgoing.clear();
         incomingHereRequests.clear();
     }
-                }
+                            }
