@@ -14,6 +14,7 @@ import vn.phuc.pscore.sound.SoundCue;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
@@ -28,7 +29,7 @@ public final class TeleportRequestManager implements Listener {
     private final Map<UUID, TeleportRequest> incoming =
             new HashMap<>();
 
-    private final Map<UUID, UUID> outgoing =
+    private final Map<UUID, Set<UUID>> outgoing =
             new HashMap<>();
 
     private final Set<UUID> incomingHereRequests =
@@ -61,7 +62,7 @@ public final class TeleportRequestManager implements Listener {
             Player requester,
             Player target
     ) {
-        return send(requester, target, false);
+        return send(requester, target, false, false);
     }
 
     /**
@@ -71,13 +72,31 @@ public final class TeleportRequestManager implements Listener {
             Player requester,
             Player target
     ) {
-        return send(requester, target, true);
+        return send(requester, target, true, false);
+    }
+
+    /** Sends independent manual /tpahere requests to several team members. */
+    public int sendTeamHereRequests(Player requester, Collection<Player> targets) {
+        Objects.requireNonNull(requester, "requester");
+        Objects.requireNonNull(targets, "targets");
+        if (outgoing.containsKey(requester.getUniqueId())) {
+            requester.sendMessage("§cBạn đã có lời mời dịch chuyển đang chờ xử lý.");
+            return 0;
+        }
+        int sent = 0;
+        for (Player target : targets) {
+            if (target != null && send(requester, target, true, true)) {
+                sent++;
+            }
+        }
+        return sent;
     }
 
     private boolean send(
             Player requester,
             Player target,
-            boolean hereRequest
+            boolean hereRequest,
+            boolean allowMultipleOutgoing
     ) {
         Objects.requireNonNull(requester);
         Objects.requireNonNull(target);
@@ -138,7 +157,7 @@ public final class TeleportRequestManager implements Listener {
             return false;
         }
 
-        if (outgoing.containsKey(requesterId)) {
+        if (!allowMultipleOutgoing && outgoing.containsKey(requesterId)) {
             requester.sendMessage(
                     "§cBạn đã gửi một yêu cầu dịch chuyển khác."
             );
@@ -219,7 +238,7 @@ public final class TeleportRequestManager implements Listener {
         );
 
         incoming.put(targetId, request);
-        outgoing.put(requesterId, targetId);
+        outgoing.computeIfAbsent(requesterId, ignored -> new HashSet<>()).add(targetId);
 
         if (hereRequest) {
             incomingHereRequests.add(targetId);
@@ -495,10 +514,7 @@ public final class TeleportRequestManager implements Listener {
             iterator.remove();
             incomingHereRequests.remove(request.targetId());
 
-            outgoing.remove(
-                    request.requesterId(),
-                    request.targetId()
-            );
+            removeOutgoingTarget(request.requesterId(), request.targetId());
 
             Player target = Bukkit.getPlayer(
                     request.targetId()
@@ -532,10 +548,7 @@ public final class TeleportRequestManager implements Listener {
                 request
         );
 
-        outgoing.remove(
-                request.requesterId(),
-                request.targetId()
-        );
+        removeOutgoingTarget(request.requesterId(), request.targetId());
 
         incomingHereRequests.remove(request.targetId());
     }
@@ -544,19 +557,18 @@ public final class TeleportRequestManager implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
 
-        UUID targetId = outgoing.remove(playerId);
-
-        if (targetId != null) {
-            incoming.remove(targetId);
-            incomingHereRequests.remove(targetId);
-
-            Player target = Bukkit.getPlayer(targetId);
-
-            if (target != null) {
-                target.sendMessage(
-                        "§cYêu cầu dịch chuyển đã bị hủy "
-                                + "vì người gửi đã thoát."
-                );
+        Set<UUID> targetIds = outgoing.remove(playerId);
+        if (targetIds != null) {
+            for (UUID targetId : new HashSet<>(targetIds)) {
+                TeleportRequest request = incoming.remove(targetId);
+                incomingHereRequests.remove(targetId);
+                Player target = Bukkit.getPlayer(targetId);
+                if (target != null) {
+                    target.sendMessage(
+                            "§cYêu cầu dịch chuyển đã bị hủy "
+                                    + "vì người gửi đã thoát."
+                    );
+                }
             }
         }
 
@@ -564,10 +576,7 @@ public final class TeleportRequestManager implements Listener {
         incomingHereRequests.remove(playerId);
 
         if (received != null) {
-            outgoing.remove(
-                    received.requesterId(),
-                    received.targetId()
-            );
+            removeOutgoingTarget(received.requesterId(), received.targetId());
 
             Player requester = Bukkit.getPlayer(
                     received.requesterId()
@@ -582,6 +591,17 @@ public final class TeleportRequestManager implements Listener {
         }
     }
 
+    private void removeOutgoingTarget(UUID requesterId, UUID targetId) {
+        Set<UUID> targets = outgoing.get(requesterId);
+        if (targets == null) {
+            return;
+        }
+        targets.remove(targetId);
+        if (targets.isEmpty()) {
+            outgoing.remove(requesterId);
+        }
+    }
+
     public void shutdown() {
         if (expiryTask != null) {
             expiryTask.cancel();
@@ -592,4 +612,4 @@ public final class TeleportRequestManager implements Listener {
         outgoing.clear();
         incomingHereRequests.clear();
     }
-                            }
+    }
