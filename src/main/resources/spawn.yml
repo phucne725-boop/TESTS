@@ -1,0 +1,10 @@
+# Spawn của PS-Eco.
+# Batch 6 sẽ bổ sung chill.* vào cùng file cấu hình này.
+eco:
+  world: "ps_eco_spawn"
+  x: 0
+  y: 65
+  z: 0
+  yaw: 0.0
+  pitch: 0.0
+  platform-radius: 6
