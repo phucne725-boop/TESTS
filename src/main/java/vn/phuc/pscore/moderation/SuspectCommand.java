@@ -6,13 +6,14 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.util.List;
+import java.util.Locale;
 
-/** /sus opens the staff GUI; /sus reload reloads detection settings. */
-public final class SuspectCommand
-        implements CommandExecutor, TabCompleter {
+/** /sus displays only the evidence for the command issuer's active cluster. */
+public final class SuspectCommand implements CommandExecutor, TabCompleter {
 
     private final PSCore plugin;
     private final RoleDisplayService roles;
@@ -49,16 +50,17 @@ public final class SuspectCommand
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             service.reload();
             detector.resetSamples();
-
-            sender.sendMessage(
-                    "§aĐã tải lại cấu hình phát hiện Sus. Số nghi vấn hiện tại: §f"
-                            + service.getSuspects().size()
-            );
-
             if (sender instanceof Player player) {
+                var cluster = service.getCurrentCluster(player);
+                int count = cluster == null ? 0 : service.getSuspects(cluster).size();
+                sender.sendMessage("§aĐã tải lại cấu hình Sus. Số nghi vấn trong cụm hiện tại: §f" + count);
                 menu.openList(player, 0);
+            } else {
+                sender.sendMessage("§aĐã tải lại cấu hình Sus. ECO: §f"
+                        + service.getSuspects(ClusterId.ECO).size()
+                        + " §a| Survival: §f"
+                        + service.getSuspects(ClusterId.SURVIVAL).size());
             }
-
             return true;
         }
 
@@ -68,13 +70,15 @@ public final class SuspectCommand
         }
 
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(
-                    "§eHiện có " + service.getSuspects().size()
-                            + " người chơi trong bảng Sus."
-            );
+            sender.sendMessage("§eECO: §f" + service.getSuspects(ClusterId.ECO).size()
+                    + " §e| Survival: §f" + service.getSuspects(ClusterId.SURVIVAL).size());
             return true;
         }
 
+        if (service.getCurrentCluster(player) == null) {
+            player.sendMessage("§cBạn phải chọn cụm trước khi mở /sus.");
+            return true;
+        }
         menu.openList(player, 0);
         return true;
     }
@@ -86,14 +90,10 @@ public final class SuspectCommand
             String alias,
             String[] args
     ) {
-        if (args.length == 1
-                && roles.canReviewSuspects(sender)
-                && "reload".startsWith(
-                        args[0].toLowerCase(java.util.Locale.ROOT)
-                )) {
+        if (args.length == 1 && roles.canReviewSuspects(sender)
+                && "reload".startsWith(args[0].toLowerCase(Locale.ROOT))) {
             return List.of("reload");
         }
-
         return List.of();
     }
-        }
+}
