@@ -80,17 +80,30 @@ public final class RtpMenuController implements Listener {
                 )
         );
 
+        boolean endAvailable = rtpService.isWorldAvailable(
+                World.Environment.THE_END
+        );
+
         inventory.setItem(
                 15,
                 item(
-                        Material.END_STONE,
-                        "§d§lThe End",
-                        List.of(
-                                "§7Tìm vị trí an toàn ở The End.",
-                                "§7Không chọn khu vực không có mặt đất.",
-                                "",
-                                "§eNhấn để chọn."
-                        )
+                        endAvailable
+                                ? Material.END_STONE
+                                : Material.BARRIER,
+                        endAvailable
+                                ? "§d§lThe End"
+                                : "§c§lThe End: ĐANG TẮT",
+                        endAvailable
+                                ? List.of(
+                                        "§7Tìm vị trí an toàn ở The End.",
+                                        "§7Không chọn khu vực không có mặt đất.",
+                                        "",
+                                        "§eNhấn để chọn."
+                                )
+                                : List.of(
+                                        "§cThe End hiện đang bị Owner tắt.",
+                                        "§7Có thể bật lại trong /info."
+                                )
                 )
         );
 
@@ -151,6 +164,21 @@ public final class RtpMenuController implements Listener {
         };
 
         if (environment == null) {
+            return;
+        }
+
+        if (environment == World.Environment.THE_END
+                && !rtpService.isWorldAvailable(
+                        World.Environment.THE_END
+                )) {
+            player.sendMessage(
+                    "§cThe End đang bị tắt. Hãy chờ Owner bật lại."
+            );
+
+            plugin.getSoundService().play(
+                    player,
+                    SoundCue.FAILURE
+            );
             return;
         }
 
