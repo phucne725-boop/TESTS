@@ -55,8 +55,8 @@ kit:
       search-radius: 3125
 
     end:
-      # World End dùng cho RTP được lấy từ EndWorldService khi đang bật.
-      world: "world_the_end"
+      # End thực tế được lấy từ EndWorldService theo cụm hiện tại.
+      world: "ps_eco_the_end"
       search-radius: 25000
 
 combat:
@@ -189,6 +189,7 @@ features:
     - vn.phuc.pscore.auth.AuthFeatureModule
     - vn.phuc.pscore.spawn.SpawnFeatureModule
     - vn.phuc.pscore.endworld.EndWorldFeatureModule
+    - vn.phuc.pscore.cluster.ClusterFeatureModule
     - vn.phuc.pscore.info.InfoFeatureModule
 
     - vn.phuc.pscore.duel.DuelFeatureModule
