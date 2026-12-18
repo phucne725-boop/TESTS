@@ -31,7 +31,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.OrderReceivingMigrationV22",
             "vn.phuc.pscore.database.PlayerRespawnPreferenceMigrationV24",
             "vn.phuc.pscore.database.OrderArchiveAfterReceiveMigrationV25",
-            "vn.phuc.pscore.database.ClusterTeamMigrationV26"
+            "vn.phuc.pscore.database.ClusterTeamMigrationV26",
+            "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV27"
     );
 
     private final PSCore plugin;
