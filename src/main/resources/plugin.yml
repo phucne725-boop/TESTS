@@ -255,6 +255,18 @@ commands:
     description: Mở bảng thông tin máy chủ dành cho Owner.
     usage: "/info"
 
+  team:
+    description: Mở menu và quản lý Team theo từng cụm.
+    usage: "/team [create <tên>|invite <người chơi>|chest|tphere|tpahere]"
+
+  teamchat:
+    description: Gửi tin nhắn riêng trong Team hiện tại.
+    usage: "/teamchat <nội dung>"
+
+  tab:
+    description: Xem danh sách người chơi đang trực tuyến theo rank.
+    usage: "/tab"
+
 permissions:
   pscore.admin:
     description: Quyền quản trị PSCore.
