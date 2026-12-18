@@ -17,6 +17,8 @@ import vn.phuc.pscore.settings.RespawnSettingFeatureModule;
 import vn.phuc.pscore.sound.SoundCue;
 import vn.phuc.pscore.spawn.SpawnFeatureModule;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,6 +27,9 @@ public final class TeleportListener
 
     private PSCore plugin;
     private TeleportCountdownService countdownService;
+
+    private final Map<UUID, Location> lastDeathLocations =
+            new HashMap<>();
 
     @Override
     public void enable(PSCore plugin) {
@@ -87,8 +92,13 @@ public final class TeleportListener
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent event) {
-        countdownService.cancel(
-                event.getEntity().getUniqueId()
+        Player player = event.getEntity();
+
+        countdownService.cancel(player.getUniqueId());
+
+        lastDeathLocations.put(
+                player.getUniqueId(),
+                player.getLocation().clone()
         );
     }
 
@@ -102,7 +112,8 @@ public final class TeleportListener
         UUID playerId = player.getUniqueId();
 
         /*
-         * Per-player choice has priority over the server-wide Death RTP setting.
+         * If the player selected Spawn respawn, that choice has priority
+         * over the server-wide Death RTP setting.
          */
         RespawnSettingFeatureModule preferenceModule =
                 plugin.getFeature(RespawnSettingFeatureModule.class);
@@ -120,6 +131,7 @@ public final class TeleportListener
                             spawnModule.getSpawnService().getSpawnLocation()
                     );
 
+                    lastDeathLocations.remove(playerId);
                     sendRespawnNotice(playerId, true);
                     return;
                 }
@@ -130,15 +142,21 @@ public final class TeleportListener
             }
         }
 
+        /*
+         * No second player-facing RTP toggle is used.
+         * If Spawn is off, the global Death RTP configuration decides.
+         */
         DeathRtpSettings settings =
                 DeathRtpSettings.from(plugin.getConfig());
 
         if (!settings.enabled()) {
+            lastDeathLocations.remove(playerId);
             return;
         }
 
         if (settings.onlyWhenNoBedOrAnchor()
                 && (event.isBedSpawn() || event.isAnchorSpawn())) {
+            lastDeathLocations.remove(playerId);
             return;
         }
 
@@ -149,6 +167,7 @@ public final class TeleportListener
                 : normalRespawn.getWorld();
 
         if (respawnWorld == null) {
+            lastDeathLocations.remove(playerId);
             return;
         }
 
@@ -159,6 +178,8 @@ public final class TeleportListener
             plugin.getLogger().warning(
                     "Death RTP skipped: RTP module is unavailable."
             );
+
+            lastDeathLocations.remove(playerId);
             return;
         }
 
@@ -167,7 +188,8 @@ public final class TeleportListener
         try {
             destination = rtpCommand.getRtpService().findDeathDestination(
                     respawnWorld.getEnvironment(),
-                    settings.sameEnvironment()
+                    settings.sameEnvironment(),
+                    lastDeathLocations.get(playerId)
             );
 
         } catch (RuntimeException exception) {
@@ -175,6 +197,8 @@ public final class TeleportListener
                     "Death RTP failed for " + player.getName()
                             + ": " + exception.getMessage()
             );
+
+            lastDeathLocations.remove(playerId);
             return;
         }
 
@@ -184,10 +208,14 @@ public final class TeleportListener
                             + player.getName()
                             + "; keeping the normal respawn location."
             );
+
+            lastDeathLocations.remove(playerId);
             return;
         }
 
         event.setRespawnLocation(destination.get());
+        lastDeathLocations.remove(playerId);
+
         sendRespawnNotice(playerId, false);
     }
 
@@ -217,9 +245,10 @@ public final class TeleportListener
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        countdownService.cancel(
-                event.getPlayer().getUniqueId()
-        );
+        UUID playerId = event.getPlayer().getUniqueId();
+
+        countdownService.cancel(playerId);
+        lastDeathLocations.remove(playerId);
     }
 
     @Override
@@ -229,6 +258,7 @@ public final class TeleportListener
             countdownService = null;
         }
 
+        lastDeathLocations.clear();
         plugin = null;
     }
-                                    }
+                 }
