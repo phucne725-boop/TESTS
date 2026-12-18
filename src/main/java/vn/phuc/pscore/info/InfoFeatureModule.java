@@ -1,7 +1,5 @@
 package vn.phuc.pscore.info;
 
-import org.bukkit.Bukkit;
-import org.bukkit.command.PluginCommand;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.endworld.EndWorldFeatureModule;
 
@@ -27,20 +25,7 @@ public final class InfoFeatureModule implements PSCore.FeatureModule {
                 restartService
         );
 
-        Bukkit.getPluginManager().registerEvents(
-                controller,
-                plugin
-        );
-
-        PluginCommand command = plugin.getCommand("info");
-
-        if (command == null) {
-            throw new IllegalStateException(
-                    "Command 'info' is missing from plugin.yml."
-            );
-        }
-
-        command.setExecutor(controller);
+        controller.register();
 
         plugin.getLogger().info(
                 "Owner Server Info menu enabled."
