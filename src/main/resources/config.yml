@@ -1,6 +1,6 @@
 server:
   name: "PS-Smp"
-  address: "PSSmp.test"
+  address: "pssmp.site"
 
 general:
   language: "vi"
@@ -61,6 +61,7 @@ kit:
 
 combat:
   duration-seconds: 20
+  survival-only: true
 
 settings:
   mob-spawn-radius: 64
@@ -190,6 +191,8 @@ features:
     - vn.phuc.pscore.spawn.SpawnFeatureModule
     - vn.phuc.pscore.endworld.EndWorldFeatureModule
     - vn.phuc.pscore.cluster.ClusterFeatureModule
+    - vn.phuc.pscore.team.TeamFeatureModule
+    - vn.phuc.pscore.tab.TabFeatureModule
     - vn.phuc.pscore.info.InfoFeatureModule
 
     - vn.phuc.pscore.duel.DuelFeatureModule
