@@ -4,6 +4,8 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterFeatureModule;
+import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.HashMap;
@@ -38,6 +40,9 @@ public final class RtpService {
             Player player,
             World.Environment environment
     ) {
+        if (!isRtpAllowed(player)) {
+            return false;
+        }
         return worldResolver.resolve(player, environment).isPresent();
     }
 
@@ -58,6 +63,11 @@ public final class RtpService {
         Objects.requireNonNull(player);
         Objects.requireNonNull(environment);
 
+        if (!isRtpAllowed(player)) {
+            player.sendMessage("§cRTP đã bị tắt trong cụm Survival.");
+            playFailure(player);
+            return false;
+        }
         if (!player.isOnline() || player.isDead()) {
             return false;
         }
@@ -99,6 +109,11 @@ public final class RtpService {
 
     public boolean startRandomTeleport(Player player) {
         Objects.requireNonNull(player);
+        if (!isRtpAllowed(player)) {
+            player.sendMessage("§cRTP đã bị tắt trong cụm Survival.");
+            playFailure(player);
+            return false;
+        }
         if (!player.isOnline() || player.isDead()) {
             return false;
         }
@@ -181,6 +196,12 @@ public final class RtpService {
                 "§cBạn cần chờ thêm §f" + remaining + " giây §ctrước khi dùng RTP."
         );
         return false;
+    }
+
+    private boolean isRtpAllowed(Player player) {
+        ClusterFeatureModule clusters = plugin.getFeature(ClusterFeatureModule.class);
+        return clusters == null
+                || clusters.getCluster(player).orElse(null) != ClusterId.SURVIVAL;
     }
 
     private boolean isInCombat(Player player) {
