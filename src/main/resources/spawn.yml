@@ -1,5 +1,18 @@
-# Spawn của PS-Eco.
-# Batch 6 sẽ bổ sung chill.* vào cùng file cấu hình này.
+# Các điểm Spawn/Auth và tên thế giới theo từng cụm.
+# Auth, Eco và Survival sử dụng cùng một file cấu hình này.
+auth:
+  world: "auth_lobby"
+  x: 0
+  y: 100
+  z: 0
+  platform-radius: 4
+  timeout-seconds: 120
+  text-display:
+    enabled: true
+    x: 0.5
+    y: 104.0
+    z: 4.5
+
 eco:
   world: "ps_eco_spawn"
   x: 0
@@ -8,3 +21,16 @@ eco:
   yaw: 0.0
   pitch: 0.0
   platform-radius: 6
+  overworld: "world"
+  nether: "world_nether"
+
+survival:
+  world: "ps_survival_spawn"
+  x: 0
+  y: 65
+  z: 0
+  yaw: 0.0
+  pitch: 0.0
+  platform-radius: 6
+  overworld: "ps_survival"
+  nether: "ps_survival_nether"
