@@ -1,6 +1,9 @@
 package vn.phuc.pscore.role;
 
 import org.bukkit.Bukkit;
+import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterFeatureModule;
+import vn.phuc.pscore.cluster.ClusterId;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -32,6 +35,17 @@ public final class RoleLimitService {
     }
 
     public boolean hasRankBenefits(UUID playerId) {
+        try {
+            ClusterFeatureModule clusters = PSCore.getInstance().getFeature(
+                    ClusterFeatureModule.class
+            );
+            if (clusters != null
+                    && clusters.getCluster(playerId).orElse(null) == ClusterId.SURVIVAL) {
+                return false;
+            }
+        } catch (IllegalStateException ignored) {
+            // PSCore may not be fully initialized during early bootstrap.
+        }
         return RANK_LIMIT_ROLES.contains(getRoleId(playerId));
     }
 
