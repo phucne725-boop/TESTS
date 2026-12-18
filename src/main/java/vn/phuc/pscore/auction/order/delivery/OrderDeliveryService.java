@@ -62,7 +62,7 @@ public final class OrderDeliveryService {
         accepted.setAmount(plan.getAcceptedAmount());
         return savePrepared(
                 request.getOrderId(), request.getSupplierUuid(), offered,
-                List.of(accepted), plan.getOfferedAmount(),
+                encodeItems(List.of(accepted)), plan.getOfferedAmount(),
                 plan.getAcceptedAmount(), request.getCreatedAt()
         );
     }
@@ -590,4 +590,4 @@ public final class OrderDeliveryService {
             return new ClaimResult(false, 0, 0, message);
         }
     }
-        }
+    }
