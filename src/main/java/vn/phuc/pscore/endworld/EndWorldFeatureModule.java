@@ -4,7 +4,7 @@ import vn.phuc.pscore.PSCore;
 
 import java.util.Objects;
 
-/** Registers and initializes the persistent End-world service. */
+/** Initializes independent End worlds for ECO and SURVIVAL. */
 public final class EndWorldFeatureModule implements PSCore.FeatureModule {
 
     private EndWorldService service;
@@ -12,21 +12,20 @@ public final class EndWorldFeatureModule implements PSCore.FeatureModule {
     @Override
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
-
         service = new EndWorldService(plugin);
         service.initialize();
 
         plugin.getLogger().info(
-                "End world service enabled. Access: "
-                        + (service.isEnabled() ? "enabled" : "disabled")
+                "Cluster End worlds enabled. ECO="
+                        + service.isEnabled(vn.phuc.pscore.cluster.ClusterId.ECO)
+                        + ", SURVIVAL="
+                        + service.isEnabled(vn.phuc.pscore.cluster.ClusterId.SURVIVAL)
         );
     }
 
     public EndWorldService getService() {
         if (service == null) {
-            throw new IllegalStateException(
-                    "End world module is not enabled."
-            );
+            throw new IllegalStateException("End world module is not enabled.");
         }
         return service;
     }
