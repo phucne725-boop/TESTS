@@ -1,4 +1,10 @@
-# Khi tắt, thế giới End được giữ lại trên ổ đĩa, không bị xóa.
-enabled: true
-world: "world_the_end"
-world-border-size: 50000
+# Hai End world mới, hoàn toàn độc lập. Không tái sử dụng world_the_end cũ.
+eco:
+  enabled: true
+  world: "ps_eco_the_end"
+  world-border-size: 50000
+
+survival:
+  enabled: true
+  world: "ps_survival_the_end"
+  world-border-size: 50000
