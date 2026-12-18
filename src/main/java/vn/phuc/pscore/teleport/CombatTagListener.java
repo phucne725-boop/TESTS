@@ -15,6 +15,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.projectiles.ProjectileSource;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterFeatureModule;
+import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.ArrayList;
@@ -28,6 +30,8 @@ public final class CombatTagListener
 
     private static final Set<String> BLOCKED_COMMANDS = Set.of(
             "home",
+            "spawn",
+            "back",
             "tpa",
             "tpaccept",
             "tpahere",
@@ -85,6 +89,15 @@ public final class CombatTagListener
                         victim.getUniqueId()
                 )) {
             return;
+        }
+
+        if (plugin.getConfig().getBoolean("combat.survival-only", true)) {
+            ClusterFeatureModule clusters = plugin.getFeature(ClusterFeatureModule.class);
+            if (clusters == null
+                    || clusters.getCluster(attacker).orElse(null) != ClusterId.SURVIVAL
+                    || clusters.getCluster(victim).orElse(null) != ClusterId.SURVIVAL) {
+                return;
+            }
         }
 
         if (plugin.getConfig().getBoolean(
@@ -214,7 +227,7 @@ public final class CombatTagListener
                 );
             }
 
-            boolean statisticsUpdated = recordCombatLog(penalty);
+            boolean statisticsUpdated = recordCombatLog(penalty, player.getLocation());
             UUID killerId = penalty.lastAttackerId();
 
             if (killerId == null) {
@@ -286,7 +299,8 @@ public final class CombatTagListener
     }
 
     private boolean recordCombatLog(
-            CombatTagService.CombatLogQuit penalty
+            CombatTagService.CombatLogQuit penalty,
+            Location deathLocation
     ) {
         boolean statisticsUpdated;
 
@@ -314,7 +328,8 @@ public final class CombatTagListener
                         penalty.playerName(),
                         penalty.lastAttackerId(),
                         penalty.lastAttackerName(),
-                        penalty.occurredAtMillis()
+                        penalty.occurredAtMillis(),
+                        deathLocation
                 )
         );
 
@@ -341,4 +356,4 @@ public final class CombatTagListener
         countdownService = null;
         plugin = null;
     }
-        }
+    }
