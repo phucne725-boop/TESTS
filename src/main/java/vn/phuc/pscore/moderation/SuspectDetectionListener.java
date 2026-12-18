@@ -14,7 +14,6 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerToggleFlightEvent;
-import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 import vn.phuc.pscore.tool.SpecialToolExpiryGuard;
@@ -47,6 +46,12 @@ public final class SuspectDetectionListener implements Listener {
     private final Map<UUID, Long> lastHoverReport =
             new HashMap<>();
 
+    /** Grace period after server/plugin teleports so teleport displacement is never scored as movement. */
+    private final Map<UUID, Long> trustedTeleportUntil =
+            new HashMap<>();
+
+    private static final long TRUSTED_TELEPORT_GRACE_MILLIS = 2_000L;
+
     public SuspectDetectionListener(SuspectService suspects) {
         this.suspects = suspects;
     }
@@ -66,10 +71,41 @@ public final class SuspectDetectionListener implements Listener {
         Location from = event.getFrom();
         Location to = event.getTo();
 
-        if (event instanceof PlayerTeleportEvent
-                || to == null
-                || !from.getWorld().equals(to.getWorld())) {
-            resetMovement(player.getUniqueId());
+        UUID playerId = player.getUniqueId();
+        if (event instanceof PlayerTeleportEvent) {
+            // Bukkit reports a plugin teleport as a PlayerMoveEvent subtype.
+            // Reset all short-window samples and grant a brief post-teleport grace.
+            trustedTeleportUntil.put(
+                    playerId,
+                    System.currentTimeMillis() + TRUSTED_TELEPORT_GRACE_MILLIS
+            );
+            resetMovement(playerId);
+            mining.remove(playerId);
+            reachViolations.remove(playerId);
+            return;
+        }
+
+        if (to == null || !from.getWorld().equals(to.getWorld())) {
+            resetMovement(playerId);
+            return;
+        }
+
+        long graceUntil = trustedTeleportUntil.getOrDefault(playerId, 0L);
+        if (System.currentTimeMillis() < graceUntil) {
+            movement.put(
+                    playerId,
+                    new MovementSample(to.clone(), System.nanoTime())
+            );
+            hoverSince.remove(playerId);
+            return;
+        }
+        if (graceUntil != 0L) {
+            trustedTeleportUntil.remove(playerId);
+            movement.put(
+                    playerId,
+                    new MovementSample(to.clone(), System.nanoTime())
+            );
+            hoverSince.remove(playerId);
             return;
         }
 
@@ -341,6 +377,7 @@ public final class SuspectDetectionListener implements Listener {
         reachViolations.remove(id);
         hoverSince.remove(id);
         lastHoverReport.remove(id);
+        trustedTeleportUntil.remove(id);
     }
 
     public void resetSamples() {
@@ -349,6 +386,7 @@ public final class SuspectDetectionListener implements Listener {
         reachViolations.clear();
         hoverSince.clear();
         lastHoverReport.clear();
+        trustedTeleportUntil.clear();
     }
 
     private boolean isMovementEligible(Player player) {
@@ -386,7 +424,7 @@ public final class SuspectDetectionListener implements Listener {
                 12.0
         );
 
-        PotionEffect speed =
+        org.bukkit.potion.PotionEffect speed =
                 player.getPotionEffect(PotionEffectType.SPEED);
 
         if (speed != null) {
@@ -497,4 +535,4 @@ public final class SuspectDetectionListener implements Listener {
             this.sampledAtNanos = sampledAtNanos;
         }
     }
-                    }
+                }
