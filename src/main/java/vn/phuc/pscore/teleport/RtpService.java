@@ -19,7 +19,8 @@ public final class RtpService {
     private final RtpLocationFinder locationFinder;
     private final TeleportCountdownService countdownService;
 
-    private final Map<UUID, Long> cooldownUntil = new HashMap<>();
+    private final Map<UUID, Long> cooldownUntil =
+            new HashMap<>();
 
     public RtpService(
             PSCore plugin,
@@ -31,6 +32,12 @@ public final class RtpService {
         this.worldResolver = Objects.requireNonNull(worldResolver);
         this.locationFinder = Objects.requireNonNull(locationFinder);
         this.countdownService = Objects.requireNonNull(countdownService);
+    }
+
+    public boolean isWorldAvailable(World.Environment environment) {
+        Objects.requireNonNull(environment, "environment");
+
+        return worldResolver.resolve(environment).isPresent();
     }
 
     public boolean startTeleport(
@@ -137,6 +144,7 @@ public final class RtpService {
         player.sendMessage(
                 "§cKhông tìm được vị trí RTP an toàn."
         );
+
         playFailure(player);
         return false;
     }
@@ -175,6 +183,18 @@ public final class RtpService {
             World.Environment respawnEnvironment,
             boolean sameEnvironment
     ) {
+        return findDeathDestination(
+                respawnEnvironment,
+                sameEnvironment,
+                null
+        );
+    }
+
+    public Optional<Location> findDeathDestination(
+            World.Environment respawnEnvironment,
+            boolean sameEnvironment,
+            Location deathLocation
+    ) {
         Optional<World> targetWorld =
                 worldResolver.resolveDeathWorld(
                         respawnEnvironment,
@@ -189,7 +209,8 @@ public final class RtpService {
 
         return locationFinder.findSafeLocation(
                 world,
-                worldResolver.getSearchRadius(world)
+                worldResolver.getSearchRadius(world),
+                deathLocation
         );
     }
 
@@ -258,4 +279,4 @@ public final class RtpService {
     public void shutdown() {
         cooldownUntil.clear();
     }
-            }
+                }
