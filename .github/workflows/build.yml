@@ -1,4 +1,3 @@
-
 name: Build PSCore
 
 on:
@@ -13,10 +12,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pscore-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build PSCore JAR
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout source
@@ -37,13 +41,37 @@ jobs:
       - name: Validate Maven project
         run: mvn --batch-mode --no-transfer-progress validate
 
-      - name: Build PSCore
-        run: mvn --batch-mode --no-transfer-progress clean package
+      - name: Build and verify PSCore
+        run: mvn --batch-mode --no-transfer-progress clean verify
 
-      - name: Verify JAR
+      - name: Verify generated JAR
+        shell: bash
         run: |
-          test -f target/PSCore.jar
-          jar tf target/PSCore.jar | grep -E 'plugin.yml|config.yml|sell-prices.yml'
+          set -euo pipefail
+
+          JAR="target/PSCore.jar"
+
+          if [ ! -f "$JAR" ]; then
+            echo "::error::Không tìm thấy $JAR"
+            exit 1
+          fi
+
+          echo "Checking required plugin resources..."
+
+          jar tf "$JAR" > target/jar-contents.txt
+
+          grep -Fx "plugin.yml" target/jar-contents.txt
+          grep -Fx "config.yml" target/jar-contents.txt
+          grep -Fx "sell-prices.yml" target/jar-contents.txt
+
+          echo "Checking SQLite JDBC driver..."
+
+          grep -Fx "org/sqlite/JDBC.class" target/jar-contents.txt
+
+          echo "Checking JAR size..."
+          ls -lh "$JAR"
+
+          echo "PSCore JAR verification completed."
 
       - name: Upload PSCore JAR
         uses: actions/upload-artifact@v4
