@@ -8,6 +8,8 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterFeatureModule;
+import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.sound.SoundCue;
 
 public final class RtpCommand
@@ -124,6 +126,14 @@ public final class RtpCommand
     ) {
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
+            return true;
+        }
+
+        ClusterFeatureModule clusters = plugin.getFeature(ClusterFeatureModule.class);
+        if (clusters != null
+                && clusters.getCluster(player).orElse(null) == ClusterId.SURVIVAL) {
+            player.sendMessage("§cRTP đã bị tắt trong cụm Survival.");
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
             return true;
         }
 
