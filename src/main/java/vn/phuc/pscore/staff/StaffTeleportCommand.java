@@ -49,9 +49,7 @@ public final class StaffTeleportCommand
                 || name.equals("stafftphere");
 
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(
-                    "§cLệnh này chỉ dành cho người chơi."
-            );
+            sender.sendMessage("§cLệnh này chỉ dành cho người chơi.");
             return;
         }
 
@@ -69,10 +67,6 @@ public final class StaffTeleportCommand
             return;
         }
 
-        /*
-         * Staff teleport is immediate: no TPA request, acceptance or countdown.
-         * Non-Owner staff tools remain gated by the Owner's global Staff Mode.
-         */
         if (staffRoute
                 && !roles.isOwner(player)
                 && !StaffModeAccess.isGlobalModeEnabled()) {
@@ -104,6 +98,26 @@ public final class StaffTeleportCommand
             player.sendMessage(
                     "§cBạn không thể kéo Owner khỏi vị trí hiện tại."
             );
+            return;
+        }
+
+        /*
+         * /tphere must not teleport the target immediately.
+         * It sends a regular /tpahere invitation that the target must accept.
+         *
+         * /stafftphere remains an immediate staff-only teleport tool.
+         */
+        if (name.equals("tphere")) {
+            boolean dispatched = Bukkit.dispatchCommand(
+                    player,
+                    "tpahere " + target.getName()
+            );
+
+            if (!dispatched) {
+                player.sendMessage(
+                        "§cKhông thể gửi lời mời dịch chuyển."
+                );
+            }
             return;
         }
 
@@ -168,7 +182,8 @@ public final class StaffTeleportCommand
         List<String> matches = new ArrayList<>();
 
         for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online.getName().toLowerCase(Locale.ROOT)
+            if (online.getName()
+                    .toLowerCase(Locale.ROOT)
                     .startsWith(prefix)) {
                 matches.add(online.getName());
             }
@@ -176,4 +191,4 @@ public final class StaffTeleportCommand
 
         return matches;
     }
-                }
+        }
