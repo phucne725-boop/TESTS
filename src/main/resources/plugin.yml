@@ -175,14 +175,6 @@ commands:
     description: Bật hoặc tắt Night Vision.
     usage: "/nv"
 
-  nr:
-    description: Gửi tin nhắn riêng.
-    usage: "/nr <người chơi> <nội dung>"
-
-  r:
-    description: Trả lời tin nhắn riêng gần nhất.
-    usage: "/r <nội dung>"
-
   block:
     description: Chặn tương tác từ một người chơi.
     usage: "/block <người chơi>"
@@ -246,6 +238,10 @@ commands:
   spawn:
     description: Dịch chuyển về Spawn.
     usage: "/spawn"
+
+  back:
+    description: Dịch chuyển về vị trí chết gần nhất trong 5 phút.
+    usage: "/back"
 
   unlockspawn:
     description: Mở khóa xây dựng Spawn dành cho Owner.
