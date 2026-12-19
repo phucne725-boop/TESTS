@@ -28,6 +28,13 @@ public final class CommunicationSettingsAccess {
         }
     }
 
+    public static void unload(UUID playerId) {
+        CommunicationSettingsService service = ACTIVE.get();
+        if (service != null && playerId != null) {
+            service.unload(playerId);
+        }
+    }
+
     public static boolean isPublicChatEnabledCached(UUID playerId) {
         CommunicationSettingsService service = ACTIVE.get();
 
