@@ -6,9 +6,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
-import org.bukkit.WorldType;
 import org.bukkit.WorldBorder;
-import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -88,7 +86,6 @@ public final class DuelFeatureModule
 
     private static final int ARENA_SIZE = 100;
     private static final int ARENA_FLOOR_Y = 100;
-    private static final long POST_GAME_TICKS = 20L * 120L;
     private static final long BORDER_SHRINK_SECONDS = 10L * 60L;
     private static final int DUEL_MENU_SIZE = 54;
     private static final int DUEL_PLAYER_PAGE_SIZE = 44;
@@ -722,7 +719,7 @@ public final class DuelFeatureModule
         if (world == null) {
             world = new WorldCreator(worldName)
                     .environment(World.Environment.NORMAL)
-                    .type(WorldType.FLAT)
+                    .generator(new DuelArenaChunkGenerator(arena == ArenaType.DESERT))
                     .createWorld();
         }
         if (world == null) {
@@ -734,41 +731,40 @@ public final class DuelFeatureModule
     }
 
     private void buildArena(World world, ArenaType arena) {
-        Material floor = arena == ArenaType.DESERT
-                ? Material.SMOOTH_SANDSTONE
-                : Material.GRASS_BLOCK;
-        Material trim = arena == ArenaType.DESERT
-                ? Material.SANDSTONE
-                : Material.MOSS_BLOCK;
-
-        // The arena is persistent across restarts. Rebuild only when its
-        // center marker is missing so every new match does not rewrite 70,000
-        // blocks on the main server thread.
-        if (world.getBlockAt(0, ARENA_FLOOR_Y, 0).getType() != floor) {
-            for (int x = -50; x < 50; x++) {
-                for (int z = -50; z < 50; z++) {
-                    Block block = world.getBlockAt(x, ARENA_FLOOR_Y, z);
-                    block.setType(
-                            Math.abs(x) >= 47 || Math.abs(z) >= 47 ? trim : floor,
-                            false
-                    );
-                    for (int y = ARENA_FLOOR_Y + 1; y <= ARENA_FLOOR_Y + 6; y++) {
-                        world.getBlockAt(x, y, z).setType(Material.AIR, false);
-                    }
-                }
+        // Force-generate only the 100x100 duel area. The custom generator
+        // creates one fixed surface level and disables caves/structures.
+        for (int chunkX = -4; chunkX <= 3; chunkX++) {
+            for (int chunkZ = -4; chunkZ <= 3; chunkZ++) {
+                world.getChunkAt(chunkX, chunkZ);
             }
+        }
+
+        Material expectedSurface = arena == ArenaType.DESERT
+                ? Material.SAND
+                : Material.GRASS_BLOCK;
+        if (world.getBlockAt(0, DuelArenaChunkGenerator.SURFACE_Y, 0).getType()
+                != expectedSurface) {
+            throw new IllegalStateException(
+                    "Duel world " + world.getName()
+                            + " does not use the expected flat arena generator. "
+                            + "Use the new *_flat_v2 arena world names."
+            );
         }
 
         world.getWorldBorder().setCenter(0.0, 0.0);
         world.getWorldBorder().setSize(ARENA_SIZE);
-        world.setSpawnLocation(0, ARENA_FLOOR_Y + 1, 0);
+        world.setSpawnLocation(
+                0,
+                DuelArenaChunkGenerator.SURFACE_Y + 1,
+                0
+        );
     }
 
     private Location spawnFor(Match match, boolean first) {
         return new Location(
                 match.world,
                 first ? -24.5 : 24.5,
-                ARENA_FLOOR_Y + 1.0,
+                DuelArenaChunkGenerator.SURFACE_Y + 1.0,
                 0.5,
                 first ? -90.0f : 90.0f,
                 0.0f
@@ -785,19 +781,19 @@ public final class DuelFeatureModule
         match.completedRounds++;
 
         if (deaths.size() >= 2) {
-            announce(match, "§eRound " + match.completedRounds + " hòa vì cả hai cùng bị hạ.");
+            announce(match, "§eVán " + match.completedRounds + " hòa vì cả hai cùng bị hạ.");
         } else {
             UUID loser = deaths.iterator().next();
             UUID winner = match.other(loser);
             if (winner == null) {
-                abortMatch(match, "Không xác định được người thắng round.");
+                abortMatch(match, "Không xác định được người thắng ván.");
                 return;
             }
             match.roundWins.merge(winner, 1, Integer::sum);
-            announce(match, "§a" + match.nameOf(winner) + " §7thắng round "
-                    + match.completedRounds + "/" + match.roundsToWin + "! §e"
-                    + match.roundWins.get(winner) + "§7–§e"
-                    + match.roundWins.get(match.other(winner)));
+            announce(match, "§a" + match.nameOf(winner) + " §7thắng ván "
+                    + match.completedRounds + "/" + match.roundsToWin + "! Điểm: §e"
+                    + match.roundWins.get(match.playerA) + "§7–§e"
+                    + match.roundWins.get(match.playerB));
         }
 
         if (match.completedRounds >= match.roundsToWin) {
@@ -807,20 +803,80 @@ public final class DuelFeatureModule
                 finishDraw(match);
             } else {
                 UUID winner = winsA > winsB ? match.playerA : match.playerB;
-                finishMatch(match, winner, "Thắng nhiều round hơn sau khi hoàn thành "
-                        + match.roundsToWin + " round.");
+                finishMatch(match, winner, "Kết quả cuối loạt: " + winsA + "–" + winsB
+                        + ". Người thắng có nhiều điểm hơn sau "
+                        + match.roundsToWin + " ván.");
             }
             return;
         }
 
+        match.intermissionSpectators.addAll(deaths);
         match.roundResetPending = true;
-        Bukkit.getScheduler().runTaskLater(plugin, () -> resetRound(match), 40L);
+        final long intermissionSeconds = 10L;
+        match.roundResetAtMillis = System.currentTimeMillis()
+                + intermissionSeconds * 1_000L;
+
+        for (UUID playerId : match.intermissionSpectators) {
+            Bukkit.getScheduler().runTask(plugin,
+                    () -> setIntermissionSpectator(match, playerId));
+        }
+
+        announce(match, "§eVán tiếp theo bắt đầu sau " + intermissionSeconds
+                + " giây. Người thua ván này sẽ ở Spectator trong thời gian chờ.");
+        scheduleRoundReset(match);
+    }
+
+    private void setIntermissionSpectator(Match match, UUID playerId) {
+        if (match.finished || !match.roundResetPending
+                || !match.intermissionSpectators.contains(playerId)) {
+            return;
+        }
+        Player player = Bukkit.getPlayer(playerId);
+        if (player == null || !player.isOnline()
+                || player.isDead() || player.getHealth() <= 0.0) {
+            return;
+        }
+        // Guarantee a full ten-second Spectator interval from the moment
+        // this participant actually enters Spectator mode.
+        match.roundResetAtMillis = Math.max(
+                match.roundResetAtMillis,
+                System.currentTimeMillis() + 10_000L
+        );
+        player.setGameMode(GameMode.SPECTATOR);
+        player.sendMessage("§7Bạn đã thua ván này. Spectator trong 10 giây trước ván kế tiếp.");
+        scheduleRoundReset(match);
+    }
+
+    private void scheduleRoundReset(Match match) {
+        if (match.finished || !match.roundResetPending) {
+            return;
+        }
+        if (match.roundResetTask != null) {
+            match.roundResetTask.cancel();
+            match.roundResetTask = null;
+        }
+        long remainingMillis = Math.max(0L,
+                match.roundResetAtMillis - System.currentTimeMillis());
+        long ticks = Math.max(1L, (remainingMillis + 49L) / 50L);
+        match.roundResetTask = Bukkit.getScheduler().runTaskLater(
+                plugin,
+                () -> {
+                    match.roundResetTask = null;
+                    resetRound(match);
+                },
+                ticks
+        );
     }
 
     private void resetRound(Match match) {
         if (match.finished || !match.roundResetPending) {
             return;
         }
+        if (System.currentTimeMillis() < match.roundResetAtMillis) {
+            scheduleRoundReset(match);
+            return;
+        }
+
         Player first = Bukkit.getPlayer(match.playerA);
         Player second = Bukkit.getPlayer(match.playerB);
         if (first == null || second == null) {
@@ -828,25 +884,35 @@ public final class DuelFeatureModule
             finishMatch(match, winner, "Đối thủ đã rời máy chủ.");
             return;
         }
-
-        // A dead player may remain on the death screen until they click Respawn.
-        // Keep the reset pending and retry from PlayerRespawnEvent rather than
-        // teleporting/healing an entity that is still dead.
+        // A participant must click Respawn first. Their respawn handler will
+        // retry this method after the 10-second intermission has elapsed.
         if (first.isDead() || second.isDead()
                 || first.getHealth() <= 0.0 || second.getHealth() <= 0.0) {
             return;
         }
 
         match.roundResetPending = false;
+        match.roundResetAtMillis = 0L;
+        match.intermissionSpectators.clear();
+        if (match.roundResetTask != null) {
+            match.roundResetTask.cancel();
+            match.roundResetTask = null;
+        }
+
+        first.setGameMode(GameMode.SURVIVAL);
+        second.setGameMode(GameMode.SURVIVAL);
         boolean firstMoved = internalTeleport(first, spawnFor(match, true));
         boolean secondMoved = internalTeleport(second, spawnFor(match, false));
         if (!firstMoved || !secondMoved) {
-            abortMatch(match, "Không thể bắt đầu round tiếp theo.");
+            abortMatch(match, "Không thể bắt đầu ván tiếp theo.");
             return;
         }
         resetCombatVitals(first);
         resetCombatVitals(second);
-        announce(match, "§eRound mới bắt đầu!");
+        announce(match, "§aVán " + (match.completedRounds + 1)
+                + " bắt đầu! Tỷ số hiện tại: §e"
+                + match.roundWins.getOrDefault(match.playerA, 0) + "§7–§e"
+                + match.roundWins.getOrDefault(match.playerB, 0));
     }
 
     private void resetCombatVitals(Player player) {
@@ -861,6 +927,12 @@ public final class DuelFeatureModule
         if (match.finished) {
             return;
         }
+        if (match.roundResetTask != null) {
+            match.roundResetTask.cancel();
+            match.roundResetTask = null;
+        }
+        match.roundResetPending = false;
+        match.intermissionSpectators.clear();
         match.finished = true;
         match.world.getWorldBorder().setSize(ARENA_SIZE);
 
@@ -893,6 +965,12 @@ public final class DuelFeatureModule
         if (match.finished) {
             return;
         }
+        if (match.roundResetTask != null) {
+            match.roundResetTask.cancel();
+            match.roundResetTask = null;
+        }
+        match.roundResetPending = false;
+        match.intermissionSpectators.clear();
         match.finished = true;
         match.winnerId = winnerId;
         match.world.getWorldBorder().setSize(ARENA_SIZE);
@@ -929,16 +1007,11 @@ public final class DuelFeatureModule
         store.setState(match.id, "POSTGAME");
         matchesByPlayer.remove(match.playerA);
         matchesByPlayer.remove(match.playerB);
-        PostGame postGame = new PostGame(match);
+        PostGame postGame = new PostGame(match, winnerId);
         postGames.put(match.playerA, postGame);
         postGames.put(match.playerB, postGame);
         announceResult(match, winnerId, reason, match.mode);
 
-        postGame.task = Bukkit.getScheduler().runTaskLater(
-                plugin,
-                () -> endPostGame(postGame, "§eThời gian nhận vật phẩm đã kết thúc."),
-                POST_GAME_TICKS
-        );
     }
 
     private void announceResult(
@@ -951,7 +1024,7 @@ public final class DuelFeatureModule
                 + " §7chiến thắng. §8(" + reason + ")";
         announce(match, text);
         if (mode == DuelMode.DROP_ITEMS) {
-            announce(match, "§eBạn có 2 phút để nhặt vật phẩm. Dùng /leavefight để rời đấu trường.");
+            announce(match, "§eNgười thắng được nhặt đồ; người thua ở Spectator và có thể dùng /leavefight. Khi người thắng dùng /leavefight, giai đoạn này kết thúc.");
         }
     }
 
@@ -979,6 +1052,12 @@ public final class DuelFeatureModule
         if (match.finished) {
             return;
         }
+        if (match.roundResetTask != null) {
+            match.roundResetTask.cancel();
+            match.roundResetTask = null;
+        }
+        match.roundResetPending = false;
+        match.intermissionSpectators.clear();
         match.finished = true;
         store.abortOneMatch(match);
         restorePlayer(match, match.playerA, true);
@@ -995,8 +1074,13 @@ public final class DuelFeatureModule
 
         PostGame postGame = postGames.get(player.getUniqueId());
         if (postGame != null && !postGame.closed) {
-            exitPostGamePlayer(postGame, player);
-            player.sendMessage("§aBạn đã rời đấu trường Duel.");
+            if (player.getUniqueId().equals(postGame.winnerId)) {
+                endPostGame(postGame, "§eNgười thắng đã kết thúc thời gian nhặt đồ.");
+                player.sendMessage("§aBạn đã kết thúc giai đoạn nhặt đồ và rời đấu trường Duel.");
+            } else {
+                exitPostGamePlayer(postGame, player);
+                player.sendMessage("§aBạn đã rời đấu trường Duel.");
+            }
             return true;
         }
 
@@ -1012,12 +1096,14 @@ public final class DuelFeatureModule
     }
 
     private void exitPostGamePlayer(PostGame postGame, Player player) {
-        if (postGame.left.add(player.getUniqueId())) {
-            restorePlayer(postGame.match, player.getUniqueId(), false);
-            postGames.remove(player.getUniqueId());
+        UUID playerId = player.getUniqueId();
+        if (playerId.equals(postGame.winnerId)) {
+            endPostGame(postGame, "§eNgười thắng đã kết thúc thời gian nhặt đồ.");
+            return;
         }
-        if (postGame.left.size() >= 2) {
-            endPostGame(postGame, null);
+        if (postGame.left.add(playerId)) {
+            restorePlayer(postGame.match, playerId, false);
+            postGames.remove(playerId);
         }
     }
 
@@ -1222,7 +1308,13 @@ public final class DuelFeatureModule
             );
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (player.isOnline() && postGames.get(playerId) == postGame) {
-                    resetCombatVitals(player);
+                    if (playerId.equals(postGame.winnerId)) {
+                        player.setGameMode(GameMode.SURVIVAL);
+                        resetCombatVitals(player);
+                    } else {
+                        player.setGameMode(GameMode.SPECTATOR);
+                        player.sendMessage("§7Bạn thua cả loạt Duel. Bạn đang ở chế độ Spectator; dùng /leavefight để rời.");
+                    }
                 }
             });
             return;
@@ -1231,11 +1323,27 @@ public final class DuelFeatureModule
         Match match = matchesByPlayer.get(playerId);
         if (match != null && !match.finished) {
             event.setRespawnLocation(spawnFor(match, playerId.equals(match.playerA)));
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (player.isOnline() && match.roundResetPending) {
-                    resetRound(match);
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!player.isOnline() || match.finished) {
+                    return;
                 }
-            }, 1L);
+                if (match.roundResetPending
+                        && match.intermissionSpectators.contains(playerId)) {
+                    // The respawn screen may be accepted after the original
+                    // intermission deadline. Give this player a full ten
+                    // seconds as Spectator after they actually respawn.
+                    match.roundResetAtMillis = Math.max(
+                            match.roundResetAtMillis,
+                            System.currentTimeMillis() + 10_000L
+                    );
+                    player.setGameMode(GameMode.SPECTATOR);
+                    player.sendMessage("§7Bạn đang Spectator trong 10 giây trước ván kế tiếp.");
+                    scheduleRoundReset(match);
+                } else {
+                    player.setGameMode(GameMode.SURVIVAL);
+                    resetCombatVitals(player);
+                }
+            });
         }
     }
 
@@ -1259,7 +1367,7 @@ public final class DuelFeatureModule
 
         if (victimMatch != null || attackerMatch != null) {
             if (victimMatch == null || attackerMatch == null || victimMatch != attackerMatch
-                    || victimMatch.finished) {
+                    || victimMatch.finished || victimMatch.roundResetPending) {
                 event.setCancelled(true);
             }
         }
@@ -1300,9 +1408,23 @@ public final class DuelFeatureModule
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPickup(EntityPickupItemEvent event) {
-        if (!(event.getEntity() instanceof Player player) || !isArenaWorld(player.getWorld())) return;
-        if (!matchesByPlayer.containsKey(player.getUniqueId())
-                && !postGames.containsKey(player.getUniqueId())) {
+        if (!(event.getEntity() instanceof Player player)
+                || !isArenaWorld(player.getWorld())) {
+            return;
+        }
+
+        UUID playerId = player.getUniqueId();
+        PostGame postGame = postGames.get(playerId);
+        if (postGame != null) {
+            if (!playerId.equals(postGame.winnerId)) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+
+        Match match = matchesByPlayer.get(playerId);
+        if (match == null || match.finished || match.roundResetPending
+                || player.getGameMode() != GameMode.SURVIVAL) {
             event.setCancelled(true);
         }
     }
@@ -1385,9 +1507,12 @@ public final class DuelFeatureModule
 
         PostGame postGame = postGames.get(player.getUniqueId());
         if (postGame != null) {
-            postGames.remove(player.getUniqueId());
-            postGame.left.add(player.getUniqueId());
-            if (postGame.left.size() >= 2) endPostGame(postGame, null);
+            if (player.getUniqueId().equals(postGame.winnerId)) {
+                endPostGame(postGame, "§eNgười thắng đã rời máy chủ; giai đoạn nhặt đồ kết thúc.");
+            } else {
+                postGames.remove(player.getUniqueId());
+                postGame.left.add(player.getUniqueId());
+            }
         }
     }
 
@@ -1508,8 +1633,8 @@ public final class DuelFeatureModule
     }
 
     private enum ArenaType {
-        DESERT("Desert", "pscore_duel_desert"),
-        PLAINS("Grass Plains", "pscore_duel_plains");
+        DESERT("Desert", "pscore_duel_desert_flat_v2"),
+        PLAINS("Grass Plains", "pscore_duel_plains_flat_v2");
 
         private final String label;
         private final String worldName;
@@ -1547,7 +1672,10 @@ public final class DuelFeatureModule
         private final PlayerSnapshot snapshotB;
         private final Map<UUID, Integer> roundWins = new HashMap<>();
         private final Set<UUID> roundDeaths = new HashSet<>();
+        private final Set<UUID> intermissionSpectators = new HashSet<>();
         private int completedRounds;
+        private long roundResetAtMillis;
+        private BukkitTask roundResetTask;
         private boolean roundResolveScheduled;
         private boolean roundResetPending;
         private boolean finished;
@@ -1599,11 +1727,15 @@ public final class DuelFeatureModule
 
     private static final class PostGame {
         private final Match match;
+        private final UUID winnerId;
         private final Set<UUID> left = new HashSet<>();
         private BukkitTask task;
         private boolean closed;
 
-        private PostGame(Match match) { this.match = match; }
+        private PostGame(Match match, UUID winnerId) {
+            this.match = match;
+            this.winnerId = winnerId;
+        }
     }
 
     private record RecoverySnapshot(String snapshot, String matchState, String mode) { }
@@ -1972,4 +2104,4 @@ public final class DuelFeatureModule
         private record StoredMatch(String id, UUID playerA, UUID playerB,
                                    String mode, long bet) { }
     }
-                           }
+}
