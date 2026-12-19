@@ -27,6 +27,13 @@ public final class SettingsAccess {
         }
     }
 
+    public static void unload(UUID playerId) {
+        SettingsService service = ACTIVE.get();
+        if (service != null && playerId != null) {
+            service.unload(playerId);
+        }
+    }
+
     public static boolean isQuickBuyEnabled(UUID playerId) {
         SettingsService service = ACTIVE.get();
         return service != null && service.isQuickBuyEnabled(playerId);
