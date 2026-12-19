@@ -79,7 +79,7 @@ public final class ClusterFeatureModule
             "spawn", "tpa", "tp", "tpahere", "tphere", "tpauto",
             "nv", "back", "msg", "tell", "w", "whisper",
             "r", "reply", "tpaccept", "tpdeny", "team", "teamchat",
-            "setting", "tab", "unlockspawn", "lockspawn"
+            "setting", "tab", "unlockspawn", "lockspawn", "mode", "rtp"
     );
 
     private static final Set<String> ALWAYS_BLOCKED_COMMANDS = Set.of(
@@ -447,6 +447,7 @@ public final class ClusterFeatureModule
     private void registerCommands() {
         register("spawn", this::spawnCommand);
         register("back", this::backCommand);
+        register("mode", new ModeCommand(plugin, this));
         wrapSpawnBuildCommand("unlockspawn", true);
         wrapSpawnBuildCommand("lockspawn", false);
     }
@@ -503,14 +504,21 @@ public final class ClusterFeatureModule
             return true;
         }
 
-        boolean success = player.teleport(getSpawnLocation(cluster));
-        player.sendMessage(success
-                ? "§aĐã dịch chuyển về Spawn của cụm " + cluster.displayName() + "."
-                : "§cKhông thể dịch chuyển về Spawn.");
-        plugin.getSoundService().play(
+        TeleportListener teleport = plugin.getFeature(TeleportListener.class);
+        if (teleport == null) {
+            player.sendMessage("§cHệ thống dịch chuyển chưa sẵn sàng.");
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
+            return true;
+        }
+
+        boolean started = teleport.getCountdownService().start(
                 player,
-                success ? SoundCue.HOME : SoundCue.FAILURE
+                getSpawnLocation(cluster),
+                "Spawn cụm " + cluster.displayName()
         );
+        if (!started) {
+            plugin.getSoundService().play(player, SoundCue.FAILURE);
+        }
         return true;
     }
 
@@ -1117,6 +1125,55 @@ public final class ClusterFeatureModule
         }
     }
 
+    /**
+     * Saves the current cluster snapshot before restoring the destination cluster.
+     * Must only be called after the five-second mode countdown has completed.
+     */
+    public boolean switchCluster(Player player, ClusterId destination) {
+        if (player == null || !player.isOnline() || destination == null) {
+            return false;
+        }
+
+        ClusterId current = activeClusters.get(player.getUniqueId());
+        if (current == null || current == destination) {
+            return false;
+        }
+        if (!isWorldAllowed(current, player.getWorld())) {
+            player.sendMessage("§cVị trí hiện tại không thuộc cụm đang chọn; không thể chuyển cụm an toàn.");
+            return false;
+        }
+
+        try {
+            restoreTemporarySpawnMode(player);
+            saveClusterState(player, current);
+            selectCluster(player, destination);
+            return activeClusters.get(player.getUniqueId()) == destination;
+        } catch (RuntimeException exception) {
+            activeClusters.put(player.getUniqueId(), current);
+            try {
+                Optional<Location> previousLocation = stateStore.load(player, current);
+                Location restoreLocation = previousLocation
+                        .filter(location -> isWorldAllowed(current, location.getWorld()))
+                        .orElseGet(() -> getSpawnLocation(current));
+                stateStore.saveLastCluster(player.getUniqueId(), current);
+                player.teleport(restoreLocation);
+            } catch (RuntimeException restoreException) {
+                exception.addSuppressed(restoreException);
+                plugin.getLogger().severe(
+                        "Could not restore cluster snapshot after failed mode switch for "
+                                + player.getName() + ": " + restoreException.getMessage()
+                );
+            }
+            plugin.getLogger().warning(
+                    "Could not switch " + player.getName() + " from "
+                            + current.key() + " to " + destination.key()
+                            + ": " + exception.getMessage()
+            );
+            player.sendMessage("§cKhông thể chuyển cụm. Đã thử khôi phục trạng thái cụm hiện tại.");
+            return false;
+        }
+    }
+
     public Optional<ClusterId> getCluster(Player player) {
         return player == null
                 ? Optional.empty()
@@ -1353,4 +1410,4 @@ public final class ClusterFeatureModule
             return inventory;
         }
     }
-                               }
+}
