@@ -128,8 +128,12 @@ commands:
     usage: "/invsee <người chơi>"
 
   resetacc:
-    description: Đặt lại tài khoản để người chơi đăng ký lại.
+    description: Reset toàn bộ dữ liệu người chơi để đăng ký lại.
     usage: "/resetacc <người chơi> | /resetacc confirm <người chơi>"
+
+  resetpass:
+    description: Chỉ reset mật khẩu đăng nhập, giữ nguyên dữ liệu chơi.
+    usage: "/resetpass <người chơi>"
 
   home:
     description: Mở menu nhà hoặc dịch chuyển về nhà.
