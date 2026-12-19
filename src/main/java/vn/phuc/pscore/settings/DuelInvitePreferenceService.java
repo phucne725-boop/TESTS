@@ -9,7 +9,7 @@ import java.sql.SQLException;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Stores a player's Duel invitation preference without changing other settings. */
+/** Stores Duel invitation preferences for the player's currently active cluster. */
 public final class DuelInvitePreferenceService {
 
     private final DatabaseManager database;
@@ -18,91 +18,63 @@ public final class DuelInvitePreferenceService {
         this.database = Objects.requireNonNull(database, "database");
     }
 
-    /** Existing players and players without a settings row accept invites by default. */
     public boolean isEnabled(UUID playerId) {
-        Objects.requireNonNull(playerId, "playerId");
+        String clusterId = ClusterContextAccess.clusterKey(playerId);
         try (Connection connection = database.getConnection();
              PreparedStatement statement = connection.prepareStatement("""
                      SELECT duel_invites_enabled
-                     FROM player_settings
-                     WHERE player_uuid = ?
+                     FROM player_cluster_settings
+                     WHERE player_uuid = ? AND cluster_id = ?
                      """)) {
             statement.setString(1, playerId.toString());
+            statement.setString(2, clusterId);
             try (ResultSet result = statement.executeQuery()) {
                 return !result.next() || result.getInt("duel_invites_enabled") != 0;
             }
         } catch (SQLException exception) {
             throw new IllegalStateException(
-                    "Could not read Duel invitation preference for " + playerId,
+                    "Could not read Duel invitation preference for " + playerId
+                            + " in " + clusterId,
                     exception
             );
         }
     }
 
-    /**
-     * Toggles the preference. If no settings row exists, the player's default
-     * is enabled, so the first toggle stores disabled without resetting other
-     * settings (all other columns use their existing schema defaults).
-     */
     public boolean toggle(UUID playerId) {
-        Objects.requireNonNull(playerId, "playerId");
-        try (Connection connection = database.getConnection()) {
-            boolean previousAutoCommit = connection.getAutoCommit();
-            connection.setAutoCommit(false);
-            try {
-                boolean current = true;
-                boolean rowExists;
-                try (PreparedStatement select = connection.prepareStatement("""
-                        SELECT duel_invites_enabled
-                        FROM player_settings
-                        WHERE player_uuid = ?
-                        """)) {
-                    select.setString(1, playerId.toString());
-                    try (ResultSet result = select.executeQuery()) {
-                        rowExists = result.next();
-                        if (rowExists) {
-                            current = result.getInt("duel_invites_enabled") != 0;
-                        }
+        String clusterId = ClusterContextAccess.clusterKey(playerId);
+        long now = System.currentTimeMillis();
+        return database.getTransactions().execute(connection -> {
+            boolean enabled = true;
+            try (PreparedStatement select = connection.prepareStatement("""
+                    SELECT duel_invites_enabled
+                    FROM player_cluster_settings
+                    WHERE player_uuid = ? AND cluster_id = ?
+                    """)) {
+                select.setString(1, playerId.toString());
+                select.setString(2, clusterId);
+                try (ResultSet result = select.executeQuery()) {
+                    if (result.next()) {
+                        enabled = result.getInt("duel_invites_enabled") != 0;
                     }
                 }
-
-                boolean updated = !current;
-                if (rowExists) {
-                    try (PreparedStatement update = connection.prepareStatement("""
-                            UPDATE player_settings
-                            SET duel_invites_enabled = ?, updated_at = ?
-                            WHERE player_uuid = ?
-                            """)) {
-                        update.setInt(1, updated ? 1 : 0);
-                        update.setLong(2, System.currentTimeMillis());
-                        update.setString(3, playerId.toString());
-                        update.executeUpdate();
-                    }
-                } else {
-                    try (PreparedStatement insert = connection.prepareStatement("""
-                            INSERT INTO player_settings (
-                                player_uuid, duel_invites_enabled, updated_at
-                            ) VALUES (?, 0, ?)
-                            """)) {
-                        insert.setString(1, playerId.toString());
-                        insert.setLong(2, System.currentTimeMillis());
-                        insert.executeUpdate();
-                    }
-                }
-
-                connection.commit();
-                return updated;
-            } catch (SQLException | RuntimeException exception) {
-                connection.rollback();
-                throw exception;
-            } finally {
-                connection.setAutoCommit(previousAutoCommit);
             }
-        } catch (SQLException exception) {
-            throw new IllegalStateException(
-                    "Could not update Duel invitation preference for " + playerId,
-                    exception
-            );
-        }
+
+            boolean updated = !enabled;
+            try (PreparedStatement upsert = connection.prepareStatement("""
+                    INSERT INTO player_cluster_settings (
+                        player_uuid, cluster_id, duel_invites_enabled, updated_at
+                    ) VALUES (?, ?, ?, ?)
+                    ON CONFLICT(player_uuid, cluster_id) DO UPDATE SET
+                        duel_invites_enabled = excluded.duel_invites_enabled,
+                        updated_at = excluded.updated_at
+                    """)) {
+                upsert.setString(1, playerId.toString());
+                upsert.setString(2, clusterId);
+                upsert.setInt(3, updated ? 1 : 0);
+                upsert.setLong(4, now);
+                upsert.executeUpdate();
+            }
+            return updated;
+        });
     }
 }
