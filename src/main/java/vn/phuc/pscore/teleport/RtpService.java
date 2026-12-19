@@ -4,8 +4,6 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import vn.phuc.pscore.PSCore;
-import vn.phuc.pscore.cluster.ClusterFeatureModule;
-import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.HashMap;
@@ -22,7 +20,8 @@ public final class RtpService {
     private final RtpLocationFinder locationFinder;
     private final TeleportCountdownService countdownService;
 
-    private final Map<UUID, Long> cooldownUntil = new HashMap<>();
+    private final Map<UUID, Long> cooldownUntil =
+            new HashMap<>();
 
     public RtpService(
             PSCore plugin,
@@ -40,19 +39,22 @@ public final class RtpService {
             Player player,
             World.Environment environment
     ) {
-        if (!isRtpAllowed(player)) {
-            return false;
-        }
-        return worldResolver.resolve(player, environment).isPresent();
+        return worldResolver.resolve(
+                player,
+                environment
+        ).isPresent();
     }
 
     /** Compatibility overload; checks worlds currently available to online players. */
-    public boolean isWorldAvailable(World.Environment environment) {
+    public boolean isWorldAvailable(
+            World.Environment environment
+    ) {
         for (Player player : org.bukkit.Bukkit.getOnlinePlayers()) {
             if (isWorldAvailable(player, environment)) {
                 return true;
             }
         }
+
         return false;
     }
 
@@ -63,80 +65,104 @@ public final class RtpService {
         Objects.requireNonNull(player);
         Objects.requireNonNull(environment);
 
-        if (!isRtpAllowed(player)) {
-            player.sendMessage("§cRTP đã bị tắt trong cụm Survival.");
-            playFailure(player);
-            return false;
-        }
         if (!player.isOnline() || player.isDead()) {
             return false;
         }
+
         if (isInCombat(player)) {
-            player.sendMessage("§cBạn không thể dùng RTP khi đang trong combat.");
-            playFailure(player);
-            return false;
-        }
-        if (!checkCooldown(player)) {
-            playFailure(player);
-            return false;
-        }
-        if (countdownService.isPending(player.getUniqueId())) {
-            player.sendMessage("§cBạn đã có một lượt dịch chuyển đang chờ.");
+            player.sendMessage(
+                    "§cBạn không thể dùng RTP khi đang trong combat."
+            );
             playFailure(player);
             return false;
         }
 
-        Optional<World> selectedWorld = worldResolver.resolve(player, environment);
+        if (!checkCooldown(player)) {
+            playFailure(player);
+            return false;
+        }
+
+        if (countdownService.isPending(player.getUniqueId())) {
+            player.sendMessage(
+                    "§cBạn đã có một lượt dịch chuyển đang chờ."
+            );
+            playFailure(player);
+            return false;
+        }
+
+        Optional<World> selectedWorld =
+                worldResolver.resolve(player, environment);
+
         if (selectedWorld.isEmpty()) {
-            player.sendMessage("§cThế giới bạn chọn đang tắt hoặc chưa sẵn sàng trong cụm này.");
+            player.sendMessage(
+                    "§cThế giới bạn chọn đang tắt hoặc chưa sẵn sàng trong cụm này."
+            );
             playFailure(player);
             return false;
         }
 
         World world = selectedWorld.get();
-        Optional<Location> destination = locationFinder.findSafeLocation(
-                world,
-                worldResolver.getSearchRadius(world)
-        );
+
+        Optional<Location> destination =
+                locationFinder.findSafeLocation(
+                        world,
+                        worldResolver.getSearchRadius(world)
+                );
+
         if (destination.isEmpty()) {
-            player.sendMessage("§cKhông tìm được vị trí an toàn trong thế giới đã chọn.");
+            player.sendMessage(
+                    "§cKhông tìm được vị trí an toàn trong thế giới đã chọn."
+            );
             playFailure(player);
             return false;
         }
 
-        return startCountdown(player, destination.get(), world.getName());
+        return startCountdown(
+                player,
+                destination.get(),
+                world.getName()
+        );
     }
 
     public boolean startRandomTeleport(Player player) {
         Objects.requireNonNull(player);
-        if (!isRtpAllowed(player)) {
-            player.sendMessage("§cRTP đã bị tắt trong cụm Survival.");
-            playFailure(player);
-            return false;
-        }
+
         if (!player.isOnline() || player.isDead()) {
             return false;
         }
+
         if (isInCombat(player) || !checkCooldown(player)) {
             playFailure(player);
             return false;
         }
+
         if (countdownService.isPending(player.getUniqueId())) {
-            player.sendMessage("§cBạn đã có một lượt dịch chuyển đang chờ.");
+            player.sendMessage(
+                    "§cBạn đã có một lượt dịch chuyển đang chờ."
+            );
             return false;
         }
 
         for (World world : worldResolver.resolve(player)) {
-            Optional<Location> destination = locationFinder.findSafeLocation(
-                    world,
-                    worldResolver.getSearchRadius(world)
-            );
+            Optional<Location> destination =
+                    locationFinder.findSafeLocation(
+                            world,
+                            worldResolver.getSearchRadius(world)
+                    );
+
             if (destination.isPresent()) {
-                return startCountdown(player, destination.get(), world.getName());
+                return startCountdown(
+                        player,
+                        destination.get(),
+                        world.getName()
+                );
             }
         }
 
-        player.sendMessage("§cKhông tìm được vị trí RTP an toàn trong cụm của bạn.");
+        player.sendMessage(
+                "§cKhông tìm được vị trí RTP an toàn trong cụm của bạn."
+        );
+
         playFailure(player);
         return false;
     }
@@ -150,11 +176,13 @@ public final class RtpService {
                 0,
                 plugin.getConfigManager().getRtpCooldownSeconds()
         );
+
         Runnable applyCooldown = cooldownSeconds == 0
                 ? null
                 : () -> cooldownUntil.put(
                         player.getUniqueId(),
-                        System.currentTimeMillis() + cooldownSeconds * 1_000L
+                        System.currentTimeMillis()
+                                + cooldownSeconds * 1_000L
                 );
 
         return countdownService.start(
@@ -171,15 +199,19 @@ public final class RtpService {
             boolean sameEnvironment,
             Location deathLocation
     ) {
-        Optional<World> targetWorld = worldResolver.resolveDeathWorld(
-                player,
-                respawnEnvironment,
-                sameEnvironment
-        );
+        Optional<World> targetWorld =
+                worldResolver.resolveDeathWorld(
+                        player,
+                        respawnEnvironment,
+                        sameEnvironment
+                );
+
         if (targetWorld.isEmpty()) {
             return Optional.empty();
         }
+
         World world = targetWorld.get();
+
         return locationFinder.findSafeLocation(
                 world,
                 worldResolver.getSearchRadius(world),
@@ -188,44 +220,58 @@ public final class RtpService {
     }
 
     private boolean checkCooldown(Player player) {
-        long remaining = getRemainingCooldownSeconds(player.getUniqueId());
+        long remaining = getRemainingCooldownSeconds(
+                player.getUniqueId()
+        );
+
         if (remaining <= 0L) {
             return true;
         }
+
         player.sendMessage(
-                "§cBạn cần chờ thêm §f" + remaining + " giây §ctrước khi dùng RTP."
+                "§cBạn cần chờ thêm §f"
+                        + remaining
+                        + " giây §ctrước khi dùng RTP."
         );
+
         return false;
     }
 
-    private boolean isRtpAllowed(Player player) {
-        ClusterFeatureModule clusters = plugin.getFeature(ClusterFeatureModule.class);
-        return clusters == null
-                || clusters.getCluster(player).orElse(null) != ClusterId.SURVIVAL;
-    }
-
     private boolean isInCombat(Player player) {
-        CombatTagListener combat = plugin.getFeature(CombatTagListener.class);
+        CombatTagListener combat =
+                plugin.getFeature(CombatTagListener.class);
+
         return combat != null
-                && combat.getCombatTagService().isTagged(player.getUniqueId());
+                && combat.getCombatTagService().isTagged(
+                        player.getUniqueId()
+                );
     }
 
     private void playFailure(Player player) {
-        plugin.getSoundService().play(player, SoundCue.FAILURE);
+        plugin.getSoundService().play(
+                player,
+                SoundCue.FAILURE
+        );
     }
 
     public long getRemainingCooldownSeconds(UUID playerId) {
         Objects.requireNonNull(playerId);
+
         Long expiry = cooldownUntil.get(playerId);
+
         if (expiry == null) {
             return 0L;
         }
-        long remainingMillis = expiry - System.currentTimeMillis();
+
+        long remainingMillis =
+                expiry - System.currentTimeMillis();
+
         if (remainingMillis <= 0L) {
             cooldownUntil.remove(playerId);
             return 0L;
         }
-        return (remainingMillis + 999L) / 1000L;
+
+        return (remainingMillis + 999L) / 1_000L;
     }
 
     public void clearCooldown(UUID playerId) {
