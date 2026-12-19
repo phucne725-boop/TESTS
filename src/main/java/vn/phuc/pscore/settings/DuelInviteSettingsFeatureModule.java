@@ -53,7 +53,7 @@ public final class DuelInviteSettingsFeatureModule
         if (!(event.getView().getTopInventory().getHolder()
                 instanceof SettingsMenuHolder holder)
                 || holder.screen() != SettingsMenuHolder.Screen.MAIN
-                || event.getRawSlot() != 26) {
+                || event.getRawSlot() != 32) {
             return;
         }
 
@@ -97,7 +97,7 @@ public final class DuelInviteSettingsFeatureModule
             ));
             item.setItemMeta(meta);
         }
-        inventory.setItem(26, item);
+        inventory.setItem(32, item);
     }
 
     @Override
@@ -108,4 +108,4 @@ public final class DuelInviteSettingsFeatureModule
         }
         plugin = null;
     }
-            }
+        }
