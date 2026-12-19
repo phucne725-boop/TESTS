@@ -21,8 +21,8 @@ import java.util.Objects;
 public final class PaySettingsFeatureModule
         implements PSCore.FeatureModule, Listener {
 
-    private static final int SENDING_SLOT = 26;
-    private static final int RECEIVING_SLOT = 27;
+    private static final int SENDING_SLOT = 33;
+    private static final int RECEIVING_SLOT = 34;
 
     private PSCore plugin;
     private PaySettingsRepository repository;
@@ -184,4 +184,4 @@ public final class PaySettingsFeatureModule
 
         plugin = null;
     }
-              }
+        }
