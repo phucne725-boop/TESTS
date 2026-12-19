@@ -4,5 +4,6 @@ public enum AuthFormType {
 
     REGISTER,
     LOGIN,
-    CHANGE_PASSWORD
+    CHANGE_PASSWORD,
+    ORDER_INPUT
 }
