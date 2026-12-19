@@ -18,13 +18,20 @@ public final class CommunicationSettingsAccess {
                     "CommunicationSettingsService cannot be null."
             );
         }
-
         ACTIVE.set(service);
     }
 
     public static void unbind(CommunicationSettingsService service) {
         if (service != null) {
             ACTIVE.compareAndSet(service, null);
+        }
+    }
+
+    /** Preloads the currently active cluster before an async chat event can query it. */
+    public static void preload(UUID playerId) {
+        CommunicationSettingsService service = ACTIVE.get();
+        if (service != null && playerId != null) {
+            service.get(playerId);
         }
     }
 
@@ -37,22 +44,16 @@ public final class CommunicationSettingsAccess {
 
     public static boolean isPublicChatEnabledCached(UUID playerId) {
         CommunicationSettingsService service = ACTIVE.get();
-
-        return service == null
-                || service.isPublicChatEnabledCached(playerId);
+        return service == null || service.isPublicChatEnabledCached(playerId);
     }
 
     public static boolean isPrivateMessagesEnabled(UUID playerId) {
         CommunicationSettingsService service = ACTIVE.get();
-
-        return service == null
-                || service.isPrivateMessagesEnabled(playerId);
+        return service == null || service.isPrivateMessagesEnabled(playerId);
     }
 
     public static boolean isDeathAnnouncementsEnabled(UUID playerId) {
         CommunicationSettingsService service = ACTIVE.get();
-
-        return service == null
-                || service.isDeathAnnouncementsEnabled(playerId);
+        return service == null || service.isDeathAnnouncementsEnabled(playerId);
     }
 }
