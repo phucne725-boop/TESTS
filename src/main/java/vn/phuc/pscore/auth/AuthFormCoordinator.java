@@ -330,6 +330,10 @@ public final class AuthFormCoordinator {
                     Arrays.fill(confirmation, '\0');
                 }
             }
+
+            case ORDER_INPUT -> throw new IllegalArgumentException(
+                    "Order input forms are handled by OrderInputFormService."
+            );
         };
     }
 
@@ -398,4 +402,4 @@ public final class AuthFormCoordinator {
     public void shutdown() {
         sessions.clear();
     }
-            }
+}
