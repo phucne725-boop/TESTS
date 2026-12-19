@@ -32,7 +32,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.PlayerRespawnPreferenceMigrationV24",
             "vn.phuc.pscore.database.OrderArchiveAfterReceiveMigrationV25",
             "vn.phuc.pscore.database.ClusterTeamMigrationV26",
-            "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV27"
+            "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV27",
+            "vn.phuc.pscore.database.ClusterSettingsMigrationV28"
     );
 
     private final PSCore plugin;
@@ -43,34 +44,27 @@ public final class DatabaseManager {
     private final DatabaseTransactionRunner transactions;
     private final DatabaseBackupService backups;
 
-    private final AtomicBoolean initialized =
-            new AtomicBoolean(false);
+    private final AtomicBoolean initialized = new AtomicBoolean(false);
 
     public DatabaseManager(PSCore plugin) {
         this.plugin = plugin;
-
         config = new DatabaseConfig(plugin);
         connectionFactory = new SqliteConnectionFactory(config);
         migrationRunner = new MigrationRunner(loadMigrations());
         health = new DatabaseHealth(connectionFactory);
         transactions = new DatabaseTransactionRunner(connectionFactory);
-        backups = new DatabaseBackupService(
-                config,
-                connectionFactory
-        );
+        backups = new DatabaseBackupService(config, connectionFactory);
     }
 
     private List<Migration> loadMigrations() {
-        List<Migration> migrations = new ArrayList<>(
-                List.of(
-                        new SchemaMigrationV1(),
-                        new AuthMigrationV2(),
-                        new OrderDeliveryMigrationV3(),
-                        new OrderEscrowMigrationV4(),
-                        new SellPriceMigrationV5(),
-                        new ShopHistoryMigrationV6()
-                )
-        );
+        List<Migration> migrations = new ArrayList<>(List.of(
+                new SchemaMigrationV1(),
+                new AuthMigrationV2(),
+                new OrderDeliveryMigrationV3(),
+                new OrderEscrowMigrationV4(),
+                new SellPriceMigrationV5(),
+                new ShopHistoryMigrationV6()
+        ));
 
         for (String className : OPTIONAL_MIGRATIONS) {
             try {
@@ -79,39 +73,29 @@ public final class DatabaseManager {
                         true,
                         DatabaseManager.class.getClassLoader()
                 );
-
                 if (!Migration.class.isAssignableFrom(migrationClass)) {
                     throw new DatabaseException(
                             "Configured migration does not implement Migration: "
                                     + className
                     );
                 }
-
                 Migration migration = (Migration) migrationClass
                         .getDeclaredConstructor()
                         .newInstance();
-
                 migrations.add(migration);
-
             } catch (ClassNotFoundException exception) {
                 plugin.getLogger().fine(
-                        "Migration is not present yet: "
-                                + className
+                        "Migration is not present yet: " + className
                 );
-
             } catch (ReflectiveOperationException exception) {
                 throw new DatabaseException(
-                        "Could not create database migration: "
-                                + className,
+                        "Could not create database migration: " + className,
                         exception
                 );
             }
         }
 
-        migrations.sort(
-                Comparator.comparingInt(Migration::getVersion)
-        );
-
+        migrations.sort(Comparator.comparingInt(Migration::getVersion));
         return List.copyOf(migrations);
     }
 
@@ -119,68 +103,50 @@ public final class DatabaseManager {
         if (initialized.get()) {
             return;
         }
-
         try {
             createStartupBackupIfConfigured();
-
-            try (Connection connection =
-                         connectionFactory.openConnection()) {
-
+            try (Connection connection = connectionFactory.openConnection()) {
                 connectionFactory.initializeJournalMode(connection);
                 migrationRunner.run(connection);
             }
-
             health.verify();
 
             if (config.isRecoveryEnabled()) {
-                int pending =
-                        new DatabaseTransactionRecoveryService(
-                                transactions
-                        ).inspectPendingEconomyTransactions();
-
+                int pending = new DatabaseTransactionRecoveryService(transactions)
+                        .inspectPendingEconomyTransactions();
                 if (pending > 0) {
                     plugin.getLogger().warning(
                             "Found " + pending
                                     + " unfinished Economy journal record(s). "
-                                    + "They were preserved without changing "
-                                    + "balances and require reconciliation."
+                                    + "They were preserved without changing balances "
+                                    + "and require reconciliation."
                     );
                 }
             }
 
             initialized.set(true);
-
             plugin.getLogger().info(
-                    "SQLite database initialized: "
-                            + config.getDatabasePath()
+                    "SQLite database initialized: " + config.getDatabasePath()
             );
-
         } catch (Exception exception) {
             throw new DatabaseException(
-                    "PSCore database initialization failed. "
-                            + "Plugin startup must not continue.",
+                    "PSCore database initialization failed. Plugin startup must not continue.",
                     exception
             );
         }
     }
 
-    private void createStartupBackupIfConfigured()
-            throws Exception {
-        if (!config.isBackupEnabled()
-                || !config.isBackupBeforeStartupEnabled()) {
+    private void createStartupBackupIfConfigured() throws Exception {
+        if (!config.isBackupEnabled() || !config.isBackupBeforeStartupEnabled()) {
             return;
         }
-
         if (!Files.isRegularFile(config.getDatabasePath())
                 || Files.size(config.getDatabasePath()) == 0L) {
             return;
         }
-
         var backup = backups.createBackup();
-
         plugin.getLogger().info(
-                "Created startup database backup before migrations: "
-                        + backup
+                "Created startup database backup before migrations: " + backup
         );
     }
 
@@ -214,9 +180,7 @@ public final class DatabaseManager {
 
     private void ensureInitialized() {
         if (!initialized.get()) {
-            throw new IllegalStateException(
-                    "Database has not been initialized."
-            );
+            throw new IllegalStateException("Database has not been initialized.");
         }
     }
 
