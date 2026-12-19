@@ -1,9 +1,12 @@
 package vn.phuc.pscore.teleport;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -14,7 +17,9 @@ import java.util.UUID;
 public final class CombatTagService {
 
     private final PSCore plugin;
-    private final Map<UUID, CombatState> combatStates = new HashMap<>();
+
+    private final Map<UUID, CombatState> combatStates =
+            new HashMap<>();
 
     private BukkitTask expiryTask;
 
@@ -29,17 +34,13 @@ public final class CombatTagService {
 
         expiryTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
-                this::expireTags,
-                20L,
+                this::tickCombatStates,
+                1L,
                 20L
         );
     }
 
-    /**
-     * Tags both participants, but only records the actual attacker as the
-     * victim's last attacker. The attacker's previous last-attacker value is
-     * preserved until that player is hit by somebody else.
-     */
+    /** Tags both participants, preserving the attacker's actual last attacker. */
     public void tag(Player attacker, Player victim) {
         Objects.requireNonNull(attacker);
         Objects.requireNonNull(victim);
@@ -53,10 +54,14 @@ public final class CombatTagService {
                 plugin.getConfigManager().getCombatDurationSeconds()
         );
 
-        long expiresAt = System.currentTimeMillis() + duration * 1000L;
+        long expiresAt =
+                System.currentTimeMillis() + duration * 1_000L;
 
-        CombatState attackerPrevious = activeState(attacker.getUniqueId());
-        CombatState victimPrevious = activeState(victim.getUniqueId());
+        CombatState attackerPrevious =
+                activeState(attacker.getUniqueId());
+
+        CombatState victimPrevious =
+                activeState(victim.getUniqueId());
 
         combatStates.put(
                 attacker.getUniqueId(),
@@ -85,7 +90,8 @@ public final class CombatTagService {
                     "§cBạn đã vào trạng thái chiến đấu với §f"
                             + victim.getName()
                             + "§c. Thời gian: §f"
-                            + duration + " giây."
+                            + duration
+                            + " giây."
             );
         }
 
@@ -94,9 +100,13 @@ public final class CombatTagService {
                     "§cBạn đã vào trạng thái chiến đấu với §f"
                             + attacker.getName()
                             + "§c. Thời gian: §f"
-                            + duration + " giây."
+                            + duration
+                            + " giây."
             );
         }
+
+        updateHud(attacker, duration);
+        updateHud(victim, duration);
     }
 
     public boolean isTagged(UUID playerId) {
@@ -116,31 +126,36 @@ public final class CombatTagService {
         long remaining =
                 state.expiresAtMillis() - System.currentTimeMillis();
 
-        return (remaining + 999L) / 1000L;
+        return Math.max(
+                0L,
+                (remaining + 999L) / 1_000L
+        );
     }
 
-    /**
-     * Removes the quitting player's tag and returns the last player who
-     * actually damaged them during the active combat period.
-     */
+    /** Removes the quitting player's tag and returns their last actual attacker. */
     public Optional<CombatLogQuit> handleQuit(Player player) {
         Objects.requireNonNull(player);
 
         UUID playerId = player.getUniqueId();
+
         CombatState state = activeState(playerId);
+
         combatStates.remove(playerId);
+        clearHud(player);
 
         if (state == null) {
             return Optional.empty();
         }
 
-        return Optional.of(new CombatLogQuit(
-                playerId,
-                player.getName(),
-                state.lastAttackerId(),
-                state.lastAttackerName(),
-                System.currentTimeMillis()
-        ));
+        return Optional.of(
+                new CombatLogQuit(
+                        playerId,
+                        player.getName(),
+                        state.lastAttackerId(),
+                        state.lastAttackerName(),
+                        System.currentTimeMillis()
+                )
+        );
     }
 
     private CombatState activeState(UUID playerId) {
@@ -158,33 +173,75 @@ public final class CombatTagService {
         return state;
     }
 
-    private void expireTags() {
+    private void tickCombatStates() {
         long now = System.currentTimeMillis();
+
         var iterator = combatStates.entrySet().iterator();
 
         while (iterator.hasNext()) {
             Map.Entry<UUID, CombatState> entry = iterator.next();
 
-            if (entry.getValue().expiresAtMillis() > now) {
-                continue;
-            }
-
-            iterator.remove();
+            long remainingMillis =
+                    entry.getValue().expiresAtMillis() - now;
 
             Player player = Bukkit.getPlayer(entry.getKey());
 
-            if (player != null) {
-                player.sendMessage(
-                        "§aBạn đã thoát trạng thái chiến đấu."
+            if (remainingMillis <= 0L) {
+                iterator.remove();
+
+                if (player != null && player.isOnline()) {
+                    clearHud(player);
+
+                    player.sendMessage(
+                            "§aBạn đã thoát trạng thái chiến đấu."
+                    );
+
+                    plugin.getSoundService().play(
+                            player,
+                            SoundCue.COMBAT_END
+                    );
+                }
+
+                continue;
+            }
+
+            if (player != null && player.isOnline()) {
+                updateHud(
+                        player,
+                        (remainingMillis + 999L) / 1_000L
                 );
             }
         }
+    }
+
+    private void updateHud(
+            Player player,
+            long remainingSeconds
+    ) {
+        player.sendActionBar(
+                Component.text(
+                        "⚔ Combat: " + remainingSeconds + "s",
+                        NamedTextColor.RED
+                )
+        );
+    }
+
+    private void clearHud(Player player) {
+        player.sendActionBar(Component.empty());
     }
 
     public void shutdown() {
         if (expiryTask != null) {
             expiryTask.cancel();
             expiryTask = null;
+        }
+
+        for (UUID playerId : combatStates.keySet()) {
+            Player player = Bukkit.getPlayer(playerId);
+
+            if (player != null && player.isOnline()) {
+                clearHud(player);
+            }
         }
 
         combatStates.clear();
@@ -219,4 +276,4 @@ public final class CombatTagService {
             String lastAttackerName
     ) {
     }
-                }
+}
