@@ -4,7 +4,7 @@ main: vn.phuc.pscore.PSCore
 api-version: '1.21'
 authors:
   - PhutSmileSmp
-description: Core economy and gameplay plugin for PhutSmileSmp
+description: Core plugin for PhutSmileSmp
 
 load: POSTWORLD
 prefix: PSCore
@@ -242,6 +242,10 @@ commands:
   spawn:
     description: Dịch chuyển về Spawn.
     usage: "/spawn"
+
+  mode:
+    description: Chuyển đổi giữa cụm ECO và Survival.
+    usage: "/mode"
 
   back:
     description: Dịch chuyển về vị trí chết gần nhất trong 5 phút.
