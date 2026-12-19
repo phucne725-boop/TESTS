@@ -25,6 +25,7 @@ public final class OrderFeatureModule
 
     private PSCore plugin;
     private OrderMenuController controller;
+    private OrderInputFormService inputForms;
     private BukkitTask maintenanceTask;
 
     private OrderService orderService;
@@ -110,10 +111,12 @@ public final class OrderFeatureModule
             );
         }
 
+        inputForms = new OrderInputFormService(plugin);
         controller = new OrderMenuController(
                 plugin,
                 orderService,
-                deliveryService
+                deliveryService,
+                inputForms
         );
 
         Bukkit.getPluginManager().registerEvents(
@@ -225,10 +228,14 @@ public final class OrderFeatureModule
             controller.shutdown();
             controller = null;
         }
+        if (inputForms != null) {
+            inputForms.shutdown();
+            inputForms = null;
+        }
 
         orderService = null;
         deliveryService = null;
         archiveService = null;
         plugin = null;
     }
-                }
+        }
