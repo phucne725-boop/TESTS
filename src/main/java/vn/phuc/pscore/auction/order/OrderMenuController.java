@@ -42,6 +42,7 @@ public final class OrderMenuController implements Listener {
     private final PSCore plugin;
     private final OrderService service;
     private final OrderDeliveryService deliveryService;
+    private final OrderInputFormService inputForms;
     private final OrderDeliveryMatcher matcher =
             new OrderDeliveryMatcher();
 
@@ -54,11 +55,13 @@ public final class OrderMenuController implements Listener {
     public OrderMenuController(
             PSCore plugin,
             OrderService service,
-            OrderDeliveryService deliveryService
+            OrderDeliveryService deliveryService,
+            OrderInputFormService inputForms
     ) {
         this.plugin = plugin;
         this.service = service;
         this.deliveryService = deliveryService;
+        this.inputForms = inputForms;
     }
 
     public void open(Player player, String initialQuery) {
@@ -185,6 +188,7 @@ public final class OrderMenuController implements Listener {
 
         sessions.remove(playerId);
         pendingInputs.remove(playerId);
+        inputForms.cancel(playerId);
     }
 
     private void handleAction(
@@ -328,13 +332,7 @@ public final class OrderMenuController implements Listener {
                 holder.getMaterialKey(slot).ifPresent(materialKey -> {
                     session.setSelectedMaterialKey(materialKey);
                     session.setRequiredEnchantments(Map.of());
-
-                    beginInput(
-                            player,
-                            OrderMenuSession.Input.QUANTITY,
-                            "§eNhập số lượng cần mua "
-                                    + "(số nguyên dương)."
-                    );
+                    beginOrderQuantityInput(player, session);
                 });
                 return;
             }
@@ -421,86 +419,74 @@ public final class OrderMenuController implements Listener {
         show(player, session);
     }
 
-    /**
-     * Nếu người chơi đang cầm vật phẩm, dùng chính vật phẩm đó
-     * làm mẫu cho đơn, bao gồm enchantment.
-     * Nếu tay trống thì mở bộ chọn vật phẩm như trước.
-     */
+    /** Always require choosing the material from the Order picker. */
     private void beginCreateOrder(
             Player player,
             OrderMenuSession session
     ) {
         session.resetCreation();
         session.setMaterialQuery("");
-
-        ItemStack held = player.getInventory().getItemInMainHand();
-
-        if (held != null
-                && !held.getType().isAir()
-                && held.getType().isItem()) {
-
-            session.setSelectedMaterialKey(
-                    held.getType().getKey().toString()
-            );
-
-            session.setRequiredEnchantments(
-                    readEnchantments(held)
-            );
-
-            player.sendMessage(
-                    "§aĐã chọn vật phẩm đang cầm làm mẫu đơn mua."
-            );
-
-            if (!session.getRequiredEnchantments().isEmpty()) {
-                player.sendMessage(
-                        "§dĐơn sẽ yêu cầu đúng các enchantment "
-                                + "đang có trên vật phẩm mẫu."
-                );
-            }
-
-            beginInput(
-                    player,
-                    OrderMenuSession.Input.QUANTITY,
-                    "§eNhập số lượng cần mua."
-            );
-
-            return;
-        }
-
-        session.setView(
-                OrderMenuSession.View.MATERIAL_PICKER
-        );
+        session.setView(OrderMenuSession.View.MATERIAL_PICKER);
     }
 
-    private Map<String, Integer> readEnchantments(
-            ItemStack item
+    private void beginOrderQuantityInput(
+            Player player,
+            OrderMenuSession session
     ) {
-        Map<String, Integer> result =
-                new LinkedHashMap<>();
-
-        ItemMeta meta = item.getItemMeta();
-
-        if (meta instanceof EnchantmentStorageMeta storageMeta) {
-            for (Map.Entry<Enchantment, Integer> entry
-                    : storageMeta.getStoredEnchants().entrySet()) {
-                result.put(
-                        entry.getKey().getKey().toString(),
-                        entry.getValue()
-                );
-            }
-
-            return Map.copyOf(result);
+        boolean opened = inputForms.openQuantity(
+                player,
+                quantity -> {
+                    if (!player.isOnline()
+                            || sessions.get(player.getUniqueId()) != session) {
+                        return;
+                    }
+                    session.setQuantity(quantity);
+                    beginOrderPriceInput(player, session);
+                },
+                () -> {
+                    if (!player.isOnline()
+                            || sessions.get(player.getUniqueId()) != session) {
+                        return;
+                    }
+                    session.setView(OrderMenuSession.View.MATERIAL_PICKER);
+                    show(player, session);
+                }
+        );
+        if (!opened) {
+            session.setView(OrderMenuSession.View.MATERIAL_PICKER);
+            show(player, session);
         }
+    }
 
-        for (Map.Entry<Enchantment, Integer> entry
-                : item.getEnchantments().entrySet()) {
-            result.put(
-                    entry.getKey().getKey().toString(),
-                    entry.getValue()
-            );
+    private void beginOrderPriceInput(
+            Player player,
+            OrderMenuSession session
+    ) {
+        boolean opened = inputForms.openUnitPrice(
+                player,
+                session.getQuantity(),
+                unitPrice -> {
+                    if (!player.isOnline()
+                            || sessions.get(player.getUniqueId()) != session) {
+                        return;
+                    }
+                    session.setUnitPrice(unitPrice);
+                    session.setView(OrderMenuSession.View.CONFIRM_CREATE);
+                    show(player, session);
+                },
+                () -> {
+                    if (!player.isOnline()
+                            || sessions.get(player.getUniqueId()) != session) {
+                        return;
+                    }
+                    session.setView(OrderMenuSession.View.MATERIAL_PICKER);
+                    show(player, session);
+                }
+        );
+        if (!opened) {
+            session.setView(OrderMenuSession.View.MATERIAL_PICKER);
+            show(player, session);
         }
-
-        return Map.copyOf(result);
     }
 
     private void beginInput(
@@ -1535,4 +1521,4 @@ public final class OrderMenuController implements Listener {
                 ? "lỗi không xác định"
                 : message;
     }
-                             }
+}
