@@ -49,8 +49,7 @@ public final class ScoreboardRenderer {
                 "scoreboard.enabled",
                 true
         );
-        boolean enabled = globallyEnabled && isPersonalScoreboardEnabled(player);
-        if (!enabled) {
+        if (!globallyEnabled) {
             ScoreboardManager manager = Bukkit.getScoreboardManager();
             if (manager != null) {
                 player.setScoreboard(manager.getMainScoreboard());
@@ -60,10 +59,17 @@ public final class ScoreboardRenderer {
             return;
         }
 
-        Scoreboard currentScoreboard = player.getScoreboard();
+        boolean personalRowsEnabled = isPersonalScoreboardEnabled(player);
+        Scoreboard current = player.getScoreboard();
         Scoreboard board = ensurePrivateScoreboard(player);
-        if (board != currentScoreboard) {
+        if (board != current) {
             roleDisplay.refreshBoard(player);
+            board = player.getScoreboard();
+            ScoreboardManager manager = Bukkit.getScoreboardManager();
+            if (board == null
+                    || (manager != null && board == manager.getMainScoreboard())) {
+                board = ensurePrivateScoreboard(player);
+            }
         }
 
         Objective objective = board.getObjective(OBJECTIVE_NAME);
@@ -77,7 +83,7 @@ public final class ScoreboardRenderer {
         objective.setDisplayName(SCOREBOARD_TITLE);
         objective.setDisplaySlot(DisplaySlot.SIDEBAR);
 
-        List<ScoreboardLine> lines = buildLines(player, enabled);
+        List<ScoreboardLine> lines = buildLines(player, personalRowsEnabled);
         Set<String> oldEntries = previousEntries.getOrDefault(
                 player.getUniqueId(),
                 Set.of()
@@ -133,7 +139,10 @@ public final class ScoreboardRenderer {
         return current;
     }
 
-    private List<ScoreboardLine> buildLines(Player player, boolean enabled) {
+    private List<ScoreboardLine> buildLines(
+            Player player,
+            boolean personalRowsEnabled
+    ) {
         String roleName = roleDisplay.getRole(player)
                 .map(RoleDefinition::displayName)
                 .orElse("");
@@ -178,13 +187,13 @@ public final class ScoreboardRenderer {
         }
 
         return ScoreboardLayout.build(
-                enabled,
+                personalRowsEnabled,
                 player.getName(),
                 roleName,
                 balance,
                 kills,
                 deaths,
-                playtimeSeconds / 60L,
+                playtimeSeconds,
                 clusterName,
                 showBalance
         );
@@ -199,4 +208,4 @@ public final class ScoreboardRenderer {
     public void clearAll() {
         previousEntries.clear();
     }
-                }
+}
