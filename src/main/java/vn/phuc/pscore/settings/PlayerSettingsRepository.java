@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+/** SQLite repository for personal settings in one cluster. */
 public final class PlayerSettingsRepository {
 
     private final DatabaseManager database;
@@ -20,6 +21,10 @@ public final class PlayerSettingsRepository {
     }
 
     public Optional<PlayerSettings> load(UUID playerId) {
+        return load(playerId, ClusterContextAccess.clusterKey(playerId));
+    }
+
+    public Optional<PlayerSettings> load(UUID playerId, String clusterId) {
         String sql = """
                 SELECT mob_spawning_enabled,
                        monster_spawning_enabled,
@@ -29,59 +34,43 @@ public final class PlayerSettingsRepository {
                        tp_auto_enabled,
                        receive_tpa_requests,
                        receive_tpahere_requests
-                FROM player_settings
-                WHERE player_uuid = ?
+                FROM player_cluster_settings
+                WHERE player_uuid = ? AND cluster_id = ?
                 """;
 
         try (Connection connection = database.getConnection()) {
-            boolean mobSpawningEnabled;
-            boolean monsterSpawningEnabled;
-            boolean quickBuyEnabled;
-            boolean scoreboardEnabled;
-            boolean nightVisionEnabled;
-            boolean tpAutoEnabled;
-            boolean receiveTpaRequests;
-            boolean receiveTpahereRequests;
-
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, playerId.toString());
+                statement.setString(2, clusterId);
 
                 try (ResultSet result = statement.executeQuery()) {
                     if (!result.next()) {
                         return Optional.empty();
                     }
 
-                    mobSpawningEnabled = result.getInt("mob_spawning_enabled") != 0;
-                    monsterSpawningEnabled = result.getInt("monster_spawning_enabled") != 0;
-                    quickBuyEnabled = result.getInt("quick_buy_enabled") != 0;
-                    scoreboardEnabled = result.getInt("scoreboard_enabled") != 0;
-                    nightVisionEnabled = result.getInt("night_vision_enabled") != 0;
-                    tpAutoEnabled = result.getInt("tp_auto_enabled") != 0;
-                    receiveTpaRequests = result.getInt("receive_tpa_requests") != 0;
-                    receiveTpahereRequests = result.getInt("receive_tpahere_requests") != 0;
+                    Set<String> disabledEggs = loadDisabledEggs(
+                            connection,
+                            playerId,
+                            clusterId
+                    );
+
+                    return Optional.of(new PlayerSettings(
+                            playerId,
+                            result.getInt("mob_spawning_enabled") != 0,
+                            result.getInt("monster_spawning_enabled") != 0,
+                            result.getInt("quick_buy_enabled") != 0,
+                            result.getInt("scoreboard_enabled") != 0,
+                            result.getInt("night_vision_enabled") != 0,
+                            disabledEggs,
+                            result.getInt("tp_auto_enabled") != 0,
+                            result.getInt("receive_tpa_requests") != 0,
+                            result.getInt("receive_tpahere_requests") != 0
+                    ));
                 }
             }
-
-            Set<String> disabledEggs = loadDisabledEggs(
-                    connection,
-                    playerId
-            );
-
-            return Optional.of(new PlayerSettings(
-                    playerId,
-                    mobSpawningEnabled,
-                    monsterSpawningEnabled,
-                    quickBuyEnabled,
-                    scoreboardEnabled,
-                    nightVisionEnabled,
-                    disabledEggs,
-                    tpAutoEnabled,
-                    receiveTpaRequests,
-                    receiveTpahereRequests
-            ));
         } catch (SQLException exception) {
             throw new IllegalStateException(
-                    "Could not load settings for " + playerId,
+                    "Could not load settings for " + playerId + " in " + clusterId,
                     exception
             );
         }
@@ -89,46 +78,43 @@ public final class PlayerSettingsRepository {
 
     private Set<String> loadDisabledEggs(
             Connection connection,
-            UUID playerId
+            UUID playerId,
+            String clusterId
     ) throws SQLException {
         Set<String> result = new HashSet<>();
-
         String sql = """
                 SELECT egg_material
-                FROM player_spawn_egg_rules
-                WHERE player_uuid = ?
-                  AND disabled = 1
+                FROM player_cluster_spawn_egg_rules
+                WHERE player_uuid = ? AND cluster_id = ? AND disabled = 1
                 """;
 
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, playerId.toString());
-
+            statement.setString(2, clusterId);
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {
                     result.add(rows.getString("egg_material"));
                 }
             }
         }
-
         return result;
     }
 
     public void save(PlayerSettings settings) {
+        save(settings, ClusterContextAccess.clusterKey(settings.playerId()));
+    }
+
+    public void save(PlayerSettings settings, String clusterId) {
         String upsertSettings = """
-                INSERT INTO player_settings (
-                    player_uuid,
-                    mob_spawning_enabled,
-                    monster_spawning_enabled,
-                    quick_buy_enabled,
-                    scoreboard_enabled,
-                    night_vision_enabled,
-                    tp_auto_enabled,
-                    receive_tpa_requests,
-                    receive_tpahere_requests,
+                INSERT INTO player_cluster_settings (
+                    player_uuid, cluster_id,
+                    mob_spawning_enabled, monster_spawning_enabled,
+                    quick_buy_enabled, scoreboard_enabled, night_vision_enabled,
+                    tp_auto_enabled, receive_tpa_requests, receive_tpahere_requests,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(player_uuid) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(player_uuid, cluster_id) DO UPDATE SET
                     mob_spawning_enabled = excluded.mob_spawning_enabled,
                     monster_spawning_enabled = excluded.monster_spawning_enabled,
                     quick_buy_enabled = excluded.quick_buy_enabled,
@@ -139,56 +125,52 @@ public final class PlayerSettingsRepository {
                     receive_tpahere_requests = excluded.receive_tpahere_requests,
                     updated_at = excluded.updated_at
                 """;
-
         String deleteEggRules = """
-                DELETE FROM player_spawn_egg_rules
-                WHERE player_uuid = ?
+                DELETE FROM player_cluster_spawn_egg_rules
+                WHERE player_uuid = ? AND cluster_id = ?
                 """;
-
         String insertEggRule = """
-                INSERT INTO player_spawn_egg_rules (
-                    player_uuid,
-                    egg_material,
-                    disabled
-                )
-                VALUES (?, ?, 1)
+                INSERT INTO player_cluster_spawn_egg_rules (
+                    player_uuid, cluster_id, egg_material, disabled
+                ) VALUES (?, ?, ?, 1)
                 """;
 
         try (Connection connection = database.getConnection()) {
             boolean originalAutoCommit = connection.getAutoCommit();
             connection.setAutoCommit(false);
-
             try {
                 try (PreparedStatement statement = connection.prepareStatement(upsertSettings)) {
                     statement.setString(1, settings.playerId().toString());
-                    statement.setInt(2, settings.mobSpawningEnabled() ? 1 : 0);
-                    statement.setInt(3, settings.monsterSpawningEnabled() ? 1 : 0);
-                    statement.setInt(4, settings.quickBuyEnabled() ? 1 : 0);
-                    statement.setInt(5, settings.scoreboardEnabled() ? 1 : 0);
-                    statement.setInt(6, settings.nightVisionEnabled() ? 1 : 0);
-                    statement.setInt(7, settings.tpAutoEnabled() ? 1 : 0);
-                    statement.setInt(8, settings.receiveTpaRequests() ? 1 : 0);
-                    statement.setInt(9, settings.receiveTpahereRequests() ? 1 : 0);
-                    statement.setLong(10, System.currentTimeMillis());
+                    statement.setString(2, clusterId);
+                    statement.setInt(3, settings.mobSpawningEnabled() ? 1 : 0);
+                    statement.setInt(4, settings.monsterSpawningEnabled() ? 1 : 0);
+                    statement.setInt(5, settings.quickBuyEnabled() ? 1 : 0);
+                    statement.setInt(6, settings.scoreboardEnabled() ? 1 : 0);
+                    statement.setInt(7, settings.nightVisionEnabled() ? 1 : 0);
+                    statement.setInt(8, settings.tpAutoEnabled() ? 1 : 0);
+                    statement.setInt(9, settings.receiveTpaRequests() ? 1 : 0);
+                    statement.setInt(10, settings.receiveTpahereRequests() ? 1 : 0);
+                    statement.setLong(11, System.currentTimeMillis());
                     statement.executeUpdate();
                 }
 
                 try (PreparedStatement statement = connection.prepareStatement(deleteEggRules)) {
                     statement.setString(1, settings.playerId().toString());
+                    statement.setString(2, clusterId);
                     statement.executeUpdate();
                 }
 
                 try (PreparedStatement statement = connection.prepareStatement(insertEggRule)) {
                     for (String egg : settings.disabledSpawnEggs()) {
                         statement.setString(1, settings.playerId().toString());
-                        statement.setString(2, egg);
+                        statement.setString(2, clusterId);
+                        statement.setString(3, egg);
                         statement.addBatch();
                     }
                     statement.executeBatch();
                 }
-
                 connection.commit();
-            } catch (SQLException exception) {
+            } catch (SQLException | RuntimeException exception) {
                 connection.rollback();
                 throw exception;
             } finally {
@@ -196,7 +178,8 @@ public final class PlayerSettingsRepository {
             }
         } catch (SQLException exception) {
             throw new IllegalStateException(
-                    "Could not save settings for " + settings.playerId(),
+                    "Could not save settings for " + settings.playerId()
+                            + " in " + clusterId,
                     exception
             );
         }
