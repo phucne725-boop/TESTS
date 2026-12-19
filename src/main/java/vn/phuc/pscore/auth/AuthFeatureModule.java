@@ -226,9 +226,23 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
         RoleDisplayService roles =
                 plugin.requireFeature(RoleDisplayService.class);
 
+        PlayerDataResetService playerDataResetService =
+                new PlayerDataResetService(
+                        plugin,
+                        plugin.getDatabaseManager()
+                );
+
         resetAccount.setExecutor(
                 new ResetAccountCommand(
                         plugin,
+                        authService,
+                        playerDataResetService,
+                        roles
+                )
+        );
+
+        requireCommand("resetpass").setExecutor(
+                new ResetPasswordCommand(
                         authService,
                         roles
                 )
@@ -304,4 +318,4 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
 
         plugin = null;
     }
-    }
+}
