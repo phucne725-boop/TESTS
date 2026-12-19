@@ -23,7 +23,7 @@ import java.util.Objects;
 public final class RespawnSettingFeatureModule
         implements PSCore.FeatureModule, Listener {
 
-    private static final int MENU_SLOT = 26;
+    private static final int MENU_SLOT = 31;
 
     private PSCore plugin;
     private RespawnPreferenceService preferenceService;
@@ -156,4 +156,4 @@ public final class RespawnSettingFeatureModule
         preferenceService = null;
         plugin = null;
     }
-            }
+        }
