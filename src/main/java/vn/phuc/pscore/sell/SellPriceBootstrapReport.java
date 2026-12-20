@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.sell;
 
 import java.util.List;
@@ -27,9 +28,17 @@ public record SellPriceBootstrapReport(
         issues = List.copyOf(issues);
     }
 
+    /**
+     * Invalid individual rows are reported as warnings and skipped by the
+     * loader. They must not disable the whole plugin when the YAML file itself
+     * was parsed and the remaining prices were imported successfully.
+     *
+     * Structural configuration failures are represented by
+     * configurationLoaded == false, while database/import failures are
+     * represented by failed > 0.
+     */
     public boolean isSuccessful() {
-        return configurationLoaded && failed == 0
-                && issues.isEmpty();
+        return configurationLoaded && failed == 0;
     }
 
     public int getProcessedCount() {
