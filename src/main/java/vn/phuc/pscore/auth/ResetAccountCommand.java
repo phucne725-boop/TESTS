@@ -46,7 +46,9 @@ public final class ResetAccountCommand implements CommandExecutor {
         boolean hasResetPermission = sender instanceof Player player
                 && player.hasPermission("pscore.staff.reset-account");
         if (!roles.isAdmin(sender) && !hasResetPermission) {
-            sender.sendMessage("§cChỉ Admin hoặc người có quyền reset tài khoản mới được dùng lệnh này.");
+            sender.sendMessage(
+                    "§cChỉ Admin hoặc người có quyền reset tài khoản mới được dùng lệnh này."
+            );
             return true;
         }
 
@@ -56,15 +58,26 @@ public final class ResetAccountCommand implements CommandExecutor {
         }
         if (args.length != 1) {
             sender.sendMessage("§eSử dụng: /resetacc <người chơi>");
-            sender.sendMessage("§7Xác nhận bằng /resetacc confirm <người chơi> trong 30 giây.");
-            sender.sendMessage("§cLệnh này xóa dữ liệu chơi, tiền, đồ, role, home, stats và đăng nhập của đúng người đó.");
-            sender.sendMessage("§7Bounty do người khác đặt lên mục tiêu được giữ lại, nhưng số dư của mục tiêu được đưa về 0.");
+            sender.sendMessage(
+                    "§7Xác nhận bằng /resetacc confirm <người chơi> trong 30 giây."
+            );
+            sender.sendMessage(
+                    "§cLệnh này xóa dữ liệu chơi, tiền, đồ, role, home, stats và đăng nhập của đúng người đó."
+            );
+            sender.sendMessage(
+                    "§7Bounty đang hoạt động sẽ được hoàn lại cho đúng những người đã góp tiền."
+            );
+            sender.sendMessage(
+                    "§7Nếu sổ góp bounty không khớp số tiền đang treo, reset sẽ bị từ chối để tránh hoàn sai."
+            );
             return true;
         }
 
         OfflinePlayer target = resolveTarget(args[0]);
         if (target == null) {
-            sender.sendMessage("§cKhông tìm thấy người chơi đã từng vào server: §f" + args[0]);
+            sender.sendMessage(
+                    "§cKhông tìm thấy người chơi đã từng vào server: §f" + args[0]
+            );
             return true;
         }
 
@@ -72,7 +85,9 @@ public final class ResetAccountCommand implements CommandExecutor {
         try {
             resetService.validate(target.getUniqueId());
         } catch (RuntimeException exception) {
-            sender.sendMessage("§cKhông thể reset lúc này: " + safeMessage(exception));
+            sender.sendMessage(
+                    "§cKhông thể reset lúc này: " + safeMessage(exception)
+            );
             return true;
         }
 
@@ -82,26 +97,41 @@ public final class ResetAccountCommand implements CommandExecutor {
                 System.currentTimeMillis() + CONFIRM_WINDOW_MILLIS
         ));
 
-        sender.sendMessage("§cBạn sắp reset TOÀN BỘ dữ liệu của §f" + targetName + "§c.");
-        sender.sendMessage("§eXác nhận: §f/resetacc confirm " + targetName);
+        sender.sendMessage(
+                "§cBạn sắp reset TOÀN BỘ dữ liệu của §f" + targetName + "§c."
+        );
+        sender.sendMessage(
+                "§eXác nhận: §f/resetacc confirm " + targetName
+        );
         return true;
     }
 
-    private boolean confirm(CommandSender sender, String senderKey, String suppliedName) {
+    private boolean confirm(
+            CommandSender sender,
+            String senderKey,
+            String suppliedName
+    ) {
         PendingReset request = pending.remove(senderKey);
-        if (request == null || request.expiresAtMillis() < System.currentTimeMillis()) {
-            sender.sendMessage("§cYêu cầu xác nhận không tồn tại hoặc đã hết hạn. Hãy dùng /resetacc trước.");
+        if (request == null
+                || request.expiresAtMillis() < System.currentTimeMillis()) {
+            sender.sendMessage(
+                    "§cYêu cầu xác nhận không tồn tại hoặc đã hết hạn. Hãy dùng /resetacc trước."
+            );
             return true;
         }
         if (!request.playerName().equalsIgnoreCase(suppliedName)) {
-            sender.sendMessage("§cTên người chơi xác nhận không khớp. Hãy tạo yêu cầu mới.");
+            sender.sendMessage(
+                    "§cTên người chơi xác nhận không khớp. Hãy tạo yêu cầu mới."
+            );
             return true;
         }
 
         try {
             resetService.validate(request.playerId());
         } catch (RuntimeException exception) {
-            sender.sendMessage("§cKhông thể reset lúc này: " + safeMessage(exception));
+            sender.sendMessage(
+                    "§cKhông thể reset lúc này: " + safeMessage(exception)
+            );
             return true;
         }
 
@@ -111,15 +141,21 @@ public final class ResetAccountCommand implements CommandExecutor {
             return true;
         }
 
-        online.kickPlayer("§cTài khoản của bạn đang được reset toàn bộ dữ liệu. Hãy vào lại để đăng ký mới.");
+        online.kickPlayer(
+                "§cTài khoản của bạn đang được reset toàn bộ dữ liệu. Hãy vào lại để đăng ký mới."
+        );
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (Bukkit.getPlayer(request.playerId()) != null) {
-                sender.sendMessage("§cNgười chơi chưa thoát hoàn toàn; dữ liệu chưa bị reset.");
+                sender.sendMessage(
+                        "§cNgười chơi chưa thoát hoàn toàn; dữ liệu chưa bị reset."
+                );
                 return;
             }
             completeReset(sender, request);
         }, 2L);
-        sender.sendMessage("§eĐã ngắt kết nối người chơi. Đang hoàn tất reset an toàn...");
+        sender.sendMessage(
+                "§eĐã ngắt kết nối người chơi. Đang hoàn tất reset an toàn..."
+        );
         return true;
     }
 
@@ -127,15 +163,25 @@ public final class ResetAccountCommand implements CommandExecutor {
         try {
             resetService.reset(request.playerId());
             authService.logout(request.playerId());
-            sender.sendMessage("§aĐã reset toàn bộ dữ liệu của §f" + request.playerName()
-                    + "§a. Người chơi sẽ phải đăng ký lại khi vào server.");
+            sender.sendMessage(
+                    "§aĐã reset toàn bộ dữ liệu của §f"
+                            + request.playerName()
+                            + "§a. Bounty đang hoạt động (nếu có) đã được hoàn cho người góp ban đầu; người chơi phải đăng ký lại khi vào server."
+            );
         } catch (RuntimeException exception) {
-            plugin.getLogger().warning("Could not reset all player data for "
-                    + request.playerId() + ": " + exception.getMessage());
-            plugin.getLogger().log(java.util.logging.Level.WARNING,
-                    "Full player-data reset failed", exception);
-            sender.sendMessage("§cReset thất bại; dữ liệu SQLite chưa được commit. "
-                    + safeMessage(exception));
+            plugin.getLogger().warning(
+                    "Could not reset all player data for "
+                            + request.playerId() + ": " + exception.getMessage()
+            );
+            plugin.getLogger().log(
+                    java.util.logging.Level.WARNING,
+                    "Full player-data reset failed",
+                    exception
+            );
+            sender.sendMessage(
+                    "§cReset thất bại; dữ liệu SQLite chưa được commit. "
+                            + safeMessage(exception)
+            );
         }
     }
 
@@ -150,7 +196,9 @@ public final class ResetAccountCommand implements CommandExecutor {
 
     private static String safeMessage(RuntimeException exception) {
         String message = exception.getMessage();
-        return message == null || message.isBlank() ? "Lỗi không xác định." : message;
+        return message == null || message.isBlank()
+                ? "Lỗi không xác định."
+                : message;
     }
 
     private record PendingReset(
