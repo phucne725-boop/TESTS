@@ -5,6 +5,11 @@ import org.bukkit.World;
 import org.bukkit.plugin.Plugin;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.database.DatabaseManager;
+import vn.phuc.pscore.economy.EconomyTransaction;
+import vn.phuc.pscore.economy.Money;
+import vn.phuc.pscore.economy.SqliteTransactionRepository;
+import vn.phuc.pscore.economy.TransactionStatus;
+import vn.phuc.pscore.economy.TransactionType;
 import vn.phuc.pscore.settings.CommunicationSettingsAccess;
 import vn.phuc.pscore.settings.SettingsAccess;
 
@@ -14,24 +19,26 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
-import java.util.LinkedHashSet;
-import java.util.Set;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Resets one player's PSCore and Minecraft persistent data without replacing
  * the SQLite database or touching another player's records.
  *
- * Shared trade checkpoints and externally funded bounties are preserved. A
- * reset is refused while an unresolved trade, delivery recovery, or active
+ * Shared trade checkpoints are preserved. Active bounties on the reset target
+ * are refunded to their original contributors in the same SQLite transaction.
+ * A reset is refused while an unresolved trade, delivery recovery, or active
  * duel could make deleting the target's data unsafe.
  */
 public final class PlayerDataResetService {
@@ -50,7 +57,10 @@ public final class PlayerDataResetService {
         try (Connection connection = database.getConnection()) {
             checkResetSafety(connection, playerId);
         } catch (SQLException exception) {
-            throw new IllegalStateException("Không thể kiểm tra dữ liệu trước khi reset.", exception);
+            throw new IllegalStateException(
+                    "Không thể kiểm tra dữ liệu trước khi reset.",
+                    exception
+            );
         }
     }
 
@@ -61,7 +71,9 @@ public final class PlayerDataResetService {
     public void reset(UUID playerId) {
         Objects.requireNonNull(playerId, "playerId");
         if (Bukkit.getPlayer(playerId) != null) {
-            throw new IllegalStateException("Người chơi vẫn đang trực tuyến; chưa thể reset dữ liệu an toàn.");
+            throw new IllegalStateException(
+                    "Người chơi vẫn đang trực tuyến; chưa thể reset dữ liệu an toàn."
+            );
         }
 
         List<FileBackup> backups = stagePlayerFiles(playerId);
@@ -140,6 +152,11 @@ public final class PlayerDataResetService {
                     "Người chơi đang trong Duel. Hãy kết thúc trận trước khi reset tài khoản."
             );
         }
+
+        // Check contribution history before asking the player to confirm or
+        // disconnecting them. The same validation is repeated inside reset's
+        // write transaction to protect against changes between preflight and commit.
+        validateActiveBountyRefund(connection, uuid);
     }
 
     private void resetDatabaseRows(Connection connection, UUID playerId)
@@ -165,15 +182,15 @@ public final class PlayerDataResetService {
         deleteWhere(connection, "duel_player_recovery", "player_uuid", uuid);
         deleteWhere(connection, "player_homes", "player_uuid", uuid);
         deleteWhere(connection, "player_stats", "uuid", uuid);
-        resetEconomyAccountPreservingExternalBounty(connection, uuid);
+        refundActiveBounties(connection, uuid);
+        resetEconomyAccountAfterBountyRefund(connection, uuid);
         deleteWhere(connection, "auth_accounts", "player_uuid", uuid);
 
         /*
          * Deliberately retained:
          * - player_bans and suspect_evidence (moderation/safety records)
-         * - a bounty placed by another player on this UUID; its funds belong
-         *   to the external bounty contract, so the target account row stays
-         *   with balance zero until the bounty is claimed
+         * - settled bounty contribution rows, which remain as financial audit
+         *   records after a claim or reset refund
          * - transaction_journal and transaction_events (shared financial audit)
          * - completed AH purchase/sale receipts, because each row belongs to
          *   both counterparties, not only the player being reset
@@ -183,25 +200,258 @@ public final class PlayerDataResetService {
          */
     }
 
-    private void resetEconomyAccountPreservingExternalBounty(
+    private void refundActiveBounties(Connection connection, String targetUuid)
+            throws SQLException {
+        if (!tableExists(connection, "player_bounties")) {
+            return;
+        }
+
+        long bountyAmount;
+        String targetName;
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT target_name, amount
+                FROM player_bounties
+                WHERE target_uuid = ?
+                """)) {
+            statement.setString(1, targetUuid);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    return;
+                }
+                targetName = result.getString("target_name");
+                bountyAmount = result.getLong("amount");
+            }
+        }
+
+        if (!tableExists(connection, "bounty_contributions")) {
+            throw new IllegalStateException(
+                    "Không thể reset: chưa có dữ liệu người góp bounty để hoàn tiền an toàn."
+            );
+        }
+
+        List<RefundShare> shares = loadActiveBountyRefundShares(
+                connection, targetUuid, bountyAmount
+        );
+
+        long now = System.currentTimeMillis() / 1000L;
+        SqliteTransactionRepository transactions =
+                new SqliteTransactionRepository();
+
+        for (RefundShare share : shares) {
+            if (share.contributorUuid().equals(targetUuid)) {
+                throw new IllegalStateException(
+                        "Dữ liệu bounty không hợp lệ: người bị reset là người góp bounty."
+                );
+            }
+
+            execute(connection, """
+                    INSERT OR IGNORE INTO player_accounts
+                        (uuid, username, balance, created_at, updated_at)
+                    VALUES (?, ?, 0, ?, ?)
+                    """,
+                    share.contributorUuid(),
+                    share.contributorName(),
+                    now,
+                    now
+            );
+
+            long currentBalance;
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT balance FROM player_accounts WHERE uuid = ?")) {
+                statement.setString(1, share.contributorUuid());
+                try (ResultSet result = statement.executeQuery()) {
+                    if (!result.next()) {
+                        throw new IllegalStateException(
+                                "Không thể khôi phục tài khoản người góp bounty "
+                                        + share.contributorUuid()
+                        );
+                    }
+                    currentBalance = result.getLong("balance");
+                }
+            }
+
+            final long newBalance;
+            try {
+                newBalance = Math.addExact(currentBalance, share.amount());
+            } catch (ArithmeticException exception) {
+                throw new IllegalStateException(
+                        "Số dư sau khi hoàn bounty vượt giới hạn của tài khoản "
+                                + share.contributorName(),
+                        exception
+                );
+            }
+
+            execute(connection, """
+                    UPDATE player_accounts
+                    SET balance = ?, updated_at = ?
+                    WHERE uuid = ?
+                    """,
+                    newBalance,
+                    now,
+                    share.contributorUuid()
+            );
+
+            UUID transactionId = UUID.randomUUID();
+            transactions.insert(connection, new EconomyTransaction(
+                    transactionId,
+                    UUID.fromString(targetUuid),
+                    UUID.fromString(share.contributorUuid()),
+                    Money.of(share.amount()),
+                    TransactionType.SYSTEM_REWARD,
+                    TransactionStatus.PENDING,
+                    "Bounty refund after target account reset: " + targetName,
+                    Instant.ofEpochSecond(now)
+            ));
+            transactions.updateStatus(
+                    connection,
+                    transactionId,
+                    TransactionStatus.COMPLETED,
+                    now
+            );
+        }
+
+        execute(connection, """
+                UPDATE bounty_contributions
+                SET status = 'REFUNDED'
+                WHERE target_uuid = ? AND status = 'ACTIVE'
+                """, targetUuid);
+        execute(connection,
+                "DELETE FROM player_bounties WHERE target_uuid = ?",
+                targetUuid
+        );
+    }
+
+    private void validateActiveBountyRefund(Connection connection, String targetUuid)
+            throws SQLException {
+        if (!tableExists(connection, "player_bounties")) {
+            return;
+        }
+
+        Long bountyAmount = null;
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT amount FROM player_bounties WHERE target_uuid = ?")) {
+            statement.setString(1, targetUuid);
+            try (ResultSet result = statement.executeQuery()) {
+                if (result.next()) {
+                    bountyAmount = result.getLong("amount");
+                }
+            }
+        }
+        if (bountyAmount == null) {
+            return;
+        }
+
+        List<RefundShare> shares = loadActiveBountyRefundShares(
+                connection, targetUuid, bountyAmount
+        );
+        for (RefundShare share : shares) {
+            final UUID contributorId;
+            try {
+                contributorId = UUID.fromString(share.contributorUuid());
+            } catch (IllegalArgumentException exception) {
+                throw new IllegalStateException(
+                        "Dữ liệu bounty có UUID người góp không hợp lệ.",
+                        exception
+                );
+            }
+            if (contributorId.toString().equals(targetUuid)) {
+                throw new IllegalStateException(
+                        "Dữ liệu bounty không hợp lệ: người bị reset là người góp bounty."
+                );
+            }
+
+            long currentBalance = 0L;
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT balance FROM player_accounts WHERE uuid = ?")) {
+                statement.setString(1, contributorId.toString());
+                try (ResultSet result = statement.executeQuery()) {
+                    if (result.next()) {
+                        currentBalance = result.getLong("balance");
+                    }
+                }
+            }
+            try {
+                Math.addExact(currentBalance, share.amount());
+            } catch (ArithmeticException exception) {
+                throw new IllegalStateException(
+                        "Số dư sau khi hoàn bounty vượt giới hạn của tài khoản "
+                                + share.contributorName(),
+                        exception
+                );
+            }
+        }
+    }
+
+    private List<RefundShare> loadActiveBountyRefundShares(
+            Connection connection,
+            String targetUuid,
+            long bountyAmount
+    ) throws SQLException {
+        if (!tableExists(connection, "bounty_contributions")) {
+            throw new IllegalStateException(
+                    "Không thể reset: chưa có dữ liệu người góp bounty để hoàn tiền an toàn."
+            );
+        }
+
+        List<RefundShare> shares = new ArrayList<>();
+        long recordedTotal = 0L;
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT contributor_uuid,
+                       COALESCE(MAX(contributor_name), contributor_uuid) AS contributor_name,
+                       SUM(amount) AS refund_amount,
+                       MIN(created_at) AS first_contribution
+                FROM bounty_contributions
+                WHERE target_uuid = ? AND status = 'ACTIVE'
+                GROUP BY contributor_uuid
+                ORDER BY first_contribution ASC, contributor_uuid ASC
+                """)) {
+            statement.setString(1, targetUuid);
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    long amount = result.getLong("refund_amount");
+                    if (amount <= 0L) {
+                        throw new IllegalStateException(
+                                "Bounty contribution has an invalid refund amount."
+                        );
+                    }
+                    recordedTotal = Math.addExact(recordedTotal, amount);
+                    shares.add(new RefundShare(
+                            result.getString("contributor_uuid"),
+                            result.getString("contributor_name"),
+                            amount
+                    ));
+                }
+            }
+        } catch (ArithmeticException exception) {
+            throw new IllegalStateException(
+                    "Tổng tiền hoàn bounty vượt giới hạn số nguyên.",
+                    exception
+            );
+        }
+
+        if (shares.isEmpty() || recordedTotal != bountyAmount) {
+            throw new IllegalStateException(
+                    "Không thể reset: dữ liệu người góp bounty không khớp số tiền đang treo "
+                            + "(" + recordedTotal + "/" + bountyAmount + "). "
+                            + "Bounty được giữ nguyên để tránh hoàn sai tiền."
+            );
+        }
+        return List.copyOf(shares);
+    }
+
+    private void resetEconomyAccountAfterBountyRefund(
             Connection connection,
             String uuid
     ) throws SQLException {
-        boolean hasExternalBounty = tableExists(connection, "player_bounties")
+        if (tableExists(connection, "player_bounties")
                 && hasRow(connection,
                 "SELECT 1 FROM player_bounties WHERE target_uuid = ? LIMIT 1",
-                uuid);
-
-        if (hasExternalBounty) {
-            // player_bounties has a foreign key to player_accounts and stores
-            // money funded by someone else. Keep that bounty, but reset the
-            // target's own balance to zero.
-            execute(connection,
-                    "UPDATE player_accounts SET balance = 0, updated_at = ? WHERE uuid = ?",
-                    System.currentTimeMillis() / 1000L, uuid);
-        } else {
-            deleteWhere(connection, "player_accounts", "uuid", uuid);
+                uuid)) {
+            throw new IllegalStateException(
+                    "Không thể reset vì bounty đang hoạt động chưa được hoàn."
+            );
         }
+        deleteWhere(connection, "player_accounts", "uuid", uuid);
     }
 
     private void deleteOwnedOrderRows(Connection connection, String uuid)
@@ -220,7 +470,10 @@ public final class PlayerDataResetService {
                 DELETE FROM order_money_escrow
                 WHERE owner_uuid = ?
                 """, uuid);
-        execute(connection, "DELETE FROM player_orders WHERE owner_uuid = ?", uuid);
+        execute(connection,
+                "DELETE FROM player_orders WHERE owner_uuid = ?",
+                uuid
+        );
     }
 
     private void deleteOwnedAuctionRows(Connection connection, String uuid)
@@ -236,7 +489,10 @@ public final class PlayerDataResetService {
                         SELECT listing_id FROM auction_listings WHERE seller_uuid = ?
                    )
                 """, uuid, uuid);
-        execute(connection, "DELETE FROM auction_listings WHERE seller_uuid = ?", uuid);
+        execute(connection,
+                "DELETE FROM auction_listings WHERE seller_uuid = ?",
+                uuid
+        );
     }
 
     private void transferOrDeleteOwnedTeams(Connection connection, String uuid)
@@ -307,7 +563,9 @@ public final class PlayerDataResetService {
         }
 
         execute(connection,
-                "DELETE FROM cluster_team_members WHERE player_uuid = ?", uuid);
+                "DELETE FROM cluster_team_members WHERE player_uuid = ?",
+                uuid
+        );
     }
 
     private List<FileBackup> stagePlayerFiles(UUID playerId) {
@@ -328,7 +586,9 @@ public final class PlayerDataResetService {
         Set<Path> worldFolders = new LinkedHashSet<>();
 
         for (World world : Bukkit.getWorlds()) {
-            worldFolders.add(world.getWorldFolder().toPath().toAbsolutePath().normalize());
+            worldFolders.add(
+                    world.getWorldFolder().toPath().toAbsolutePath().normalize()
+            );
         }
 
         // Include unloaded cluster worlds too. Bukkit.getWorlds() alone would
@@ -369,7 +629,9 @@ public final class PlayerDataResetService {
             return List.copyOf(backups);
         } catch (IOException exception) {
             IllegalStateException failure = new IllegalStateException(
-                    "Không thể sao lưu tạm dữ liệu file trước khi reset.", exception);
+                    "Không thể sao lưu tạm dữ liệu file trước khi reset.",
+                    exception
+            );
             restoreFiles(backups, failure);
             throw failure;
         }
@@ -386,20 +648,27 @@ public final class PlayerDataResetService {
         }
     }
 
-    private void restoreFiles(List<FileBackup> backups, RuntimeException original) {
+    private void restoreFiles(
+            List<FileBackup> backups,
+            RuntimeException original
+    ) {
         for (int index = backups.size() - 1; index >= 0; index--) {
             FileBackup backup = backups.get(index);
             try {
                 if (Files.exists(backup.backup())) {
                     Files.createDirectories(backup.original().getParent());
-                    Files.move(backup.backup(), backup.original(),
-                            StandardCopyOption.REPLACE_EXISTING);
+                    Files.move(
+                            backup.backup(),
+                            backup.original(),
+                            StandardCopyOption.REPLACE_EXISTING
+                    );
                 }
             } catch (IOException restoreException) {
                 original.addSuppressed(restoreException);
                 plugin.getLogger().severe(
                         "Could not restore player file after failed reset: "
-                                + backup.original());
+                                + backup.original()
+                );
             }
         }
     }
@@ -411,7 +680,8 @@ public final class PlayerDataResetService {
             } catch (IOException exception) {
                 plugin.getLogger().warning(
                         "Player reset succeeded, but temporary backup could not be removed: "
-                                + backup.backup());
+                                + backup.backup()
+                );
             }
         }
     }
@@ -426,15 +696,19 @@ public final class PlayerDataResetService {
         }
         Files.walkFileTree(path, new SimpleFileVisitor<>() {
             @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
-                    throws IOException {
+            public FileVisitResult visitFile(
+                    Path file,
+                    BasicFileAttributes attrs
+            ) throws IOException {
                 Files.deleteIfExists(file);
                 return FileVisitResult.CONTINUE;
             }
 
             @Override
-            public FileVisitResult postVisitDirectory(Path directory, IOException exception)
-                    throws IOException {
+            public FileVisitResult postVisitDirectory(
+                    Path directory,
+                    IOException exception
+            ) throws IOException {
                 if (exception != null) {
                     throw exception;
                 }
@@ -444,8 +718,11 @@ public final class PlayerDataResetService {
         });
     }
 
-    private static boolean hasRow(Connection connection, String sql, String... values)
-            throws SQLException {
+    private static boolean hasRow(
+            Connection connection,
+            String sql,
+            String... values
+    ) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             for (int index = 0; index < values.length; index++) {
                 statement.setString(index + 1, values[index]);
@@ -456,8 +733,10 @@ public final class PlayerDataResetService {
         }
     }
 
-    private static boolean tableExists(Connection connection, String table)
-            throws SQLException {
+    private static boolean tableExists(
+            Connection connection,
+            String table
+    ) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("""
                 SELECT 1 FROM sqlite_master
                 WHERE type = 'table' AND name = ?
@@ -477,14 +756,19 @@ public final class PlayerDataResetService {
             String uuid
     ) throws SQLException {
         if (tableExists(connection, table)) {
-            execute(connection,
+            execute(
+                    connection,
                     "DELETE FROM " + table + " WHERE " + column + " = ?",
-                    uuid);
+                    uuid
+            );
         }
     }
 
-    private static void execute(Connection connection, String sql, Object... values)
-            throws SQLException {
+    private static void execute(
+            Connection connection,
+            String sql,
+            Object... values
+    ) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             for (int index = 0; index < values.length; index++) {
                 Object value = values[index];
@@ -503,5 +787,12 @@ public final class PlayerDataResetService {
     }
 
     private record TeamKey(String clusterId, String teamId) { }
+
     private record FileBackup(Path original, Path backup) { }
+
+    private record RefundShare(
+            String contributorUuid,
+            String contributorName,
+            long amount
+    ) { }
 }
