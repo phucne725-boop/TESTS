@@ -25,7 +25,7 @@ public final class SellPriceBootstrapService {
         Objects.requireNonNull(configFile, "configFile");
 
         try {
-            configWriter.createIfMissing(configFile);
+            configWriter.syncPackagedDefaults(configFile);
         } catch (Exception exception) {
             return new SellPriceBootstrapReport(
                     false,
@@ -71,7 +71,7 @@ public final class SellPriceBootstrapService {
         try {
             imported = importer.importPrices(
                     inputs,
-                    SellPriceImportMode.ONLY_MISSING,
+                    SellPriceImportMode.UPDATE_DEFAULTS,
                     null,
                     "PSCore"
             );
