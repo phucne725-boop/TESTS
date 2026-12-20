@@ -119,10 +119,6 @@ commands:
     description: Mở danh sách người chơi có dấu hiệu bất thường.
     usage: "/sus [reload]"
 
-  announce:
-    description: Gửi thông báo toàn máy chủ.
-    usage: "/announce <nội dung>"
-
   invsee:
     description: Xem túi đồ người chơi trực tuyến.
     usage: "/invsee <người chơi>"
@@ -263,9 +259,21 @@ commands:
     description: Mở bảng thông tin máy chủ dành cho Owner.
     usage: "/info"
 
+  text:
+    description: Quản lý chữ nổi 2D dành cho Owner.
+    usage: "/text [create|edit|delete|list]"
+
+  pschat:
+    description: Gửi thông báo PS-SMP và khóa chat thường trong 10 giây.
+    usage: "/pschat <nội dung>"
+
+  admintool:
+    description: Mở menu Top 10 và quản lý hologram dành cho Owner.
+    usage: "/admintool"
+
   team:
     description: Mở menu và quản lý Team theo từng cụm.
-    usage: "/team [create <tên>|invite <người chơi>|chest|tphere|tpahere]"
+    usage: "/team [create <tên>|invite <người chơi>|accept|deny|chest|tphere|tpahere]"
 
   teamchat:
     description: Gửi tin nhắn riêng trong Team hiện tại.
@@ -286,10 +294,6 @@ permissions:
 
   pscore.sell.price:
     description: Quyền chỉnh giá bán vật phẩm ngoài các rank Owner, Admin và System.
-    default: false
-
-  pscore.staff.announce:
-    description: Quyền gửi thông báo máy chủ.
     default: false
 
   pscore.staff.invsee:
