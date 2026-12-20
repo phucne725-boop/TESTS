@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.auth;
 
 import org.bukkit.entity.Player;
@@ -7,6 +6,10 @@ public final class PaperDialogApiProbe {
 
     private static final String DIALOG_LIKE_CLASS =
             "net.kyori.adventure.dialog.DialogLike";
+    private static final String PAPER_DIALOG_CLASS =
+            "io.papermc.paper.dialog.Dialog";
+    private static final String PAPER_DIALOG_RESPONSE_CLASS =
+            "io.papermc.paper.dialog.DialogResponseView";
 
     public boolean isAvailable() {
         try {
@@ -17,15 +20,13 @@ public final class PaperDialogApiProbe {
                     false,
                     classLoader
             );
+            Class.forName(PAPER_DIALOG_CLASS, false, classLoader);
+            Class.forName(PAPER_DIALOG_RESPONSE_CLASS, false, classLoader);
 
-            // Kiểm tra Paper/Adventure có hỗ trợ mở Dialog.
             Player.class.getMethod("showDialog", dialogLike);
-
-            // Kiểm tra khả năng đóng Dialog.
             Player.class.getMethod("closeDialog");
 
             return true;
-
         } catch (ReflectiveOperationException | LinkageError exception) {
             return false;
         }
