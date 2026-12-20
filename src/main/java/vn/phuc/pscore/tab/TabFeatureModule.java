@@ -48,7 +48,8 @@ public final class TabFeatureModule
     private static final Set<String> ADMIN_COMMANDS = Set.of(
             "staffrole", "staffunrole", "tp", "tphere", "stafftp", "stafftphere",
             "ghost", "unghosts", "staffon", "staffoff", "damage", "ban", "unban",
-            "sus", "announce", "invsee", "resetacc", "unlockspawn", "lockspawn", "info"
+            "sus", "invsee", "resetacc", "unlockspawn", "lockspawn", "info",
+            "text", "pschat", "admintool"
     );
 
     private PSCore plugin;
@@ -64,7 +65,9 @@ public final class TabFeatureModule
 
         PluginCommand command = plugin.getCommand("tab");
         if (command == null) {
-            throw new IllegalStateException("Command 'tab' is missing from plugin.yml.");
+            throw new IllegalStateException(
+                    "Command 'tab' is missing from plugin.yml."
+            );
         }
         command.setExecutor(this);
         command.setTabCompleter((sender, ignored, alias, args) -> List.of());
@@ -80,8 +83,12 @@ public final class TabFeatureModule
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command,
-                             String label, String[] args) {
+    public boolean onCommand(
+            CommandSender sender,
+            Command command,
+            String label,
+            String[] args
+    ) {
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
             return true;
@@ -97,7 +104,9 @@ public final class TabFeatureModule
     private void open(Player viewer, int requestedPage) {
         ClusterId cluster = clusters.getCluster(viewer).orElse(null);
         if (cluster == null) {
-            viewer.sendMessage("§cBạn cần chọn cụm trước khi xem danh sách người chơi.");
+            viewer.sendMessage(
+                    "§cBạn cần chọn cụm trước khi xem danh sách người chơi."
+            );
             return;
         }
 
@@ -124,7 +133,8 @@ public final class TabFeatureModule
         Inventory inventory = Bukkit.createInventory(
                 holder,
                 54,
-                "§8PS-Smp » " + cluster.displayName() + " §7Online (" + online.size() + ")"
+                "§8PS-Smp » " + cluster.displayName()
+                        + " §7Online (" + online.size() + ")"
         );
         holder.bind(inventory);
 
@@ -134,16 +144,22 @@ public final class TabFeatureModule
             inventory.setItem(index - start, createPlayerHead(online.get(index)));
         }
 
-        inventory.setItem(45, item(Material.ARROW,
-                page > 0 ? "§eTrang trước" : "§8Không có trang trước"));
+        inventory.setItem(45, item(
+                Material.ARROW,
+                page > 0 ? "§eTrang trước" : "§8Không có trang trước"
+        ));
         inventory.setItem(48, item(Material.BARRIER, "§cĐóng"));
-        inventory.setItem(49, item(Material.PLAYER_HEAD,
+        inventory.setItem(49, item(
+                Material.PLAYER_HEAD,
                 "§bOnline: §f" + online.size(),
                 "§7Cụm: §f" + cluster.displayName(),
                 "§7Trang: §f" + (page + 1) + "/" + pageCount,
-                "§7Sắp xếp: §frank từ cao xuống thấp"));
-        inventory.setItem(53, item(Material.ARROW,
-                page + 1 < pageCount ? "§eTrang tiếp" : "§8Không có trang tiếp"));
+                "§7Sắp xếp: §frank từ cao xuống thấp"
+        ));
+        inventory.setItem(53, item(
+                Material.ARROW,
+                page + 1 < pageCount ? "§eTrang tiếp" : "§8Không có trang tiếp"
+        ));
 
         viewer.openInventory(inventory);
         plugin.getSoundService().play(viewer, SoundCue.GUI_OPEN);
@@ -155,8 +171,12 @@ public final class TabFeatureModule
         if (raw instanceof SkullMeta meta) {
             meta.setOwningPlayer(target);
             RoleDefinition role = roles.getRole(target).orElse(null);
-            String roleText = role == null ? "§7Người chơi" : roles.formatRole(role);
-            String teamTag = TeamFeatureModule.getDisplayTag(target.getUniqueId());
+            String roleText = role == null
+                    ? "§7Người chơi"
+                    : roles.formatRole(role);
+            String teamTag = TeamFeatureModule.getDisplayTag(
+                    target.getUniqueId()
+            );
             meta.setDisplayName("§f" + target.getName());
             meta.setLore(List.of(
                     "§7Rank: " + roleText,
@@ -187,8 +207,11 @@ public final class TabFeatureModule
                 && event.getPlayer() instanceof Player player) {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (player.isOnline()
-                        && player.getOpenInventory().getTitle().contains(CLUSTER_SELECTION_TITLE)) {
-                    updateClusterPicker(player.getOpenInventory().getTopInventory());
+                        && player.getOpenInventory().getTitle()
+                                .contains(CLUSTER_SELECTION_TITLE)) {
+                    updateClusterPicker(
+                            player.getOpenInventory().getTopInventory()
+                    );
                 }
             });
         }
@@ -196,20 +219,35 @@ public final class TabFeatureModule
 
     private void refreshOpenClusterPickers() {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.getOpenInventory().getTitle().contains(CLUSTER_SELECTION_TITLE)) {
-                updateClusterPicker(player.getOpenInventory().getTopInventory());
+            if (player.getOpenInventory().getTitle()
+                    .contains(CLUSTER_SELECTION_TITLE)) {
+                updateClusterPicker(
+                        player.getOpenInventory().getTopInventory()
+                );
             }
         }
     }
 
     private void updateClusterPicker(Inventory inventory) {
-        updateClusterItem(inventory, 11, ClusterId.ECO, Material.GOLD_INGOT, "§6§lPS-ECO",
+        updateClusterItem(
+                inventory,
+                11,
+                ClusterId.ECO,
+                Material.GOLD_INGOT,
+                "§6§lPS-ECO",
                 "§7Cụm kinh tế PS-SMP.",
-                "§7Túi đồ, nhà, Ender Chest và vị trí riêng.");
-        updateClusterItem(inventory, 15, ClusterId.SURVIVAL, Material.GRASS_BLOCK, "§a§lPS-SURVIVAL",
+                "§7Túi đồ, nhà, Ender Chest và vị trí riêng."
+        );
+        updateClusterItem(
+                inventory,
+                15,
+                ClusterId.SURVIVAL,
+                Material.GRASS_BLOCK,
+                "§a§lPS-SURVIVAL",
                 "§7Cụm sinh tồn độc lập.",
                 "§7Không dùng chung vật phẩm với Eco.",
-                "§7Có Overworld, Nether và The End riêng.");
+                "§7Có Overworld, Nether và The End riêng."
+        );
     }
 
     private void updateClusterItem(
@@ -222,7 +260,8 @@ public final class TabFeatureModule
     ) {
         ItemStack current = inventory.getItem(slot);
         ItemStack updated = current == null || current.getType().isAir()
-                ? new ItemStack(fallbackMaterial) : current.clone();
+                ? new ItemStack(fallbackMaterial)
+                : current.clone();
         ItemMeta meta = updated.getItemMeta();
         if (meta == null) {
             return;
@@ -250,13 +289,15 @@ public final class TabFeatureModule
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInventoryClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder() instanceof TabHolder holder)) {
+        if (!(event.getView().getTopInventory().getHolder()
+                instanceof TabHolder holder)) {
             return;
         }
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)
                 || !holder.viewerId().equals(player.getUniqueId())
-                || event.getClickedInventory() != event.getView().getTopInventory()) {
+                || event.getClickedInventory()
+                        != event.getView().getTopInventory()) {
             return;
         }
         int slot = event.getRawSlot();
@@ -282,12 +323,16 @@ public final class TabFeatureModule
         }
         event.getCommands().removeIf(command -> {
             String label = normalizeCommand(command);
-            return ADMIN_COMMANDS.contains(label) && !canUseAdminCommand(player, label);
+            return ADMIN_COMMANDS.contains(label)
+                    && !canUseAdminCommand(player, label);
         });
     }
 
     /** Also blocks manually typed privileged commands; hiding tab suggestions alone is not security. */
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    @EventHandler(
+            priority = EventPriority.LOWEST,
+            ignoreCancelled = true
+    )
     public void onCommandPreprocess(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
         String message = event.getMessage();
@@ -307,7 +352,9 @@ public final class TabFeatureModule
                 && clusters.getCluster(player).orElse(null) == ClusterId.SURVIVAL) {
             event.setCancelled(true);
             if (!roles.canReviewSuspects(player)) {
-                player.sendMessage("§cBạn không có quyền sử dụng /sus hoặc Staff Mode đang tắt.");
+                player.sendMessage(
+                        "§cBạn không có quyền sử dụng /sus hoặc Staff Mode đang tắt."
+                );
                 plugin.getSoundService().play(player, SoundCue.FAILURE);
                 return;
             }
@@ -323,9 +370,12 @@ public final class TabFeatureModule
             return;
         }
 
-        if (ADMIN_COMMANDS.contains(label) && !canUseAdminCommand(player, label)) {
+        if (ADMIN_COMMANDS.contains(label)
+                && !canUseAdminCommand(player, label)) {
             event.setCancelled(true);
-            player.sendMessage("§cBạn không có quyền sử dụng lệnh quản trị này.");
+            player.sendMessage(
+                    "§cBạn không có quyền sử dụng lệnh quản trị này."
+            );
             plugin.getSoundService().play(player, SoundCue.FAILURE);
         }
     }
@@ -335,15 +385,15 @@ public final class TabFeatureModule
             case "staffrole", "staffunrole" -> roles.canManageRoles(player);
             case "tp", "tphere" -> roles.isAdmin(player);
             case "stafftp", "stafftphere" -> roles.canUseStaffTeleport(player);
-            case "staffon", "staffoff", "unlockspawn", "lockspawn", "info" -> roles.isOwner(player);
+            case "staffon", "staffoff", "unlockspawn", "lockspawn", "info",
+                    "text", "pschat", "admintool" -> roles.isOwner(player);
             case "ghost" -> canUseGhost(player);
-            case "unghosts" -> GhostStateService.isHiddenGhost(player.getUniqueId())
-                    || canUseGhost(player);
+            case "unghosts" ->
+                    GhostStateService.isHiddenGhost(player.getUniqueId())
+                            || canUseGhost(player);
             case "damage" -> roles.canUseDamage(player);
             case "ban", "unban" -> roles.canBan(player);
             case "sus" -> roles.canReviewSuspects(player);
-            case "announce" -> roles.isAdmin(player)
-                    || player.hasPermission("pscore.staff.announce");
             case "invsee" -> roles.isAdmin(player)
                     || player.hasPermission("pscore.staff.invsee");
             case "resetacc" -> roles.isAdmin(player)
@@ -364,7 +414,9 @@ public final class TabFeatureModule
     }
 
     private String normalizeCommand(String raw) {
-        String label = raw == null ? "" : raw.toLowerCase(Locale.ROOT).trim();
+        String label = raw == null
+                ? ""
+                : raw.toLowerCase(Locale.ROOT).trim();
         int colon = label.lastIndexOf(':');
         if (colon >= 0 && colon + 1 < label.length()) {
             label = label.substring(colon + 1);
@@ -413,4 +465,4 @@ public final class TabFeatureModule
             return inventory;
         }
     }
-                }
+}
