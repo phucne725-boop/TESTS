@@ -4,12 +4,12 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -27,35 +27,47 @@ import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.admintool.AdminToolLeaderboardRepository.Board;
+import vn.phuc.pscore.admintool.AdminToolLeaderboardRepository.Entry;
+import vn.phuc.pscore.admintool.AdminToolLeaderboardRepository.Rank;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.economy.MoneyFormatter;
 import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.sound.SoundCue;
+import vn.phuc.pscore.text.TextFeatureModule;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Owner-only Top 10 menus and persistent public leaderboard TextDisplays. */
+/** Owner-only Top 10 menus backed by the shared /text 2D hologram system. */
 public final class AdminToolFeatureModule
         implements PSCore.FeatureModule, Listener, CommandExecutor {
 
-    private static final int MAIN_SIZE = 27;
+    private static final int MAIN_SIZE = 54;
     private static final int BOARD_SIZE = 54;
     private static final int[] ENTRY_SLOTS = {
             10, 11, 12, 13, 14, 15, 16, 19, 20, 21
     };
     private static final long REFRESH_TICKS = 20L * 60L;
 
+    private static final Map<String, String> LEGACY_BOARD_KEYS = Map.of(
+            "money", "eco-money",
+            "playtime", "eco-playtime",
+            "kills", "eco-kills",
+            "sell", "eco-sell",
+            "shop", "eco-shop"
+    );
+
     private PSCore plugin;
     private RoleDisplayService roles;
     private AdminToolLeaderboardRepository repository;
-    private File file;
-    private YamlConfiguration data;
-    private NamespacedKey boardKey;
+    private TextFeatureModule textFeature;
+    private NamespacedKey legacyBoardKey;
     private BukkitTask refreshTask;
 
     @Override
@@ -65,9 +77,10 @@ public final class AdminToolFeatureModule
         this.repository = new AdminToolLeaderboardRepository(
                 plugin.getDatabaseManager()
         );
-        this.file = new File(plugin.getDataFolder(), "admintool.yml");
-        this.boardKey = new NamespacedKey(plugin, "admin_tool_board");
-        loadData();
+        this.textFeature = plugin.requireFeature(TextFeatureModule.class);
+        this.legacyBoardKey = new NamespacedKey(plugin, "admin_tool_board");
+
+        migrateLegacyHolograms();
 
         PluginCommand command = plugin.getCommand("admintool");
         if (command == null) {
@@ -78,38 +91,16 @@ public final class AdminToolFeatureModule
         command.setExecutor(this);
         Bukkit.getPluginManager().registerEvents(this, plugin);
 
-        Bukkit.getScheduler().runTaskLater(
-                plugin,
-                this::refreshHolograms,
-                20L
-        );
+        Bukkit.getScheduler().runTaskLater(plugin, this::refreshHolograms, 20L);
         refreshTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
                 this::refreshHolograms,
                 REFRESH_TICKS,
                 REFRESH_TICKS
         );
-        plugin.getLogger().info("Owner AdminTool Top 10 boards enabled.");
-    }
-
-    private void loadData() {
-        if (!file.exists()) {
-            try {
-                if (!plugin.getDataFolder().exists()
-                        && !plugin.getDataFolder().mkdirs()) {
-                    throw new IOException("Could not create PSCore data folder.");
-                }
-                if (!file.createNewFile()) {
-                    throw new IOException("Could not create admintool.yml.");
-                }
-            } catch (IOException exception) {
-                throw new IllegalStateException(
-                        "Could not create admintool.yml.",
-                        exception
-                );
-            }
-        }
-        data = YamlConfiguration.loadConfiguration(file);
+        plugin.getLogger().info(
+                "Owner AdminTool leaderboards enabled through TextFeatureModule."
+        );
     }
 
     @Override
@@ -147,49 +138,70 @@ public final class AdminToolFeatureModule
 
         inventory.setItem(10, item(
                 Material.GOLD_INGOT,
-                "§6§lTOP 10 TIỀN",
-                "§7Xếp hạng theo số dư hiện tại."
+                "§6§lTOP 10 TÀI SẢN ECO",
+                "§7Xếp hạng theo số dư hiện tại trong Eco."
         ));
         inventory.setItem(11, item(
                 Material.CLOCK,
-                "§b§lTOP 10 THỜI GIAN CHƠI",
-                "§7Tổng thời gian đã chơi."
+                "§b§lTOP 10 PLAYTIME ECO",
+                "§7Thời gian chơi riêng của cụm Eco."
         ));
         inventory.setItem(12, item(
                 Material.DIAMOND_SWORD,
-                "§c§lTOP 10 KILLS",
-                "§7Tổng số mạng hạ gục."
+                "§c§lTOP 10 KILLS ECO",
+                "§7Kills riêng của cụm Eco."
+        ));
+        inventory.setItem(13, item(
+                Material.EMERALD,
+                "§a§lTOP 10 BÁN VẬT PHẨM ECO",
+                "§7Tổng tiền nhận từ các giao dịch bán."
         ));
         inventory.setItem(14, item(
-                Material.EMERALD,
-                "§a§lTOP 10 BÁN VẬT PHẨM",
-                "§7Tổng tiền nhận từ hệ thống bán."
-        ));
-        inventory.setItem(15, item(
                 Material.CHEST,
-                "§e§lTOP 10 CHI TIÊU SHOP",
-                "§7Tổng tiền đã dùng để mua trong Shop."
+                "§e§lTOP 10 CHI TIÊU SHOP ECO",
+                "§7Tổng tiền mua hàng qua /shop."
         ));
+        inventory.setItem(19, item(
+                Material.CLOCK,
+                "§b§lTOP 10 PLAYTIME SURVIVAL",
+                "§7Thời gian chơi riêng của cụm Survival."
+        ));
+        inventory.setItem(20, item(
+                Material.IRON_SWORD,
+                "§c§lTOP 10 KILLS SURVIVAL",
+                "§7Kills riêng của cụm Survival."
+        ));
+        inventory.setItem(22, item(
+                Material.CROSSBOW,
+                "§6§lTOP 10 TEAM KILLS",
+                "§7Tổng kills khi thành viên hạ người thuộc team khác."
+        ));
+        inventory.setItem(23, item(
+                Material.CAMPFIRE,
+                "§d§lTOP 10 TEAM HOẠT ĐỘNG",
+                "§7Tổng playtime của các thành viên hiện tại."
+        ));
+        inventory.setItem(24, item(
+                Material.PLAYER_HEAD,
+                "§a§lTOP 10 TEAM THÀNH VIÊN",
+                "§7Số thành viên hiện tại của mỗi team."
+        ));
+
         player.openInventory(inventory);
         plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
     }
 
-    private void openBoard(
-            Player player,
-            AdminToolLeaderboardRepository.Board board
-    ) {
-        List<AdminToolLeaderboardRepository.Entry> entries;
-        AdminToolLeaderboardRepository.Rank personalRank;
+    private void openBoard(Player player, Board board) {
+        List<Entry> entries;
+        Rank personalRank;
         try {
             entries = repository.top(board, 10);
-            personalRank = repository.rank(
-                    board,
-                    player.getUniqueId()
-            ).orElse(null);
+            personalRank = repository.rank(board, player.getUniqueId()).orElse(null);
         } catch (RuntimeException exception) {
             player.sendMessage("§cKhông thể tải bảng " + board.label() + ".");
             plugin.getLogger().warning(
-                    "AdminTool leaderboard error: " + exception.getMessage()
+                    "AdminTool leaderboard error for " + board.key()
+                            + ": " + exception.getMessage()
             );
             return;
         }
@@ -198,71 +210,44 @@ public final class AdminToolFeatureModule
         Inventory inventory = Bukkit.createInventory(
                 holder,
                 BOARD_SIZE,
-                "§8AdminTool §7» §6" + board.label()
+                "§8" + board.label()
         );
         holder.bind(inventory);
         fill(inventory);
         inventory.setItem(4, item(
                 Material.NETHER_STAR,
                 "§6§l" + board.hologramTitle(),
-                "§7Bảng công khai tự cập nhật mỗi phút.",
-                "§7Dòng xếp hạng của bạn chỉ hiện trong menu riêng."
+                "§7Bảng công khai là chữ nổi 2D TextDisplay.",
+                "§7Nó dùng chung hệ thống với lệnh /text.",
+                "§7Hạng riêng chỉ hiển thị trong menu này."
         ));
 
         for (int index = 0; index < entries.size(); index++) {
-            AdminToolLeaderboardRepository.Entry entry = entries.get(index);
-            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
-            ItemMeta raw = head.getItemMeta();
-            if (raw instanceof SkullMeta meta) {
-                OfflinePlayer offline = Bukkit.getOfflinePlayer(entry.playerId());
-                meta.setOwningPlayer(offline);
-                meta.setDisplayName(
-                        "§e#" + (index + 1) + " §f" + entry.playerName()
-                );
-                meta.setLore(List.of("§7" + formatValue(board, entry.value())));
-                head.setItemMeta(meta);
-            }
-            inventory.setItem(ENTRY_SLOTS[index], head);
+            Entry entry = entries.get(index);
+            ItemStack displayItem = board.isPlayerBoard()
+                    ? createPlayerEntry(entry, index, board)
+                    : createTeamEntry(entry, index, board);
+            inventory.setItem(ENTRY_SLOTS[index], displayItem);
         }
         if (entries.isEmpty()) {
             inventory.setItem(13, item(
                     Material.BARRIER,
                     "§cChưa có dữ liệu",
-                    "§7Chưa có người chơi nào có giá trị trên bảng này."
+                    "§7Chưa có người chơi hoặc team có giá trị trên bảng này."
             ));
         }
 
-        if (personalRank == null) {
-            inventory.setItem(31, item(
-                    Material.PLAYER_HEAD,
-                    "§b§lHẠNG RIÊNG CỦA BẠN",
-                    "§7Bạn chưa có dữ liệu trên bảng này."
-            ));
-        } else {
-            ItemStack ownHead = new ItemStack(Material.PLAYER_HEAD);
-            ItemMeta raw = ownHead.getItemMeta();
-            if (raw instanceof SkullMeta meta) {
-                meta.setOwningPlayer(player);
-                meta.setDisplayName("§b§lHẠNG RIÊNG CỦA BẠN");
-                meta.setLore(List.of(
-                        "§7Xếp hạng: §e#" + personalRank.position(),
-                        "§7Giá trị: §6" + formatValue(board, personalRank.value())
-                ));
-                ownHead.setItemMeta(meta);
-            }
-            inventory.setItem(31, ownHead);
-        }
-
+        inventory.setItem(31, createPersonalRankItem(player, board, personalRank));
         inventory.setItem(45, item(
                 Material.GLOWSTONE,
-                "§a§lĐẶT HOLOGRAM TẠI ĐÂY",
-                "§7Đặt hoặc di chuyển bảng công khai",
-                "§7đến vị trí hiện tại của bạn."
+                "§a§lĐẶT / DI CHUYỂN CHỮ NỔI",
+                "§7Đặt bảng Top 10 tại vị trí hiện tại của bạn.",
+                "§7Bảng sẽ được lưu chung trong texts.yml."
         ));
         inventory.setItem(47, item(
                 Material.BARRIER,
-                "§c§lXÓA HOLOGRAM",
-                "§7Gỡ bảng công khai và xóa vị trí đã lưu."
+                "§c§lXÓA CHỮ NỔI",
+                "§7Gỡ bảng Top 10 này khỏi thế giới."
         ));
         inventory.setItem(49, item(
                 Material.ARROW,
@@ -272,11 +257,78 @@ public final class AdminToolFeatureModule
         inventory.setItem(53, item(
                 Material.CLOCK,
                 "§b§lLÀM MỚI",
-                "§7Tải lại Top 10 và hạng của bạn."
+                "§7Tải lại Top 10 và hạng riêng của bạn."
         ));
 
         player.openInventory(inventory);
         plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
+    }
+
+    private ItemStack createPlayerEntry(Entry entry, int index, Board board) {
+        ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+        ItemMeta raw = head.getItemMeta();
+        if (raw instanceof SkullMeta meta) {
+            try {
+                meta.setOwningPlayer(
+                        Bukkit.getOfflinePlayer(UUID.fromString(entry.entryId()))
+                );
+            } catch (IllegalArgumentException ignored) {
+                // Use the default player head if a legacy UUID is malformed.
+            }
+            meta.setDisplayName(
+                    "§e#" + (index + 1) + " §f" + entry.entryName()
+            );
+            meta.setLore(List.of(
+                    "§7" + formatValue(board, entry.value())
+            ));
+            head.setItemMeta(meta);
+        }
+        return head;
+    }
+
+    private ItemStack createTeamEntry(Entry entry, int index, Board board) {
+        ItemStack banner = new ItemStack(Material.WHITE_BANNER);
+        ItemMeta meta = banner.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(
+                    "§e#" + (index + 1) + " §f" + entry.entryName()
+            );
+            meta.setLore(List.of(
+                    "§7" + formatValue(board, entry.value())
+            ));
+            banner.setItemMeta(meta);
+        }
+        return banner;
+    }
+
+    private ItemStack createPersonalRankItem(
+            Player player,
+            Board board,
+            Rank rank
+    ) {
+        ItemStack item = new ItemStack(Material.PLAYER_HEAD);
+        ItemMeta raw = item.getItemMeta();
+        if (raw instanceof SkullMeta meta) {
+            meta.setOwningPlayer(player);
+            meta.setDisplayName("§b§lHẠNG RIÊNG CỦA BẠN");
+            if (rank == null) {
+                meta.setLore(List.of(
+                        board.isTeamBoard()
+                                ? "§7Bạn chưa thuộc team có dữ liệu trên bảng này."
+                                : "§7Bạn chưa có dữ liệu trên bảng này."
+                ));
+            } else {
+                meta.setLore(List.of(
+                        board.isTeamBoard()
+                                ? "§7Team: §f" + rank.entryName()
+                                : "§7Người chơi: §f" + player.getName(),
+                        "§7Xếp hạng: §e#" + rank.position(),
+                        "§7Giá trị: §6" + formatValue(board, rank.value())
+                ));
+            }
+            item.setItemMeta(meta);
+        }
+        return item;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -300,7 +352,7 @@ public final class AdminToolFeatureModule
         plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
         int slot = event.getRawSlot();
         if (holder.board() == null) {
-            AdminToolLeaderboardRepository.Board selected = boardAtMainSlot(slot);
+            Board selected = boardAtMainSlot(slot);
             if (selected != null) {
                 openBoard(player, selected);
             }
@@ -316,17 +368,6 @@ public final class AdminToolFeatureModule
         }
     }
 
-    private AdminToolLeaderboardRepository.Board boardAtMainSlot(int slot) {
-        return switch (slot) {
-            case 10 -> AdminToolLeaderboardRepository.Board.MONEY;
-            case 11 -> AdminToolLeaderboardRepository.Board.PLAYTIME;
-            case 12 -> AdminToolLeaderboardRepository.Board.KILLS;
-            case 14 -> AdminToolLeaderboardRepository.Board.SELL_REVENUE;
-            case 15 -> AdminToolLeaderboardRepository.Board.SHOP_SPENDING;
-            default -> null;
-        };
-    }
-
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInventoryDrag(InventoryDragEvent event) {
         if (event.getView().getTopInventory().getHolder() instanceof ToolHolder) {
@@ -334,53 +375,75 @@ public final class AdminToolFeatureModule
         }
     }
 
-    private void setHologram(
-            Player player,
-            AdminToolLeaderboardRepository.Board board
-    ) {
-        // Remove the previous entity before replacing its saved location. This also
-        // loads its old chunk so an entity in an unloaded chunk cannot be duplicated.
-        removeTaggedEntities(board);
+    private Board boardAtMainSlot(int slot) {
+        return switch (slot) {
+            case 10 -> Board.ECO_MONEY;
+            case 11 -> Board.ECO_PLAYTIME;
+            case 12 -> Board.ECO_KILLS;
+            case 13 -> Board.SELL_REVENUE;
+            case 14 -> Board.SHOP_SPENDING;
+            case 19 -> Board.SURVIVAL_PLAYTIME;
+            case 20 -> Board.SURVIVAL_KILLS;
+            case 22 -> Board.TEAM_KILLS;
+            case 23 -> Board.TEAM_ACTIVITY;
+            case 24 -> Board.TEAM_SIZE;
+            default -> null;
+        };
+    }
+
+    private void setHologram(Player player, Board board) {
         Location location = player.getLocation().clone().add(0.0, 2.0, 0.0);
-        String path = "boards." + board.key() + ".";
-        data.set(path + "world", location.getWorld().getName());
-        data.set(path + "x", location.getX());
-        data.set(path + "y", location.getY());
-        data.set(path + "z", location.getZ());
-        data.set(path + "yaw", location.getYaw());
-        data.set(path + "pitch", location.getPitch());
-        saveData();
-        refreshHologram(board);
+        try {
+            textFeature.upsertManagedText(
+                    board.key(),
+                    location,
+                    renderHologram(board)
+            );
+        } catch (RuntimeException exception) {
+            plugin.getLogger().warning(
+                    "Could not place AdminTool hologram " + board.key()
+                            + ": " + exception.getMessage()
+            );
+            player.sendMessage("§cKhông thể đặt chữ nổi: " + safeMessage(exception));
+            return;
+        }
+
         player.sendMessage(
-                "§aĐã đặt/cập nhật hologram "
-                        + board.label() + " tại vị trí của bạn."
+                "§aĐã đặt/di chuyển chữ nổi 2D §f" + board.label()
+                        + " §atại vị trí của bạn."
         );
         plugin.getSoundService().play(player, SoundCue.SUCCESS);
         openBoard(player, board);
     }
 
-    private void removeHologram(
-            Player player,
-            AdminToolLeaderboardRepository.Board board
-    ) {
-        removeTaggedEntities(board);
-        data.set("boards." + board.key(), null);
-        saveData();
-        player.sendMessage(
-                "§eĐã xóa hologram " + board.label() + " và vị trí đã lưu."
-        );
+    private void removeHologram(Player player, Board board) {
+        boolean removed;
+        try {
+            removed = textFeature.removeManagedText(board.key());
+        } catch (RuntimeException exception) {
+            player.sendMessage("§cKhông thể xóa chữ nổi: " + safeMessage(exception));
+            return;
+        }
+
+        player.sendMessage(removed
+                ? "§eĐã xóa chữ nổi " + board.label() + "."
+                : "§7Bảng " + board.label() + " chưa được đặt trong thế giới.");
         plugin.getSoundService().play(player, SoundCue.SUCCESS);
         openBoard(player, board);
     }
 
     private void refreshHolograms() {
-        if (plugin == null || data == null || repository == null) {
+        if (plugin == null || repository == null || textFeature == null) {
             return;
         }
-        for (AdminToolLeaderboardRepository.Board board
-                : AdminToolLeaderboardRepository.Board.values()) {
+        for (Board board : Board.values()) {
             try {
-                refreshHologram(board);
+                if (textFeature.getManagedTextLocation(board.key()).isPresent()) {
+                    textFeature.updateManagedTextContent(
+                            board.key(),
+                            renderHologram(board)
+                    );
+                }
             } catch (RuntimeException exception) {
                 plugin.getLogger().warning(
                         "Could not refresh AdminTool " + board.key()
@@ -390,192 +453,149 @@ public final class AdminToolFeatureModule
         }
     }
 
-    private void refreshHologram(
-            AdminToolLeaderboardRepository.Board board
-    ) {
-        String path = "boards." + board.key() + ".";
-        String worldName = data.getString(path + "world");
-        if (worldName == null || worldName.isBlank()) {
-            return;
-        }
-        World world = Bukkit.getWorld(worldName);
-        if (world == null) {
-            return;
-        }
+    private String renderHologram(Board board) {
+        StringBuilder text = new StringBuilder()
+                .append("&6&l")
+                .append(board.hologramTitle());
 
-        Location location = new Location(
-                world,
-                data.getDouble(path + "x"),
-                data.getDouble(path + "y"),
-                data.getDouble(path + "z"),
-                (float) data.getDouble(path + "yaw"),
-                (float) data.getDouble(path + "pitch")
-        );
-
-        // Ensure a previously persisted TextDisplay in an unloaded target chunk
-        // is loaded before searching; otherwise each refresh could create a duplicate.
-        world.getChunkAt(
-                location.getBlockX() >> 4,
-                location.getBlockZ() >> 4
-        ).load();
-
-        TextDisplay display = findTagged(board);
-        if (display == null) {
-            display = world.spawn(location, TextDisplay.class);
-            display.getPersistentDataContainer().set(
-                    boardKey,
-                    PersistentDataType.STRING,
-                    board.key()
-            );
-        } else {
-            display.teleport(location);
-        }
-        display.setText(renderHologram(board));
-        display.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
-        display.setSeeThrough(true);
-        display.setShadowed(true);
-        display.setPersistent(true);
-        display.setInvulnerable(true);
-        display.setGravity(false);
-        display.setLineWidth(400);
-    }
-
-    private TextDisplay findTagged(
-            AdminToolLeaderboardRepository.Board board
-    ) {
-        TextDisplay found = null;
-        for (World world : Bukkit.getWorlds()) {
-            for (Entity entity : world.getEntities()) {
-                if (!(entity instanceof TextDisplay display)) {
-                    continue;
-                }
-                String stored = display.getPersistentDataContainer().get(
-                        boardKey,
-                        PersistentDataType.STRING
-                );
-                if (!board.key().equals(stored)) {
-                    continue;
-                }
-                if (found == null) {
-                    found = display;
-                } else {
-                    display.remove();
-                }
-            }
-        }
-        return found;
-    }
-
-    private void removeTaggedEntities(
-            AdminToolLeaderboardRepository.Board board
-    ) {
-        String path = "boards." + board.key() + ".";
-        String worldName = data.getString(path + "world");
-        if (worldName != null) {
-            World storedWorld = Bukkit.getWorld(worldName);
-            if (storedWorld != null) {
-                int chunkX = ((int) Math.floor(data.getDouble(path + "x"))) >> 4;
-                int chunkZ = ((int) Math.floor(data.getDouble(path + "z"))) >> 4;
-                storedWorld.getChunkAt(chunkX, chunkZ).load();
-            }
-        }
-        for (World world : Bukkit.getWorlds()) {
-            for (Entity entity : new ArrayList<>(world.getEntities())) {
-                if (entity instanceof TextDisplay display) {
-                    String stored = display.getPersistentDataContainer().get(
-                            boardKey,
-                            PersistentDataType.STRING
-                    );
-                    if (board.key().equals(stored)) {
-                        display.remove();
-                    }
-                }
-            }
-        }
-    }
-
-    private String renderHologram(
-            AdminToolLeaderboardRepository.Board board
-    ) {
-        List<AdminToolLeaderboardRepository.Entry> entries =
-                repository.top(board, 10);
-        StringBuilder text = new StringBuilder("§6§l")
-                .append(board.hologramTitle())
-                .append("\n§7Cập nhật tự động mỗi phút\n");
+        List<Entry> entries = repository.top(board, 10);
         if (entries.isEmpty()) {
-            return text.append("§7Chưa có dữ liệu").toString();
+            return text.append("\n&7Chưa có dữ liệu.").toString();
         }
+
         for (int index = 0; index < entries.size(); index++) {
-            AdminToolLeaderboardRepository.Entry entry = entries.get(index);
-            text.append("§e#").append(index + 1)
-                    .append(" §f").append(entry.playerName())
-                    .append(" §8- §a")
-                    .append(formatValue(board, entry.value()));
-            if (index + 1 < entries.size()) {
-                text.append('\n');
-            }
+            Entry entry = entries.get(index);
+            text.append('\n')
+                    .append("&e#").append(index + 1)
+                    .append(" &f").append(entry.entryName())
+                    .append(" &8- &a").append(formatValue(board, entry.value()));
         }
         return text.toString();
     }
 
-    private String formatValue(
-            AdminToolLeaderboardRepository.Board board,
-            long value
-    ) {
-        return switch (board) {
-            case MONEY, SELL_REVENUE, SHOP_SPENDING ->
-                    MoneyFormatter.format(Money.of(value));
-            case PLAYTIME -> formatPlaytime(value);
-            case KILLS -> value + " kills";
+    private String formatValue(Board board, long value) {
+        return switch (board.valueKind()) {
+            case MONEY -> MoneyFormatter.format(Money.of(Math.max(0L, value)));
+            case TIME -> formatPlaytime(value);
+            case NUMBER -> String.format(Locale.US, "%,d", value);
         };
     }
 
-    private String formatPlaytime(long seconds) {
+    private String formatPlaytime(long totalSeconds) {
+        long seconds = Math.max(0L, totalSeconds);
         long days = seconds / 86_400L;
         long hours = (seconds % 86_400L) / 3_600L;
         long minutes = (seconds % 3_600L) / 60L;
-        if (days > 0L) {
-            return days + " ngày " + hours + " giờ";
+        if (days > 0) {
+            return days + "d " + hours + "h";
         }
-        if (hours > 0L) {
-            return hours + " giờ " + minutes + " phút";
+        if (hours > 0) {
+            return hours + "h " + minutes + "m";
         }
-        return minutes + " phút";
+        return minutes + "m";
+    }
+
+    /** Imports old AdminTool locations into texts.yml and removes old entities. */
+    private void migrateLegacyHolograms() {
+        File legacyFile = new File(plugin.getDataFolder(), "admintool.yml");
+        if (!legacyFile.isFile()) {
+            return;
+        }
+
+        YamlConfiguration legacy = YamlConfiguration.loadConfiguration(legacyFile);
+        ConfigurationSection boards = legacy.getConfigurationSection("boards");
+        if (boards == null) {
+            return;
+        }
+
+        for (Map.Entry<String, String> mapping : LEGACY_BOARD_KEYS.entrySet()) {
+            String legacyKey = mapping.getKey();
+            String newKey = mapping.getValue();
+            String path = "boards." + legacyKey + ".";
+            String worldName = legacy.getString(path + "world", "");
+            World world = Bukkit.getWorld(worldName);
+            if (world == null) {
+                continue;
+            }
+            Location oldLocation = new Location(
+                    world,
+                    legacy.getDouble(path + "x"),
+                    legacy.getDouble(path + "y"),
+                    legacy.getDouble(path + "z"),
+                    (float) legacy.getDouble(path + "yaw"),
+                    (float) legacy.getDouble(path + "pitch")
+            );
+            world.getChunkAt(
+                    oldLocation.getBlockX() >> 4,
+                    oldLocation.getBlockZ() >> 4
+            ).load();
+
+            if (textFeature.getManagedTextLocation(newKey).isEmpty()) {
+                Board board = findBoard(newKey);
+                if (board != null) {
+                    textFeature.upsertManagedText(
+                            newKey,
+                            oldLocation,
+                            renderHologram(board)
+                    );
+                }
+            }
+        }
+        removeLegacyEntities();
+    }
+
+    private Board findBoard(String key) {
+        for (Board board : Board.values()) {
+            if (board.key().equals(key)) {
+                return board;
+            }
+        }
+        return null;
+    }
+
+    private void removeLegacyEntities() {
+        for (World world : Bukkit.getWorlds()) {
+            for (Entity entity : new ArrayList<>(world.getEntities())) {
+                if (!(entity instanceof TextDisplay display)) {
+                    continue;
+                }
+                String stored = display.getPersistentDataContainer().get(
+                        legacyBoardKey,
+                        PersistentDataType.STRING
+                );
+                if (stored != null && LEGACY_BOARD_KEYS.containsKey(stored)) {
+                    display.remove();
+                }
+            }
+        }
+    }
+
+    private ItemStack item(Material material, String name, String... lore) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(name);
+            meta.setLore(List.of(lore));
+            item.setItemMeta(meta);
+        }
+        return item;
     }
 
     private void fill(Inventory inventory) {
-        ItemStack pane = item(Material.GRAY_STAINED_GLASS_PANE, "§8 ");
+        ItemStack filler = item(
+                Material.BLACK_STAINED_GLASS_PANE,
+                "§r"
+        );
         for (int slot = 0; slot < inventory.getSize(); slot++) {
-            inventory.setItem(slot, pane);
+            inventory.setItem(slot, filler);
         }
     }
 
-    private ItemStack item(
-            Material material,
-            String name,
-            String... lore
-    ) {
-        ItemStack stack = new ItemStack(material);
-        ItemMeta meta = stack.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(name);
-            if (lore.length > 0) {
-                meta.setLore(List.of(lore));
-            }
-            stack.setItemMeta(meta);
-        }
-        return stack;
-    }
-
-    private void saveData() {
-        try {
-            data.save(file);
-        } catch (IOException exception) {
-            throw new IllegalStateException(
-                    "Could not save admintool.yml.",
-                    exception
-            );
-        }
+    private String safeMessage(RuntimeException exception) {
+        String message = exception.getMessage();
+        return message == null || message.isBlank()
+                ? "Lỗi không xác định."
+                : message;
     }
 
     @Override
@@ -587,20 +607,16 @@ public final class AdminToolFeatureModule
         plugin = null;
         roles = null;
         repository = null;
-        data = null;
-        file = null;
-        boardKey = null;
+        textFeature = null;
+        legacyBoardKey = null;
     }
 
     private static final class ToolHolder implements InventoryHolder {
         private final UUID viewerId;
-        private final AdminToolLeaderboardRepository.Board board;
+        private final Board board;
         private Inventory inventory;
 
-        private ToolHolder(
-                UUID viewerId,
-                AdminToolLeaderboardRepository.Board board
-        ) {
+        private ToolHolder(UUID viewerId, Board board) {
             this.viewerId = viewerId;
             this.board = board;
         }
@@ -613,7 +629,7 @@ public final class AdminToolFeatureModule
             return viewerId;
         }
 
-        private AdminToolLeaderboardRepository.Board board() {
+        private Board board() {
             return board;
         }
 
