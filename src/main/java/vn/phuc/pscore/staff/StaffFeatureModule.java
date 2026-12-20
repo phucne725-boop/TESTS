@@ -70,12 +70,6 @@ public final class StaffFeatureModule implements PSCore.FeatureModule {
 
         register(
                 plugin,
-                "announce",
-                new AnnounceCommand(roles)
-        );
-
-        register(
-                plugin,
                 "invsee",
                 new InvseeCommand(roles)
         );
