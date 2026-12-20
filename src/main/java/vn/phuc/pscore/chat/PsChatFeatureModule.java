@@ -13,7 +13,6 @@ import org.bukkit.event.Listener;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.sound.SoundCue;
-import vn.phuc.pscore.staff.OwnerIdentityService;
 
 import java.util.Objects;
 
@@ -68,8 +67,7 @@ public final class PsChatFeatureModule
             return true;
         }
 
-        if (!roles.isAdmin(player)
-                && !player.hasPermission("pscore.staff.announce")) {
+        if (!roles.isOwner(player)) {
             player.sendMessage(
                     "§cBạn không có quyền sử dụng /pschat."
             );
@@ -122,12 +120,6 @@ public final class PsChatFeatureModule
 
         Player player = event.getPlayer();
 
-        if (OwnerIdentityService.isOwner(
-                player.getUniqueId()
-        )) {
-            return;
-        }
-
         event.setCancelled(true);
 
         long remaining = Math.max(
@@ -156,4 +148,4 @@ public final class PsChatFeatureModule
         roles = null;
         plugin = null;
     }
-          }
+        }
