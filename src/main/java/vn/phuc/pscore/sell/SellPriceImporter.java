@@ -57,21 +57,36 @@ public final class SellPriceImporter {
                 continue;
             }
 
-            boolean exists = catalog.find(material).isPresent();
+            SellPriceEntry existing = catalog.find(material).orElse(null);
+            boolean exists = existing != null;
 
-            if (exists && mode == SellPriceImportMode.ONLY_MISSING) {
+            if (mode == SellPriceImportMode.ONLY_MISSING && exists) {
+                skipped++;
+                continue;
+            }
+
+            if (mode == SellPriceImportMode.UPDATE_DEFAULTS
+                    && adminService.hasManualOverride(material)) {
+                skipped++;
+                continue;
+            }
+
+            if (mode == SellPriceImportMode.UPDATE_DEFAULTS
+                    && existing != null
+                    && existing.isEnabled()
+                    && existing.getUnitPrice().getAmount()
+                            == input.price().getAmount()) {
                 skipped++;
                 continue;
             }
 
             try {
-                SellPriceChangeResult result =
-                        adminService.setPrice(
-                                material,
-                                input.price(),
-                                actorUuid,
-                                actorName
-                        );
+                SellPriceChangeResult result = adminService.setPrice(
+                        material,
+                        input.price(),
+                        actorUuid,
+                        actorName
+                );
 
                 if (!result.isChanged()) {
                     failed++;
