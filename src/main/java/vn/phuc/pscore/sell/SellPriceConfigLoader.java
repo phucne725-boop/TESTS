@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.sell;
 
 import org.bukkit.Material;
@@ -48,7 +49,7 @@ public final class SellPriceConfigLoader {
                             "prices",
                             "Missing prices section."
                     )),
-                    true
+                    false
             );
         }
 
@@ -144,4 +145,4 @@ public final class SellPriceConfigLoader {
                 false
         );
     }
-                           }
+}
