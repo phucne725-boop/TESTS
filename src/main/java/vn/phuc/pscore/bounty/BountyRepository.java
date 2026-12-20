@@ -167,6 +167,78 @@ public final class BountyRepository {
         return current;
     }
 
+    void addContribution(
+            Connection connection,
+            UUID transactionId,
+            UUID targetId,
+            UUID contributorId,
+            String contributorName,
+            long amount,
+            long timestamp
+    ) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO bounty_contributions (
+                    transaction_id, target_uuid, contributor_uuid,
+                    contributor_name, amount, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?)
+                """)) {
+            statement.setString(1, transactionId.toString());
+            statement.setString(2, targetId.toString());
+            statement.setString(3, contributorId.toString());
+            statement.setString(4, contributorName);
+            statement.setLong(5, amount);
+            statement.setLong(6, timestamp);
+            statement.executeUpdate();
+        }
+    }
+
+    List<Contribution> activeContributions(
+            Connection connection,
+            UUID targetId
+    ) throws SQLException {
+        List<Contribution> contributions = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT transaction_id, contributor_uuid, contributor_name,
+                       amount, created_at
+                FROM bounty_contributions
+                WHERE target_uuid = ? AND status = 'ACTIVE'
+                ORDER BY created_at ASC, transaction_id ASC
+                """)) {
+            statement.setString(1, targetId.toString());
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    contributions.add(new Contribution(
+                            UUID.fromString(result.getString("transaction_id")),
+                            UUID.fromString(result.getString("contributor_uuid")),
+                            result.getString("contributor_name"),
+                            result.getLong("amount"),
+                            result.getLong("created_at")
+                    ));
+                }
+            }
+        }
+        return List.copyOf(contributions);
+    }
+
+    void markActiveContributions(
+            Connection connection,
+            UUID targetId,
+            String status
+    ) throws SQLException {
+        if (!status.equals("CLAIMED") && !status.equals("REFUNDED")) {
+            throw new IllegalArgumentException("Invalid bounty contribution status.");
+        }
+        try (PreparedStatement statement = connection.prepareStatement("""
+                UPDATE bounty_contributions
+                SET status = ?
+                WHERE target_uuid = ? AND status = 'ACTIVE'
+                """)) {
+            statement.setString(1, status);
+            statement.setString(2, targetId.toString());
+            statement.executeUpdate();
+        }
+    }
+
     public List<BountyEntry> top(int limit) {
         if (limit < 1 || limit > 100) {
             throw new IllegalArgumentException(
@@ -228,4 +300,13 @@ public final class BountyRepository {
             long updatedAt
     ) {
     }
-        }
+
+    public record Contribution(
+            UUID transactionId,
+            UUID contributorId,
+            String contributorName,
+            long amount,
+            long createdAt
+    ) {
+    }
+}
