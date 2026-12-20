@@ -104,8 +104,12 @@ public final class TeamFeatureModule
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command,
-                             String label, String[] args) {
+    public boolean onCommand(
+            CommandSender sender,
+            Command command,
+            String label,
+            String[] args
+    ) {
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
             return true;
@@ -124,26 +128,34 @@ public final class TeamFeatureModule
         switch (subcommand) {
             case "create" -> createTeam(player, args);
             case "invite" -> invitePlayer(player, args);
+            case "accept" -> acceptPendingInvite(player);
+            case "deny", "decline" -> declinePendingInvite(player);
             case "chest" -> openTeamChest(player);
             case "tphere", "tpahere" -> inviteTeamToIssuer(player);
             default -> player.sendMessage(
                     "§eDùng: /team, /team create <tên>, /team invite <người chơi>, "
-                            + "/team chest, /team tphere, /team tpahere"
+                            + "/team accept, /team deny, /team chest, /team tphere, /team tpahere"
             );
         }
         return true;
     }
 
     @Override
-    public List<String> onTabComplete(CommandSender sender, Command command,
-                                      String alias, String[] args) {
+    public List<String> onTabComplete(
+            CommandSender sender,
+            Command command,
+            String alias,
+            String[] args
+    ) {
         if (command.getName().equalsIgnoreCase("teamchat")) {
             return List.of();
         }
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            return List.of("create", "invite", "chest", "tphere", "tpahere")
-                    .stream().filter(value -> value.startsWith(prefix)).toList();
+            return List.of(
+                    "create", "invite", "accept", "deny",
+                    "chest", "tphere", "tpahere"
+            ).stream().filter(value -> value.startsWith(prefix)).toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("invite")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
@@ -164,26 +176,41 @@ public final class TeamFeatureModule
             return;
         }
         if (args.length != 2 || !TEAM_NAME.matcher(args[1]).matches()) {
-            player.sendMessage("§eTên Team dài 1–15 ký tự, chỉ gồm chữ, số, _ và -.");
+            player.sendMessage(
+                    "§eTên Team dài 1–15 ký tự, chỉ gồm chữ, số, _ và -."
+            );
             return;
         }
-        if (repository.findByPlayer(cluster.key(), player.getUniqueId()).isPresent()) {
+        if (repository.findByPlayer(
+                cluster.key(),
+                player.getUniqueId()
+        ).isPresent()) {
             player.sendMessage("§cBạn đã có Team trong cụm này.");
             return;
         }
         try {
             TeamRepository.Team team = repository.create(
-                    cluster.key(), args[1], "AQUA", player.getUniqueId(), player.getName()
+                    cluster.key(),
+                    args[1],
+                    "AQUA",
+                    player.getUniqueId(),
+                    player.getName()
             );
             refreshDisplay(player);
-            player.sendMessage("§aĐã tạo Team §b" + team.name() + "§a trong "
-                    + cluster.displayName() + ".");
+            player.sendMessage(
+                    "§aĐã tạo Team §b" + team.name()
+                            + "§a trong " + cluster.displayName() + "."
+            );
             plugin.getSoundService().play(player, SoundCue.SUCCESS);
             openMain(player);
         } catch (RuntimeException exception) {
-            player.sendMessage("§cTên Team đã được sử dụng trong cụm này hoặc không thể tạo.");
-            plugin.getLogger().warning("Could not create team for " + player.getName()
-                    + ": " + exception.getMessage());
+            player.sendMessage(
+                    "§cTên Team đã được sử dụng trong cụm này hoặc không thể tạo."
+            );
+            plugin.getLogger().warning(
+                    "Could not create team for " + player.getName()
+                            + ": " + exception.getMessage()
+            );
         }
     }
 
@@ -197,7 +224,8 @@ public final class TeamFeatureModule
             return;
         }
         TeamRepository.Team team = repository.findByPlayer(
-                cluster.key(), inviter.getUniqueId()
+                cluster.key(),
+                inviter.getUniqueId()
         ).orElse(null);
         if (team == null) {
             inviter.sendMessage("§cBạn chưa có Team trong cụm này.");
@@ -212,19 +240,29 @@ public final class TeamFeatureModule
             inviter.sendMessage("§cNgười chơi phải đang ở cùng cụm với bạn.");
             return;
         }
-        if (repository.findByPlayer(cluster.key(), target.getUniqueId()).isPresent()) {
+        if (repository.findByPlayer(
+                cluster.key(),
+                target.getUniqueId()
+        ).isPresent()) {
             inviter.sendMessage("§cNgười chơi này đã có Team trong cụm.");
             return;
         }
 
         pendingInvites.put(target.getUniqueId(), new Invite(
-                cluster.key(), team.teamId(), inviter.getUniqueId(),
-                inviter.getName(), System.currentTimeMillis() + INVITE_LIFETIME_MILLIS
+                cluster.key(),
+                team.teamId(),
+                inviter.getUniqueId(),
+                inviter.getName(),
+                System.currentTimeMillis() + INVITE_LIFETIME_MILLIS
         ));
-        inviter.sendMessage("§aĐã gửi lời mời Team §b" + team.name()
-                + " §acho §f" + target.getName() + "§a.");
-        target.sendMessage("§eBạn được mời vào Team §b" + team.name()
-                + " §ebởi §f" + inviter.getName() + "§e.");
+        inviter.sendMessage(
+                "§aĐã gửi lời mời Team §b" + team.name()
+                        + " §acho §f" + target.getName() + "§a."
+        );
+        target.sendMessage(
+                "§eBạn được mời vào Team §b" + team.name()
+                        + " §ebởi §f" + inviter.getName() + "§e."
+        );
         openInvite(target, team, inviter.getName());
         plugin.getSoundService().play(target, SoundCue.TELEPORT_REQUEST);
     }
@@ -235,7 +273,8 @@ public final class TeamFeatureModule
             return;
         }
         TeamRepository.Team team = repository.findByPlayer(
-                cluster.key(), issuer.getUniqueId()
+                cluster.key(),
+                issuer.getUniqueId()
         ).orElse(null);
         if (team == null) {
             issuer.sendMessage("§cBạn chưa có Team trong cụm này.");
@@ -244,7 +283,9 @@ public final class TeamFeatureModule
 
         List<Player> targets = new ArrayList<>();
         for (TeamRepository.Member member : repository.listMembers(
-                cluster.key(), team.teamId())) {
+                cluster.key(),
+                team.teamId()
+        )) {
             if (member.playerId().equals(issuer.getUniqueId())) {
                 continue;
             }
@@ -255,13 +296,17 @@ public final class TeamFeatureModule
             }
         }
         if (targets.isEmpty()) {
-            issuer.sendMessage("§eKhông có thành viên nào khác đang trực tuyến trong cụm.");
+            issuer.sendMessage(
+                    "§eKhông có thành viên nào khác đang trực tuyến trong cụm."
+            );
             return;
         }
         int sent = teleportRequests.sendTeamHereRequests(issuer, targets);
-        issuer.sendMessage("§aĐã gửi " + sent + "/" + targets.size()
-                + " lời mời để thành viên dịch chuyển đến vị trí của bạn."
-                + " §7Mỗi người phải tự dùng /tpaccept.");
+        issuer.sendMessage(
+                "§aĐã gửi " + sent + "/" + targets.size()
+                        + " lời mời để thành viên dịch chuyển đến vị trí của bạn."
+                        + " §7Mỗi người phải tự dùng /tpaccept."
+        );
     }
 
     private boolean teamChat(Player player, String[] args) {
@@ -274,7 +319,8 @@ public final class TeamFeatureModule
             return true;
         }
         TeamRepository.Team team = repository.findByPlayer(
-                cluster.key(), player.getUniqueId()
+                cluster.key(),
+                player.getUniqueId()
         ).orElse(null);
         if (team == null) {
             player.sendMessage("§cBạn chưa có Team trong cụm này.");
@@ -282,11 +328,15 @@ public final class TeamFeatureModule
         }
         String message = String.join(" ", args).trim();
         if (message.isEmpty() || message.length() > 256) {
-            player.sendMessage("§cTin nhắn Team phải từ 1 đến 256 ký tự.");
+            player.sendMessage(
+                    "§cTin nhắn Team phải từ 1 đến 256 ký tự."
+            );
             return true;
         }
         TeamRepository.Member member = repository.findMember(
-                cluster.key(), team.teamId(), player.getUniqueId()
+                cluster.key(),
+                team.teamId(),
+                player.getUniqueId()
         ).orElse(null);
         String roleLabel = roles.getRole(player)
                 .map(role -> "§8[" + roles.formatRole(role) + ChatColor.RESET + "§8]")
@@ -297,7 +347,9 @@ public final class TeamFeatureModule
 
         int recipients = 0;
         for (TeamRepository.Member teamMember : repository.listMembers(
-                cluster.key(), team.teamId())) {
+                cluster.key(),
+                team.teamId()
+        )) {
             Player online = Bukkit.getPlayer(teamMember.playerId());
             if (online != null && online.isOnline()
                     && clusters.getCluster(online).orElse(null) == cluster) {
@@ -317,7 +369,8 @@ public final class TeamFeatureModule
             return;
         }
         TeamRepository.Team team = repository.findByPlayer(
-                cluster.key(), player.getUniqueId()
+                cluster.key(),
+                player.getUniqueId()
         ).orElse(null);
         if (team == null) {
             player.sendMessage("§cBạn chưa có Team trong cụm này.");
@@ -328,7 +381,9 @@ public final class TeamFeatureModule
         Inventory inventory = sharedChests.computeIfAbsent(key, ignored -> {
             TeamChestHolder holder = new TeamChestHolder(key);
             Inventory created = Bukkit.createInventory(
-                    holder, 54, "§8Rương Team: §b" + team.name()
+                    holder,
+                    54,
+                    "§8Rương Team: §b" + team.name()
             );
             holder.bind(created);
             loadChest(created, key);
@@ -341,7 +396,8 @@ public final class TeamFeatureModule
     private void loadChest(Inventory inventory, ChestKey key) {
         repository.loadChest(key.clusterId(), key.teamId()).ifPresent(bytes -> {
             try (BukkitObjectInputStream input = new BukkitObjectInputStream(
-                    new ByteArrayInputStream(bytes))) {
+                    new ByteArrayInputStream(bytes)
+            )) {
                 int size = input.readInt();
                 if (size != 54) {
                     throw new IOException("Unexpected team chest size: " + size);
@@ -355,8 +411,10 @@ public final class TeamFeatureModule
                 }
                 inventory.setContents(contents);
             } catch (IOException | ClassNotFoundException | RuntimeException exception) {
-                plugin.getLogger().warning("Could not decode team chest "
-                        + key.teamId() + ": " + exception.getMessage());
+                plugin.getLogger().warning(
+                        "Could not decode team chest "
+                                + key.teamId() + ": " + exception.getMessage()
+                );
             }
         });
     }
@@ -372,8 +430,10 @@ public final class TeamFeatureModule
             output.flush();
             repository.saveChest(key.clusterId(), key.teamId(), bytes.toByteArray());
         } catch (IOException | RuntimeException exception) {
-            plugin.getLogger().warning("Could not save team chest "
-                    + key.teamId() + ": " + exception.getMessage());
+            plugin.getLogger().warning(
+                    "Could not save team chest "
+                            + key.teamId() + ": " + exception.getMessage()
+            );
         }
     }
 
@@ -391,25 +451,42 @@ public final class TeamFeatureModule
             return;
         }
         TeamRepository.Team team = repository.findByPlayer(
-                cluster.key(), player.getUniqueId()
+                cluster.key(),
+                player.getUniqueId()
         ).orElse(null);
         if (team == null) {
             TeamMenuHolder holder = new TeamMenuHolder(
-                    player.getUniqueId(), Screen.NO_TEAM, cluster.key(), null, null
+                    player.getUniqueId(),
+                    Screen.NO_TEAM,
+                    cluster.key(),
+                    null,
+                    null
             );
-            Inventory inventory = Bukkit.createInventory(holder, 27, "§8PS-Smp » Team");
+            Inventory inventory = Bukkit.createInventory(
+                    holder,
+                    27,
+                    "§8PS-Smp » Team"
+            );
             holder.bind(inventory);
-            inventory.setItem(11, item(Material.NAME_TAG, "§eTạo Team",
+            inventory.setItem(11, item(
+                    Material.NAME_TAG,
+                    "§eTạo Team",
                     "§7Dùng §f/team create <tên>",
-                    "§7Tên tối đa 15 ký tự."));
+                    "§7Tên tối đa 15 ký tự."
+            ));
             Invite invite = pendingInvites.get(player.getUniqueId());
             if (invite != null && invite.expiresAt() > System.currentTimeMillis()) {
                 TeamRepository.Team invitedTeam = repository.findById(
-                        invite.clusterId(), invite.teamId()).orElse(null);
+                        invite.clusterId(),
+                        invite.teamId()
+                ).orElse(null);
                 if (invitedTeam != null) {
-                    inventory.setItem(15, item(Material.WRITABLE_BOOK,
-                            "§aCó lời mời Team", "§7Nhấn để xem lời mời từ "
-                                    + invite.inviterName() + "."));
+                    inventory.setItem(15, item(
+                            Material.WRITABLE_BOOK,
+                            "§aCó lời mời Team",
+                            "§7Nhấn để xem lời mời từ "
+                                    + invite.inviterName() + "."
+                    ));
                     holder.action(15, ClickAction.OPEN_INVITE);
                 }
             }
@@ -420,31 +497,57 @@ public final class TeamFeatureModule
         }
 
         TeamMenuHolder holder = new TeamMenuHolder(
-                player.getUniqueId(), Screen.MAIN, cluster.key(), team.teamId(), null
+                player.getUniqueId(),
+                Screen.MAIN,
+                cluster.key(),
+                team.teamId(),
+                null
         );
-        Inventory inventory = Bukkit.createInventory(holder, 45,
-                "§8Team » §b" + team.name());
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                45,
+                "§8Team » §b" + team.name()
+        );
         holder.bind(inventory);
-        inventory.setItem(10, item(Material.BEACON,
+        inventory.setItem(10, item(
+                Material.BEACON,
                 color(team.color()) + team.name(),
                 "§7Cụm: §f" + cluster.displayName(),
                 "§7Mã màu: §f" + team.color(),
                 "§7Thành viên: §f" + repository.listMembers(
-                        cluster.key(), team.teamId()).size()));
-        inventory.setItem(12, item(Material.PLAYER_HEAD, "§bThành viên",
-                "§7Xem danh sách và quyền thành viên."));
+                        cluster.key(),
+                        team.teamId()
+                ).size()
+        ));
+        inventory.setItem(12, item(
+                Material.PLAYER_HEAD,
+                "§bThành viên",
+                "§7Xem danh sách và quyền thành viên."
+        ));
         holder.action(12, ClickAction.OPEN_MEMBERS);
-        inventory.setItem(14, item(Material.NAME_TAG, "§eĐổi tên Team",
-                "§7Tên dài tối đa 15 ký tự."));
+        inventory.setItem(14, item(
+                Material.NAME_TAG,
+                "§eĐổi tên Team",
+                "§7Tên dài tối đa 15 ký tự."
+        ));
         holder.action(14, ClickAction.RENAME);
-        inventory.setItem(16, item(Material.WHITE_DYE, "§dĐổi màu Team",
-                "§7Chọn màu hiển thị của Team."));
+        inventory.setItem(16, item(
+                Material.WHITE_DYE,
+                "§dĐổi màu Team",
+                "§7Chọn màu hiển thị của Team."
+        ));
         holder.action(16, ClickAction.OPEN_COLORS);
-        inventory.setItem(28, item(Material.CHEST, "§6Rương Team",
-                "§7Rương chung 54 ô, dùng chung trong cụm này."));
+        inventory.setItem(28, item(
+                Material.CHEST,
+                "§6Rương Team",
+                "§7Rương chung 54 ô, dùng chung trong cụm này."
+        ));
         holder.action(28, ClickAction.OPEN_CHEST);
-        inventory.setItem(30, item(Material.OAK_DOOR, "§cRời Team",
-                "§7Xác nhận trước khi rời Team."));
+        inventory.setItem(30, item(
+                Material.OAK_DOOR,
+                "§cRời Team",
+                "§7Xác nhận trước khi rời Team."
+        ));
         holder.action(30, ClickAction.CONFIRM_LEAVE);
         inventory.setItem(40, item(Material.BARRIER, "§cĐóng"));
         player.openInventory(inventory);
@@ -453,34 +556,61 @@ public final class TeamFeatureModule
 
     private void openInvite(Player player, TeamRepository.Team team, String inviter) {
         TeamMenuHolder holder = new TeamMenuHolder(
-                player.getUniqueId(), Screen.INVITE, team.clusterId(), team.teamId(), null
+                player.getUniqueId(),
+                Screen.INVITE,
+                team.clusterId(),
+                team.teamId(),
+                null
         );
-        Inventory inventory = Bukkit.createInventory(holder, 27,
-                "§8Lời mời Team » §b" + team.name());
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                27,
+                "§8Lời mời Team » §b" + team.name()
+        );
         holder.bind(inventory);
-        inventory.setItem(11, item(Material.LIME_WOOL, "§aChấp nhận lời mời",
-                "§7Tham gia Team §f" + team.name(), "§7Người mời: §f" + inviter));
+        inventory.setItem(11, item(
+                Material.LIME_WOOL,
+                "§aChấp nhận lời mời",
+                "§7Tham gia Team §f" + team.name(),
+                "§7Người mời: §f" + inviter
+        ));
         holder.action(11, ClickAction.ACCEPT_INVITE);
-        inventory.setItem(15, item(Material.RED_WOOL, "§cTừ chối lời mời"));
+        inventory.setItem(15, item(
+                Material.RED_WOOL,
+                "§cTừ chối lời mời"
+        ));
         holder.action(15, ClickAction.DECLINE_INVITE);
         player.openInventory(inventory);
     }
 
     private void openMembers(Player player, TeamRepository.Team team, int page) {
         List<TeamRepository.Member> members = repository.listMembers(
-                team.clusterId(), team.teamId());
-        int pages = Math.max(1, (members.size() + MEMBER_PAGE_SIZE - 1)
-                / MEMBER_PAGE_SIZE);
+                team.clusterId(),
+                team.teamId()
+        );
+        int pages = Math.max(
+                1,
+                (members.size() + MEMBER_PAGE_SIZE - 1) / MEMBER_PAGE_SIZE
+        );
         int safePage = Math.max(0, Math.min(page, pages - 1));
         TeamMenuHolder holder = new TeamMenuHolder(
-                player.getUniqueId(), Screen.MEMBERS, team.clusterId(),
-                team.teamId(), null);
+                player.getUniqueId(),
+                Screen.MEMBERS,
+                team.clusterId(),
+                team.teamId(),
+                null
+        );
         holder.page(safePage);
-        Inventory inventory = Bukkit.createInventory(holder, 54,
-                "§8Thành viên Team §7(" + (safePage + 1) + "/" + pages + ")");
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                54,
+                "§8Thành viên Team §7(" + (safePage + 1) + "/" + pages + ")"
+        );
         holder.bind(inventory);
         int start = safePage * MEMBER_PAGE_SIZE;
-        for (int index = start; index < Math.min(members.size(), start + MEMBER_PAGE_SIZE); index++) {
+        for (int index = start;
+             index < Math.min(members.size(), start + MEMBER_PAGE_SIZE);
+             index++) {
             TeamRepository.Member member = members.get(index);
             int slot = index - start;
             inventory.setItem(slot, memberHead(member));
@@ -495,41 +625,76 @@ public final class TeamFeatureModule
         player.openInventory(inventory);
     }
 
-    private void openMemberDetails(Player player, TeamRepository.Team team, UUID targetId) {
+    private void openMemberDetails(
+            Player player,
+            TeamRepository.Team team,
+            UUID targetId
+    ) {
         TeamRepository.Member target = repository.findMember(
-                team.clusterId(), team.teamId(), targetId).orElse(null);
+                team.clusterId(),
+                team.teamId(),
+                targetId
+        ).orElse(null);
         if (target == null) {
             player.sendMessage("§cThành viên này không còn trong Team.");
             openMembers(player, team, 0);
             return;
         }
         TeamMenuHolder holder = new TeamMenuHolder(
-                player.getUniqueId(), Screen.MEMBER_DETAILS, team.clusterId(),
-                team.teamId(), targetId);
-        Inventory inventory = Bukkit.createInventory(holder, 27,
-                "§8Thành viên » §f" + target.playerName());
+                player.getUniqueId(),
+                Screen.MEMBER_DETAILS,
+                team.clusterId(),
+                team.teamId(),
+                targetId
+        );
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                27,
+                "§8Thành viên » §f" + target.playerName()
+        );
         holder.bind(inventory);
         inventory.setItem(4, memberHead(target));
         if (target.role() != TeamRepository.MemberRole.OWNER
                 && player.getUniqueId().equals(team.ownerId())) {
-            inventory.setItem(11, item(Material.BARRIER, "§cKick thành viên"));
+            inventory.setItem(11, item(
+                    Material.BARRIER,
+                    "§cKick thành viên"
+            ));
             holder.action(11, ClickAction.CONFIRM_KICK);
             if (target.role() == TeamRepository.MemberRole.MEMBER) {
-                inventory.setItem(13, item(Material.GOLD_INGOT, "§6Thăng chức Deputy"));
+                inventory.setItem(13, item(
+                        Material.GOLD_INGOT,
+                        "§6Thăng chức Deputy"
+                ));
                 holder.action(13, ClickAction.CONFIRM_PROMOTE);
             }
-            inventory.setItem(15, item(Material.NETHER_STAR, "§dChuyển quyền Owner"));
+            inventory.setItem(15, item(
+                    Material.NETHER_STAR,
+                    "§dChuyển quyền Owner"
+            ));
             holder.action(15, ClickAction.CONFIRM_TRANSFER);
         }
-        inventory.setItem(22, item(Material.ARROW, "§eQuay lại danh sách"));
+        inventory.setItem(22, item(
+                Material.ARROW,
+                "§eQuay lại danh sách"
+        ));
         holder.action(22, ClickAction.BACK_MEMBERS);
         player.openInventory(inventory);
     }
 
     private void openColors(Player player, TeamRepository.Team team) {
         TeamMenuHolder holder = new TeamMenuHolder(
-                player.getUniqueId(), Screen.COLORS, team.clusterId(), team.teamId(), null);
-        Inventory inventory = Bukkit.createInventory(holder, 27, "§8Chọn màu Team");
+                player.getUniqueId(),
+                Screen.COLORS,
+                team.clusterId(),
+                team.teamId(),
+                null
+        );
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                27,
+                "§8Chọn màu Team"
+        );
         holder.bind(inventory);
         Material[] dyes = {
                 Material.LIGHT_BLUE_DYE, Material.LIME_DYE, Material.ORANGE_DYE,
@@ -539,8 +704,11 @@ public final class TeamFeatureModule
         };
         for (int i = 0; i < TEAM_COLORS.length; i++) {
             int slot = 10 + i;
-            inventory.setItem(slot, item(dyes[i], color(TEAM_COLORS[i])
-                    + TEAM_COLORS[i], "§eNhấn để chọn màu."));
+            inventory.setItem(slot, item(
+                    dyes[i],
+                    color(TEAM_COLORS[i]) + TEAM_COLORS[i],
+                    "§eNhấn để chọn màu."
+            ));
             holder.color(slot, TEAM_COLORS[i]);
         }
         inventory.setItem(22, item(Material.ARROW, "§eQuay lại"));
@@ -548,13 +716,25 @@ public final class TeamFeatureModule
         player.openInventory(inventory);
     }
 
-    private void openConfirm(Player player, TeamRepository.Team team,
-                             UUID targetId, ClickAction action) {
+    private void openConfirm(
+            Player player,
+            TeamRepository.Team team,
+            UUID targetId,
+            ClickAction action
+    ) {
         TeamMenuHolder holder = new TeamMenuHolder(
-                player.getUniqueId(), Screen.CONFIRM, team.clusterId(),
-                team.teamId(), targetId);
+                player.getUniqueId(),
+                Screen.CONFIRM,
+                team.clusterId(),
+                team.teamId(),
+                targetId
+        );
         holder.confirmAction(action);
-        Inventory inventory = Bukkit.createInventory(holder, 27, "§8Xác nhận thao tác Team");
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                27,
+                "§8Xác nhận thao tác Team"
+        );
         holder.bind(inventory);
         inventory.setItem(11, item(Material.LIME_WOOL, "§aXác nhận"));
         holder.action(11, ClickAction.CONFIRM_ACTION);
@@ -570,7 +750,9 @@ public final class TeamFeatureModule
                 Invite invite = pendingInvites.get(player.getUniqueId());
                 if (invite != null) {
                     TeamRepository.Team team = repository.findById(
-                            invite.clusterId(), invite.teamId()).orElse(null);
+                            invite.clusterId(),
+                            invite.teamId()
+                    ).orElse(null);
                     if (team != null) {
                         openInvite(player, team, invite.inviterName());
                     }
@@ -580,7 +762,9 @@ public final class TeamFeatureModule
         }
 
         TeamRepository.Team team = repository.findById(
-                holder.clusterId(), holder.teamId()).orElse(null);
+                holder.clusterId(),
+                holder.teamId()
+        ).orElse(null);
         if (team == null) {
             player.sendMessage("§cTeam không còn tồn tại.");
             player.closeInventory();
@@ -595,8 +779,19 @@ public final class TeamFeatureModule
 
         switch (holder.screen()) {
             case MAIN -> handleMainAction(player, team, action);
-            case MEMBERS -> handleMemberListAction(player, team, holder, slot, action);
-            case MEMBER_DETAILS -> handleMemberDetailsAction(player, team, holder, action);
+            case MEMBERS -> handleMemberListAction(
+                    player,
+                    team,
+                    holder,
+                    slot,
+                    action
+            );
+            case MEMBER_DETAILS -> handleMemberDetailsAction(
+                    player,
+                    team,
+                    holder,
+                    action
+            );
             case COLORS -> handleColorAction(player, team, holder, slot);
             case INVITE -> handleInviteAction(player, holder, action);
             case CONFIRM -> handleConfirmAction(player, team, holder, action);
@@ -604,7 +799,11 @@ public final class TeamFeatureModule
         }
     }
 
-    private void handleMainAction(Player player, TeamRepository.Team team, ClickAction action) {
+    private void handleMainAction(
+            Player player,
+            TeamRepository.Team team,
+            ClickAction action
+    ) {
         switch (action) {
             case OPEN_MEMBERS -> openMembers(player, team, 0);
             case RENAME -> {
@@ -613,9 +812,14 @@ public final class TeamFeatureModule
                     return;
                 }
                 pendingInputs.put(player.getUniqueId(), new ChatInput(
-                        team.clusterId(), team.teamId(), InputType.RENAME));
+                        team.clusterId(),
+                        team.teamId(),
+                        InputType.RENAME
+                ));
                 player.closeInventory();
-                player.sendMessage("§eNhập tên mới cho Team trong chat. Gõ §fcancel §eđể hủy.");
+                player.sendMessage(
+                        "§eNhập tên mới cho Team trong chat. Gõ §fcancel §eđể hủy."
+                );
             }
             case OPEN_COLORS -> {
                 if (!isOwner(player, team)) {
@@ -625,14 +829,23 @@ public final class TeamFeatureModule
                 openColors(player, team);
             }
             case OPEN_CHEST -> openTeamChest(player);
-            case CONFIRM_LEAVE -> openConfirm(player, team, player.getUniqueId(),
-                    ClickAction.CONFIRM_LEAVE);
+            case CONFIRM_LEAVE -> openConfirm(
+                    player,
+                    team,
+                    player.getUniqueId(),
+                    ClickAction.CONFIRM_LEAVE
+            );
             default -> { }
         }
     }
 
-    private void handleMemberListAction(Player player, TeamRepository.Team team,
-                                        TeamMenuHolder holder, int slot, ClickAction action) {
+    private void handleMemberListAction(
+            Player player,
+            TeamRepository.Team team,
+            TeamMenuHolder holder,
+            int slot,
+            ClickAction action
+    ) {
         if (holder.member(slot) != null) {
             openMemberDetails(player, team, holder.member(slot));
             return;
@@ -645,15 +858,21 @@ public final class TeamFeatureModule
         }
     }
 
-    private void handleMemberDetailsAction(Player player, TeamRepository.Team team,
-                                           TeamMenuHolder holder, ClickAction action) {
+    private void handleMemberDetailsAction(
+            Player player,
+            TeamRepository.Team team,
+            TeamMenuHolder holder,
+            ClickAction action
+    ) {
         if (action == ClickAction.BACK_MEMBERS) {
             openMembers(player, team, 0);
             return;
         }
         if (!isOwner(player, team) || holder.targetId() == null
                 || holder.targetId().equals(team.ownerId())) {
-            player.sendMessage("§cChỉ Owner mới có thể quản lý thành viên khác.");
+            player.sendMessage(
+                    "§cChỉ Owner mới có thể quản lý thành viên khác."
+            );
             return;
         }
         if (action == ClickAction.CONFIRM_KICK
@@ -663,8 +882,12 @@ public final class TeamFeatureModule
         }
     }
 
-    private void handleColorAction(Player player, TeamRepository.Team team,
-                                   TeamMenuHolder holder, int slot) {
+    private void handleColorAction(
+            Player player,
+            TeamRepository.Team team,
+            TeamMenuHolder holder,
+            int slot
+    ) {
         String selected = holder.color(slot);
         if (selected == null) {
             if (holder.action(slot) == ClickAction.BACK_MAIN) {
@@ -677,63 +900,153 @@ public final class TeamFeatureModule
             return;
         }
         repository.changeColor(team.clusterId(), team.teamId(), selected);
-        player.sendMessage("§aĐã đổi màu Team thành " + color(selected) + selected + "§a.");
+        player.sendMessage(
+                "§aĐã đổi màu Team thành " + color(selected) + selected + "§a."
+        );
         refreshTeamDisplay(team);
         openMain(player);
     }
 
-    private void handleInviteAction(Player player, TeamMenuHolder holder, ClickAction action) {
+    private void handleInviteAction(
+            Player player,
+            TeamMenuHolder holder,
+            ClickAction action
+    ) {
         Invite invite = pendingInvites.get(player.getUniqueId());
         if (invite == null || invite.expiresAt() <= System.currentTimeMillis()
                 || !invite.teamId().equals(holder.teamId())
                 || !invite.clusterId().equals(holder.clusterId())) {
             pendingInvites.remove(player.getUniqueId());
-            player.sendMessage("§cLời mời Team đã hết hạn hoặc không còn hợp lệ.");
+            player.sendMessage(
+                    "§cLời mời Team đã hết hạn hoặc không còn hợp lệ."
+            );
             openMain(player);
             return;
         }
         if (action == ClickAction.ACCEPT_INVITE) {
-            ClusterId current = clusters.getCluster(player).orElse(null);
-            if (current == null || !current.key().equals(invite.clusterId())) {
-                player.sendMessage("§cBạn phải ở đúng cụm để chấp nhận lời mời.");
-                return;
-            }
-            if (repository.findByPlayer(invite.clusterId(), player.getUniqueId()).isPresent()) {
-                player.sendMessage("§cBạn đã có Team trong cụm này.");
-                pendingInvites.remove(player.getUniqueId());
-                openMain(player);
-                return;
-            }
-            if (!repository.addMember(invite.clusterId(), invite.teamId(),
-                    player.getUniqueId(), player.getName())) {
-                player.sendMessage("§cBạn đã gia nhập Team khác hoặc lời mời không còn hợp lệ.");
-                pendingInvites.remove(player.getUniqueId());
-                openMain(player);
-                return;
-            }
-            pendingInvites.remove(player.getUniqueId());
-            TeamRepository.Team team = repository.findById(
-                    invite.clusterId(), invite.teamId()).orElse(null);
-            if (team != null) {
-                Player inviter = Bukkit.getPlayer(invite.inviterId());
-                if (inviter != null) {
-                    inviter.sendMessage("§a" + player.getName()
-                            + " đã tham gia Team §b" + team.name() + "§a.");
-                }
-                refreshDisplay(player);
-                refreshTeamDisplay(team);
-                player.sendMessage("§aBạn đã tham gia Team §b" + team.name() + "§a.");
-            }
-            openMain(player);
+            acceptInvite(player, invite);
         } else if (action == ClickAction.DECLINE_INVITE) {
-            pendingInvites.remove(player.getUniqueId());
-            player.sendMessage("§eBạn đã từ chối lời mời Team.");
-            openMain(player);
+            declineInvite(player, invite);
         }
     }
 
-    private void handleConfirmAction(Player player, TeamRepository.Team team,
-                                     TeamMenuHolder holder, ClickAction action) {
+    private void acceptPendingInvite(Player player) {
+        Invite invite = pendingInvites.get(player.getUniqueId());
+        if (invite == null) {
+            player.sendMessage("§cBạn hiện không có lời mời Team đang chờ.");
+            return;
+        }
+        acceptInvite(player, invite);
+    }
+
+    private void acceptInvite(Player player, Invite invite) {
+        UUID playerId = player.getUniqueId();
+        if (!invite.equals(pendingInvites.get(playerId))
+                || invite.expiresAt() <= System.currentTimeMillis()) {
+            pendingInvites.remove(playerId);
+            player.sendMessage(
+                    "§cLời mời Team đã hết hạn hoặc không còn hợp lệ."
+            );
+            openMain(player);
+            return;
+        }
+
+        ClusterId current = clusters.getCluster(player).orElse(null);
+        if (current == null || !current.key().equals(invite.clusterId())) {
+            player.sendMessage(
+                    "§cBạn phải ở đúng cụm để chấp nhận lời mời Team."
+            );
+            return;
+        }
+
+        TeamRepository.Team team = repository.findById(
+                invite.clusterId(),
+                invite.teamId()
+        ).orElse(null);
+        if (team == null) {
+            pendingInvites.remove(playerId);
+            player.sendMessage("§cTeam mời bạn không còn tồn tại.");
+            openMain(player);
+            return;
+        }
+        if (repository.findByPlayer(
+                invite.clusterId(),
+                playerId
+        ).isPresent()) {
+            pendingInvites.remove(playerId);
+            player.sendMessage("§cBạn đã có Team trong cụm này.");
+            openMain(player);
+            return;
+        }
+        if (!repository.addMember(
+                invite.clusterId(),
+                invite.teamId(),
+                playerId,
+                player.getName()
+        )) {
+            pendingInvites.remove(playerId);
+            player.sendMessage(
+                    "§cBạn đã gia nhập Team khác hoặc lời mời không còn hợp lệ."
+            );
+            openMain(player);
+            return;
+        }
+
+        pendingInvites.remove(playerId, invite);
+        Player inviter = Bukkit.getPlayer(invite.inviterId());
+        if (inviter != null && inviter.isOnline()) {
+            inviter.sendMessage(
+                    "§a" + player.getName()
+                            + " đã tham gia Team §b" + team.name() + "§a."
+            );
+        }
+        refreshDisplay(player);
+        refreshTeamDisplay(team);
+        player.sendMessage(
+                "§aBạn đã tham gia Team §b" + team.name() + "§a."
+        );
+        plugin.getSoundService().play(player, SoundCue.SUCCESS);
+        openMain(player);
+    }
+
+    private void declinePendingInvite(Player player) {
+        Invite invite = pendingInvites.get(player.getUniqueId());
+        if (invite == null) {
+            player.sendMessage("§cBạn hiện không có lời mời Team đang chờ.");
+            return;
+        }
+        declineInvite(player, invite);
+    }
+
+    private void declineInvite(Player player, Invite invite) {
+        UUID playerId = player.getUniqueId();
+        if (!invite.equals(pendingInvites.get(playerId))
+                || invite.expiresAt() <= System.currentTimeMillis()) {
+            pendingInvites.remove(playerId);
+            player.sendMessage(
+                    "§cLời mời Team đã hết hạn hoặc không còn hợp lệ."
+            );
+            openMain(player);
+            return;
+        }
+        pendingInvites.remove(playerId, invite);
+        player.sendMessage("§eBạn đã từ chối lời mời Team.");
+        Player inviter = Bukkit.getPlayer(invite.inviterId());
+        if (inviter != null && inviter.isOnline()) {
+            inviter.sendMessage(
+                    "§e" + player.getName() + " đã từ chối lời mời Team."
+            );
+        }
+        plugin.getSoundService().play(player, SoundCue.FAILURE);
+        openMain(player);
+    }
+
+    private void handleConfirmAction(
+            Player player,
+            TeamRepository.Team team,
+            TeamMenuHolder holder,
+            ClickAction action
+    ) {
         if (action != ClickAction.CONFIRM_ACTION) {
             if (holder.confirmAction() == ClickAction.CONFIRM_LEAVE) {
                 openMain(player);
@@ -746,14 +1059,23 @@ public final class TeamFeatureModule
         switch (holder.confirmAction()) {
             case CONFIRM_LEAVE -> leaveTeam(player, team);
             case CONFIRM_KICK -> {
-                if (!isOwner(player, team) || targetId == null || targetId.equals(team.ownerId())) {
-                    player.sendMessage("§cKhông đủ quyền thực hiện thao tác này.");
+                if (!isOwner(player, team) || targetId == null
+                        || targetId.equals(team.ownerId())) {
+                    player.sendMessage(
+                            "§cKhông đủ quyền thực hiện thao tác này."
+                    );
                     return;
                 }
-                repository.removeMember(team.clusterId(), team.teamId(), targetId);
+                repository.removeMember(
+                        team.clusterId(),
+                        team.teamId(),
+                        targetId
+                );
                 Player target = Bukkit.getPlayer(targetId);
                 if (target != null) {
-                    target.sendMessage("§cBạn đã bị Owner loại khỏi Team " + team.name() + ".");
+                    target.sendMessage(
+                            "§cBạn đã bị Owner loại khỏi Team " + team.name() + "."
+                    );
                     refreshDisplay(target);
                 }
                 player.sendMessage("§aĐã loại thành viên khỏi Team.");
@@ -762,25 +1084,39 @@ public final class TeamFeatureModule
             }
             case CONFIRM_PROMOTE -> {
                 if (!isOwner(player, team) || targetId == null) {
-                    player.sendMessage("§cKhông đủ quyền thực hiện thao tác này.");
+                    player.sendMessage(
+                            "§cKhông đủ quyền thực hiện thao tác này."
+                    );
                     return;
                 }
-                repository.promoteDeputy(team.clusterId(), team.teamId(), targetId);
+                repository.promoteDeputy(
+                        team.clusterId(),
+                        team.teamId(),
+                        targetId
+                );
                 player.sendMessage("§aĐã thăng chức thành Deputy.");
                 refreshTeamDisplay(team);
                 openMembers(player, team, 0);
             }
             case CONFIRM_TRANSFER -> {
                 if (!isOwner(player, team) || targetId == null) {
-                    player.sendMessage("§cKhông đủ quyền thực hiện thao tác này.");
+                    player.sendMessage(
+                            "§cKhông đủ quyền thực hiện thao tác này."
+                    );
                     return;
                 }
-                repository.transferOwner(team.clusterId(), team.teamId(),
-                        player.getUniqueId(), targetId);
+                repository.transferOwner(
+                        team.clusterId(),
+                        team.teamId(),
+                        player.getUniqueId(),
+                        targetId
+                );
                 player.sendMessage("§aĐã chuyển quyền Owner thành công.");
                 Player newOwner = Bukkit.getPlayer(targetId);
                 if (newOwner != null) {
-                    newOwner.sendMessage("§aBạn đã trở thành Owner của Team " + team.name() + ".");
+                    newOwner.sendMessage(
+                            "§aBạn đã trở thành Owner của Team " + team.name() + "."
+                    );
                 }
                 refreshTeamDisplay(team);
                 openMain(player);
@@ -791,25 +1127,38 @@ public final class TeamFeatureModule
 
     private void leaveTeam(Player player, TeamRepository.Team team) {
         TeamRepository.Member member = repository.findMember(
-                team.clusterId(), team.teamId(), player.getUniqueId()).orElse(null);
+                team.clusterId(),
+                team.teamId(),
+                player.getUniqueId()
+        ).orElse(null);
         if (member == null) {
             player.sendMessage("§cBạn không còn là thành viên Team này.");
             openMain(player);
             return;
         }
         List<TeamRepository.Member> members = repository.listMembers(
-                team.clusterId(), team.teamId());
+                team.clusterId(),
+                team.teamId()
+        );
         if (member.role() == TeamRepository.MemberRole.OWNER && members.size() > 1) {
-            player.sendMessage("§cBạn phải chuyển quyền Owner cho người khác trước khi rời Team.");
+            player.sendMessage(
+                    "§cBạn phải chuyển quyền Owner cho người khác trước khi rời Team."
+            );
             openMembers(player, team, 0);
             return;
         }
         if (members.size() == 1) {
             repository.deleteTeam(team.clusterId(), team.teamId());
             sharedChests.remove(new ChestKey(team.clusterId(), team.teamId()));
-            player.sendMessage("§eTeam đã được giải tán vì thành viên cuối cùng rời đi.");
+            player.sendMessage(
+                    "§eTeam đã được giải tán vì thành viên cuối cùng rời đi."
+            );
         } else {
-            repository.removeMember(team.clusterId(), team.teamId(), player.getUniqueId());
+            repository.removeMember(
+                    team.clusterId(),
+                    team.teamId(),
+                    player.getUniqueId()
+            );
             player.sendMessage("§eBạn đã rời Team.");
         }
         refreshDisplay(player);
@@ -822,7 +1171,9 @@ public final class TeamFeatureModule
 
     private void refreshTeamDisplay(TeamRepository.Team team) {
         for (TeamRepository.Member member : repository.listMembers(
-                team.clusterId(), team.teamId())) {
+                team.clusterId(),
+                team.teamId()
+        )) {
             Player online = Bukkit.getPlayer(member.playerId());
             if (online != null) {
                 refreshDisplay(online);
@@ -839,7 +1190,9 @@ public final class TeamFeatureModule
     private ClusterId requireCluster(Player player) {
         ClusterId cluster = clusters.getCluster(player).orElse(null);
         if (cluster == null) {
-            player.sendMessage("§cBạn phải chọn cụm trước khi dùng Team.");
+            player.sendMessage(
+                    "§cBạn phải chọn cụm trước khi dùng Team."
+            );
         }
         return cluster;
     }
@@ -946,22 +1299,38 @@ public final class TeamFeatureModule
                 return;
             }
             if (!TEAM_NAME.matcher(message).matches()) {
-                player.sendMessage("§cTên Team không hợp lệ. Dùng 1–15 ký tự gồm chữ, số, _ và -.");
+                player.sendMessage(
+                        "§cTên Team không hợp lệ. Dùng 1–15 ký tự gồm chữ, số, _ và -."
+                );
                 return;
             }
             TeamRepository.Team team = repository.findById(
-                    input.clusterId(), input.teamId()).orElse(null);
+                    input.clusterId(),
+                    input.teamId()
+            ).orElse(null);
             if (team == null || !isOwner(player, team)) {
-                player.sendMessage("§cBạn không còn quyền đổi tên Team này.");
+                player.sendMessage(
+                        "§cBạn không còn quyền đổi tên Team này."
+                );
                 return;
             }
-            if (!repository.rename(input.clusterId(), input.teamId(), message)) {
-                player.sendMessage("§cTên Team đã được sử dụng trong cụm này.");
+            if (!repository.rename(
+                    input.clusterId(),
+                    input.teamId(),
+                    message
+            )) {
+                player.sendMessage(
+                        "§cTên Team đã được sử dụng trong cụm này."
+                );
                 return;
             }
             TeamRepository.Team renamed = repository.findById(
-                    input.clusterId(), input.teamId()).orElse(team);
-            player.sendMessage("§aĐã đổi tên Team thành §b" + renamed.name() + "§a.");
+                    input.clusterId(),
+                    input.teamId()
+            ).orElse(team);
+            player.sendMessage(
+                    "§aĐã đổi tên Team thành §b" + renamed.name() + "§a."
+            );
             refreshTeamDisplay(renamed);
             openMain(player);
         });
@@ -978,7 +1347,8 @@ public final class TeamFeatureModule
         pendingInputs.remove(event.getPlayer().getUniqueId());
         pendingInvites.remove(event.getPlayer().getUniqueId());
         pendingInvites.entrySet().removeIf(entry ->
-                entry.getValue().inviterId().equals(event.getPlayer().getUniqueId()));
+                entry.getValue().inviterId().equals(event.getPlayer().getUniqueId())
+        );
     }
 
     /** Team prefix appended after a role label in player-list and chat names. */
@@ -1001,8 +1371,10 @@ public final class TeamFeatureModule
                             + team.name() + "]" + ChatColor.RESET)
                     .orElse("");
         } catch (RuntimeException exception) {
-            active.plugin.getLogger().warning("Could not build Team display tag for "
-                    + playerId + ": " + exception.getMessage());
+            active.plugin.getLogger().warning(
+                    "Could not build Team display tag for "
+                            + playerId + ": " + exception.getMessage()
+            );
             return "";
         }
     }
@@ -1038,12 +1410,23 @@ public final class TeamFeatureModule
         CONFIRM_TRANSFER, CONFIRM_ACTION
     }
 
-    private enum InputType { RENAME }
+    private enum InputType {
+        RENAME
+    }
 
-    private record Invite(String clusterId, String teamId, UUID inviterId,
-                          String inviterName, long expiresAt) { }
+    private record Invite(
+            String clusterId,
+            String teamId,
+            UUID inviterId,
+            String inviterName,
+            long expiresAt
+    ) { }
 
-    private record ChatInput(String clusterId, String teamId, InputType type) { }
+    private record ChatInput(
+            String clusterId,
+            String teamId,
+            InputType type
+    ) { }
 
     private record ChestKey(String clusterId, String teamId) { }
 
@@ -1060,8 +1443,13 @@ public final class TeamFeatureModule
         private int page;
         private ClickAction confirmAction = ClickAction.NONE;
 
-        private TeamMenuHolder(UUID viewerId, Screen screen, String clusterId,
-                               String teamId, UUID targetId) {
+        private TeamMenuHolder(
+                UUID viewerId,
+                Screen screen,
+                String clusterId,
+                String teamId,
+                UUID targetId
+        ) {
             this.viewerId = viewerId;
             this.screen = screen;
             this.clusterId = clusterId;
@@ -1069,31 +1457,95 @@ public final class TeamFeatureModule
             this.targetId = targetId;
         }
 
-        private void bind(Inventory inventory) { this.inventory = inventory; }
-        private void action(int slot, ClickAction action) { actions.put(slot, action); }
-        private ClickAction action(int slot) { return actions.getOrDefault(slot, ClickAction.NONE); }
-        private void member(int slot, UUID playerId) { members.put(slot, playerId); }
-        private UUID member(int slot) { return members.get(slot); }
-        private void color(int slot, String value) { colors.put(slot, value); }
-        private String color(int slot) { return colors.get(slot); }
-        private void page(int page) { this.page = page; }
-        private int page() { return page; }
-        private void confirmAction(ClickAction action) { confirmAction = action; }
-        private ClickAction confirmAction() { return confirmAction; }
-        private UUID viewerId() { return viewerId; }
-        private Screen screen() { return screen; }
-        private String clusterId() { return clusterId; }
-        private String teamId() { return teamId; }
-        private UUID targetId() { return targetId; }
-        @Override public Inventory getInventory() { return inventory; }
+        private void bind(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        private void action(int slot, ClickAction action) {
+            actions.put(slot, action);
+        }
+
+        private ClickAction action(int slot) {
+            return actions.getOrDefault(slot, ClickAction.NONE);
+        }
+
+        private void member(int slot, UUID playerId) {
+            members.put(slot, playerId);
+        }
+
+        private UUID member(int slot) {
+            return members.get(slot);
+        }
+
+        private void color(int slot, String value) {
+            colors.put(slot, value);
+        }
+
+        private String color(int slot) {
+            return colors.get(slot);
+        }
+
+        private void page(int page) {
+            this.page = page;
+        }
+
+        private int page() {
+            return page;
+        }
+
+        private void confirmAction(ClickAction action) {
+            confirmAction = action;
+        }
+
+        private ClickAction confirmAction() {
+            return confirmAction;
+        }
+
+        private UUID viewerId() {
+            return viewerId;
+        }
+
+        private Screen screen() {
+            return screen;
+        }
+
+        private String clusterId() {
+            return clusterId;
+        }
+
+        private String teamId() {
+            return teamId;
+        }
+
+        private UUID targetId() {
+            return targetId;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
     }
 
     private static final class TeamChestHolder implements InventoryHolder {
         private final ChestKey key;
         private Inventory inventory;
-        private TeamChestHolder(ChestKey key) { this.key = key; }
-        private void bind(Inventory inventory) { this.inventory = inventory; }
-        private ChestKey key() { return key; }
-        @Override public Inventory getInventory() { return inventory; }
+
+        private TeamChestHolder(ChestKey key) {
+            this.key = key;
+        }
+
+        private void bind(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        private ChestKey key() {
+            return key;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
     }
-          }
+}
