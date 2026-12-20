@@ -58,6 +58,22 @@ public final class SellPriceAdminService {
         );
     }
 
+    /**
+     * Kiểm tra giá của vật phẩm đã từng được nhân viên chỉnh thủ công hay chưa.
+     *
+     * Các bản ghi do bootstrap mặc định tạo có actorName là "PSCore".
+     * Bất kỳ actor nào khác đều được xem là thay đổi thủ công và phải được giữ lại
+     * khi cập nhật bảng giá mặc định từ resource.
+     */
+    public boolean hasManualOverride(Material material) {
+        Objects.requireNonNull(material, "material");
+
+        return auditRepository.findByMaterial(material, 500).stream()
+                .anyMatch(entry ->
+                        !"PSCore".equalsIgnoreCase(entry.getActorName())
+                );
+    }
+
     public SellPriceChangeResult disable(
             Material material,
             UUID actorUuid,
