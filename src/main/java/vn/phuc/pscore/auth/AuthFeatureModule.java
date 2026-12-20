@@ -9,6 +9,7 @@ import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.staff.GhostStateService;
 
 import java.util.Optional;
+import java.util.logging.Level;
 
 public final class AuthFeatureModule implements PSCore.FeatureModule {
 
@@ -81,32 +82,66 @@ public final class AuthFeatureModule implements PSCore.FeatureModule {
     }
 
     private void initializeFormProviders() {
-        paperProvider = PaperDialogFormProviderFactory.create(plugin);
+        // Paper Dialog is an optional form provider. Test the server API before
+        // loading Paper-specific implementation classes: older Paper forks may
+        // not expose Dialog, even though private chat authentication is usable.
+        if (new PaperDialogApiProbe().isAvailable()) {
+            try {
+                PaperDialogFormProvider candidate =
+                        PaperDialogFormProviderFactory.create(plugin);
 
-        if (!paperProvider.isAvailable()) {
-            throw new IllegalStateException(
-                    "Paper Dialog API is unavailable; PSCore requires Paper 1.21.11+."
+                if (candidate.isAvailable()) {
+                    paperProvider = candidate;
+                    providerRegistry.register(paperProvider);
+                    plugin.getLogger().info(
+                            "Registered Java authentication provider: paper-dialog."
+                    );
+                } else {
+                    candidate.shutdown();
+                    plugin.getLogger().warning(
+                            "Paper Dialog provider is unavailable. Java players can still authenticate using the private Chat option."
+                    );
+                }
+            } catch (LinkageError | RuntimeException exception) {
+                paperProvider = null;
+                plugin.getLogger().log(
+                        Level.WARNING,
+                        "Could not initialize the optional Paper Dialog provider. "
+                                + "PSCore will continue; Java players can authenticate using private Chat input.",
+                        exception
+                );
+            }
+        } else {
+            plugin.getLogger().warning(
+                    "Paper Dialog API is not available on this server. "
+                            + "PSCore will continue and Java players must use the private Chat option to authenticate."
             );
         }
 
-        providerRegistry.register(paperProvider);
+        try {
+            Optional<FloodgateFormProvider> optionalFloodgate =
+                    new FloodgateFormProviderFactory().create(plugin);
 
-        Optional<FloodgateFormProvider> optionalFloodgate =
-                new FloodgateFormProviderFactory().create(plugin);
+            if (optionalFloodgate.isPresent()) {
+                floodgateProvider = optionalFloodgate.get();
+                providerRegistry.register(floodgateProvider);
 
-        if (optionalFloodgate.isPresent()) {
-            floodgateProvider = optionalFloodgate.get();
-            providerRegistry.register(floodgateProvider);
-
-            plugin.getLogger().info(
-                    "Floodgate/Cumulus authentication forms enabled."
-            );
-        } else {
-            // Floodgate is optional for Java-only servers. Bedrock forms activate
-            // automatically when Floodgate and Cumulus are installed.
-            plugin.getLogger().warning(
-                    "Floodgate/Cumulus was not detected. Java players can authenticate "
-                            + "with Paper Dialog; Bedrock forms will be unavailable until Floodgate is installed."
+                plugin.getLogger().info(
+                        "Floodgate/Cumulus authentication forms enabled."
+                );
+            } else {
+                plugin.getLogger().warning(
+                        "Floodgate/Cumulus was not detected. Bedrock forms are unavailable; "
+                                + "players can use private Chat authentication."
+                );
+            }
+        } catch (LinkageError | RuntimeException exception) {
+            floodgateProvider = null;
+            plugin.getLogger().log(
+                    Level.WARNING,
+                    "Could not initialize the optional Floodgate/Cumulus provider. "
+                            + "PSCore will continue with available authentication methods.",
+                    exception
             );
         }
 
