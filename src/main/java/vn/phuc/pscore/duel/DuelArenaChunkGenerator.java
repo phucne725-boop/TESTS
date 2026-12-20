@@ -1,6 +1,7 @@
+
 package vn.phuc.pscore.duel;
 
-import org.bukkit.Biome;
+import org.bukkit.block.Biome;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.generator.ChunkGenerator;
