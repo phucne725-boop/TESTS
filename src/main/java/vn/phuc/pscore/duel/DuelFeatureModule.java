@@ -1429,8 +1429,8 @@ public final class DuelFeatureModule
             return;
         }
         if (player.isDead() || player.getHealth() <= 0.0) {
-            // Bukkit cannot safely restore health/location while the player
-            // is still on the death screen. Retain the SQLite row until respawn.
+            // Bukkit cannot safely restore health/location while the player is
+            // still on the death screen. Retain the SQLite row until respawn.
             pendingRespawnRestores.put(
                     playerId,
                     new PendingRestore(snapshot, restoreInventory)
@@ -2261,8 +2261,11 @@ public final class DuelFeatureModule
                 return accounts.find(connection, playerId)
                         .map(account -> account.getBalance().isAtLeast(amount))
                         .orElse(false);
-            } catch (RuntimeException exception) {
-                throw new IllegalStateException("Không kiểm tra được số dư cược.", exception);
+            } catch (SQLException | RuntimeException exception) {
+                throw new IllegalStateException(
+                        "Không kiểm tra được số dư cược.",
+                        exception
+                );
             }
         }
 
