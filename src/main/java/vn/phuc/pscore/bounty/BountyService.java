@@ -90,13 +90,22 @@ public final class BountyService {
                     now
             );
 
-            saveTransaction(
+            UUID transactionId = saveTransaction(
                     connection,
                     posterId,
                     targetId,
                     amount,
                     TransactionType.SYSTEM_DEDUCTION,
                     "Bounty placed on " + targetName,
+                    now
+            );
+            repository.addContribution(
+                    connection,
+                    transactionId,
+                    targetId,
+                    posterId,
+                    posterName,
+                    amount.getAmount(),
                     now
             );
 
@@ -149,6 +158,7 @@ public final class BountyService {
                         "Bounty was already claimed."
                 );
             }
+            repository.markActiveContributions(connection, targetId, "CLAIMED");
 
             saveTransaction(
                     connection,
@@ -231,7 +241,7 @@ public final class BountyService {
         }
     }
 
-    private void saveTransaction(
+    private UUID saveTransaction(
             Connection connection,
             UUID sourceId,
             UUID targetId,
@@ -262,6 +272,7 @@ public final class BountyService {
                 TransactionStatus.COMPLETED,
                 timestamp
         );
+        return transactionId;
     }
 
     private void validateAmount(Money amount) {
