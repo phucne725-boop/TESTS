@@ -1,11 +1,15 @@
+
 package vn.phuc.pscore.sell;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.logging.Logger;
 
 public final class SellPriceBootstrapService {
+
+    private static final Logger LOGGER = Logger.getLogger("PSCore");
 
     private final SellPriceConfigWriter configWriter;
     private final SellPriceConfigLoader configLoader;
@@ -57,6 +61,13 @@ public final class SellPriceBootstrapService {
             );
         }
 
+        for (SellPriceConfigIssue issue : loaded.issues()) {
+            LOGGER.warning(
+                    "Skipped invalid sell price entry '" + issue.key()
+                            + "': " + issue.reason()
+            );
+        }
+
         List<SellPriceImporter.PriceInput> inputs =
                 loaded.document().entries().stream()
                         .map(entry ->
@@ -91,7 +102,7 @@ public final class SellPriceBootstrapService {
                     0,
                     0,
                     0,
-                    inputs.size(),
+                    Math.max(1, inputs.size()),
                     issues
             );
         }
