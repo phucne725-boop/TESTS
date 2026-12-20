@@ -33,7 +33,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.OrderArchiveAfterReceiveMigrationV25",
             "vn.phuc.pscore.database.ClusterTeamMigrationV26",
             "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV27",
-            "vn.phuc.pscore.database.ClusterSettingsMigrationV28"
+            "vn.phuc.pscore.database.ClusterSettingsMigrationV28",
+            "vn.phuc.pscore.database.BountyContributionMigrationV29"
     );
 
     private final PSCore plugin;
