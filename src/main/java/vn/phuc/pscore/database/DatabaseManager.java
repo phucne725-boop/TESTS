@@ -34,7 +34,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.ClusterTeamMigrationV26",
             "vn.phuc.pscore.moderation.SuspectEvidenceMigrationV27",
             "vn.phuc.pscore.database.ClusterSettingsMigrationV28",
-            "vn.phuc.pscore.database.BountyContributionMigrationV29"
+            "vn.phuc.pscore.database.BountyContributionMigrationV29",
+            "vn.phuc.pscore.database.ClusterStatisticsMigrationV30"
     );
 
     private final PSCore plugin;
@@ -44,7 +45,6 @@ public final class DatabaseManager {
     private final DatabaseHealth health;
     private final DatabaseTransactionRunner transactions;
     private final DatabaseBackupService backups;
-
     private final AtomicBoolean initialized = new AtomicBoolean(false);
 
     public DatabaseManager(PSCore plugin) {
@@ -179,13 +179,19 @@ public final class DatabaseManager {
         return initialized.get();
     }
 
-    private void ensureInitialized() {
+    public synchronized void shutdown() {
         if (!initialized.get()) {
-            throw new IllegalStateException("Database has not been initialized.");
+            return;
         }
+        connectionFactory.shutdown();
+        initialized.set(false);
     }
 
-    public synchronized void shutdown() {
-        initialized.set(false);
+    private void ensureInitialized() {
+        if (!initialized.get()) {
+            throw new IllegalStateException(
+                    "DatabaseManager has not been initialized."
+            );
+        }
     }
 }
