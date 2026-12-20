@@ -194,5 +194,8 @@ features:
     - vn.phuc.pscore.team.TeamFeatureModule
     - vn.phuc.pscore.tab.TabFeatureModule
     - vn.phuc.pscore.info.InfoFeatureModule
+    - vn.phuc.pscore.text.TextFeatureModule
+    - vn.phuc.pscore.chat.PsChatFeatureModule
+    - vn.phuc.pscore.admintool.AdminToolFeatureModule
 
     - vn.phuc.pscore.duel.DuelFeatureModule
