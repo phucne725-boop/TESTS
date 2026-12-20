@@ -5,9 +5,18 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Objects;
 
 public final class SellPriceConfigWriter {
+
+    /**
+     * Increase this value whenever the packaged default price catalogue changes.
+     * Existing server files are refreshed once for each new defaults version.
+     */
+    private static final int PACKAGED_DEFAULTS_VERSION = 20261220;
 
     public boolean createIfMissing(File file) throws IOException {
         Objects.requireNonNull(file, "file");
@@ -16,15 +25,7 @@ public final class SellPriceConfigWriter {
             return false;
         }
 
-        File parent = file.getParentFile();
-
-        if (parent != null && !parent.exists()
-                && !parent.mkdirs()) {
-            throw new IOException(
-                    "Could not create sell price directory: "
-                            + parent.getAbsolutePath()
-            );
-        }
+        createParentDirectory(file);
 
         YamlConfiguration yaml = new YamlConfiguration();
 
@@ -42,6 +43,7 @@ public final class SellPriceConfigWriter {
                   DIAMOND: 500
                 """);
 
+        yaml.set("defaults-version", PACKAGED_DEFAULTS_VERSION);
         yaml.createSection("prices");
 
         try {
@@ -52,6 +54,53 @@ public final class SellPriceConfigWriter {
                     "Could not create sell price configuration.",
                     exception
             );
+        }
+    }
+
+    /**
+     * Refreshes the server's copied resource only when its packaged defaults
+     * version is older. After the refresh, manual edits to this file remain
+     * intact until a later defaults version is released.
+     *
+     * Manual prices set with /price are stored in SQLite and are independently
+     * protected by the price-audit history during import.
+     */
+    public boolean syncPackagedDefaults(File file) throws IOException {
+        Objects.requireNonNull(file, "file");
+
+        createParentDirectory(file);
+
+        if (file.isFile()) {
+            YamlConfiguration existing = new YamlConfiguration();
+
+            try {
+                existing.load(file);
+            } catch (InvalidConfigurationException exception) {
+                // A malformed old copy is replaced by the validated packaged resource.
+            }
+
+            if (existing.getInt("defaults-version", 0)
+                    >= PACKAGED_DEFAULTS_VERSION) {
+                return false;
+            }
+        }
+
+        try (InputStream resource = SellPriceConfigWriter.class
+                .getClassLoader()
+                .getResourceAsStream("sell-prices.yml")) {
+
+            if (resource == null) {
+                throw new IOException(
+                        "Packaged sell-prices.yml resource is missing from the plugin JAR."
+                );
+            }
+
+            Files.copy(
+                    resource,
+                    file.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+            );
+            return true;
         }
     }
 
@@ -72,6 +121,18 @@ public final class SellPriceConfigWriter {
         if (yaml.getConfigurationSection("prices") == null) {
             throw new InvalidConfigurationException(
                     "Missing required 'prices' section."
+            );
+        }
+    }
+
+    private static void createParentDirectory(File file)
+            throws IOException {
+        File parent = file.getParentFile();
+
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException(
+                    "Could not create sell price directory: "
+                            + parent.getAbsolutePath()
             );
         }
     }
