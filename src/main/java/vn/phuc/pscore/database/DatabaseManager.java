@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.database;
 
 import vn.phuc.pscore.PSCore;
@@ -74,20 +75,25 @@ public final class DatabaseManager {
                         true,
                         DatabaseManager.class.getClassLoader()
                 );
+
                 if (!Migration.class.isAssignableFrom(migrationClass)) {
                     throw new DatabaseException(
                             "Configured migration does not implement Migration: "
                                     + className
                     );
                 }
+
                 Migration migration = (Migration) migrationClass
                         .getDeclaredConstructor()
                         .newInstance();
+
                 migrations.add(migration);
+
             } catch (ClassNotFoundException exception) {
                 plugin.getLogger().fine(
                         "Migration is not present yet: " + className
                 );
+
             } catch (ReflectiveOperationException exception) {
                 throw new DatabaseException(
                         "Could not create database migration: " + className,
@@ -97,6 +103,7 @@ public final class DatabaseManager {
         }
 
         migrations.sort(Comparator.comparingInt(Migration::getVersion));
+
         return List.copyOf(migrations);
     }
 
@@ -104,17 +111,21 @@ public final class DatabaseManager {
         if (initialized.get()) {
             return;
         }
+
         try {
             createStartupBackupIfConfigured();
+
             try (Connection connection = connectionFactory.openConnection()) {
                 connectionFactory.initializeJournalMode(connection);
                 migrationRunner.run(connection);
             }
+
             health.verify();
 
             if (config.isRecoveryEnabled()) {
                 int pending = new DatabaseTransactionRecoveryService(transactions)
                         .inspectPendingEconomyTransactions();
+
                 if (pending > 0) {
                     plugin.getLogger().warning(
                             "Found " + pending
@@ -126,9 +137,11 @@ public final class DatabaseManager {
             }
 
             initialized.set(true);
+
             plugin.getLogger().info(
                     "SQLite database initialized: " + config.getDatabasePath()
             );
+
         } catch (Exception exception) {
             throw new DatabaseException(
                     "PSCore database initialization failed. Plugin startup must not continue.",
@@ -138,14 +151,18 @@ public final class DatabaseManager {
     }
 
     private void createStartupBackupIfConfigured() throws Exception {
-        if (!config.isBackupEnabled() || !config.isBackupBeforeStartupEnabled()) {
+        if (!config.isBackupEnabled()
+                || !config.isBackupBeforeStartupEnabled()) {
             return;
         }
+
         if (!Files.isRegularFile(config.getDatabasePath())
                 || Files.size(config.getDatabasePath()) == 0L) {
             return;
         }
+
         var backup = backups.createBackup();
+
         plugin.getLogger().info(
                 "Created startup database backup before migrations: " + backup
         );
@@ -183,7 +200,10 @@ public final class DatabaseManager {
         if (!initialized.get()) {
             return;
         }
-        connectionFactory.shutdown();
+
+        // SqliteConnectionFactory does not own a pool or persistent connection.
+        // Every JDBC connection is opened per operation and closed by its caller
+        // with try-with-resources, so there is no factory-level shutdown to call.
         initialized.set(false);
     }
 
