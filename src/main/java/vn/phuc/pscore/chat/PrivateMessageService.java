@@ -1,7 +1,10 @@
+
 package vn.phuc.pscore.chat;
 
+import io.papermc.paper.chat.ChatRenderer;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -9,8 +12,12 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterFeatureModule;
+import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.settings.CommunicationSettingsAccess;
 
 import java.util.HashMap;
@@ -18,10 +25,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Keeps native Paper /msg and /r commands intact while applying PSCore's
- * block and private-message preferences before those commands are dispatched.
+ * Applies private-message preferences, isolates public chat and death
+ * announcements by cluster, and hides server join/quit broadcasts.
  */
 public final class PrivateMessageService implements PSCore.FeatureModule, Listener {
 
@@ -37,12 +45,54 @@ public final class PrivateMessageService implements PSCore.FeatureModule, Listen
     );
 
     private final Map<UUID, UUID> lastPartner = new HashMap<>();
+
+    /** Read on Paper's async chat thread; written only on the server thread. */
+    private final Map<UUID, ClusterId> clusterSnapshot =
+            new ConcurrentHashMap<>();
+
     private PSCore plugin;
+    private BukkitTask clusterSnapshotTask;
 
     @Override
     public void enable(PSCore plugin) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         Bukkit.getPluginManager().registerEvents(this, plugin);
+
+        // ClusterFeatureModule is enabled later in the packaged feature order.
+        // Refreshing on the main thread avoids touching its HashMap from AsyncChatEvent.
+        clusterSnapshotTask = Bukkit.getScheduler().runTaskTimer(
+                plugin,
+                this::refreshClusterSnapshot,
+                1L,
+                1L
+        );
+    }
+
+    private void refreshClusterSnapshot() {
+        if (plugin == null) {
+            return;
+        }
+
+        ClusterFeatureModule clusters = plugin.getFeature(
+                ClusterFeatureModule.class
+        );
+        if (clusters == null) {
+            clusterSnapshot.clear();
+            return;
+        }
+
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            ClusterId cluster = clusters.getCluster(player).orElse(null);
+            if (cluster == null) {
+                clusterSnapshot.remove(player.getUniqueId());
+            } else {
+                clusterSnapshot.put(player.getUniqueId(), cluster);
+            }
+        }
+
+        clusterSnapshot.keySet().removeIf(
+                playerId -> Bukkit.getPlayer(playerId) == null
+        );
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -67,7 +117,7 @@ public final class PrivateMessageService implements PSCore.FeatureModule, Listen
             }
             Player target = findOnlinePlayer(parts[1]);
             if (target == null) {
-                return; // Let the native command return its normal target error.
+                return;
             }
             if (!mayMessage(sender, target)) {
                 event.setCancelled(true);
@@ -80,10 +130,13 @@ public final class PrivateMessageService implements PSCore.FeatureModule, Listen
         if (REPLY_COMMANDS.containsKey(label)) {
             UUID partnerId = lastPartner.get(sender.getUniqueId());
             if (partnerId == null) {
-                return; // Preserve native /r behavior when PSCore has no known pair.
+                return;
             }
+
             Player target = Bukkit.getPlayer(partnerId);
-            if (target != null && target.isOnline() && !mayMessage(sender, target)) {
+            if (target != null
+                    && target.isOnline()
+                    && !mayMessage(sender, target)) {
                 event.setCancelled(true);
             }
         }
@@ -135,43 +188,83 @@ public final class PrivateMessageService implements PSCore.FeatureModule, Listen
         return null;
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onAsyncChat(AsyncChatEvent event) {
         UUID senderId = event.getPlayer().getUniqueId();
-        event.viewers().removeIf(viewer ->
-                viewer instanceof Player recipient
-                        && !recipient.getUniqueId().equals(senderId)
-                        && !CommunicationSettingsAccess.isPublicChatEnabledCached(
-                                recipient.getUniqueId()
-                        )
-        );
+        ClusterId senderCluster = clusterSnapshot.get(senderId);
+
+        // Auth Lobby and players who have not selected a cluster cannot speak
+        // in public chat. A recipient must be in the same cluster as the sender.
+        if (senderCluster == null) {
+            event.setCancelled(true);
+            return;
+        }
+
+        event.viewers().removeIf(viewer -> {
+            if (!(viewer instanceof Player recipient)) {
+                return false;
+            }
+            UUID recipientId = recipient.getUniqueId();
+            if (recipientId.equals(senderId)) {
+                return false;
+            }
+            return clusterSnapshot.get(recipientId) != senderCluster
+                    || !CommunicationSettingsAccess.isPublicChatEnabledCached(
+                            recipientId
+                    );
+        });
+
+        // Preserve the player's formatted display name, but remove the default
+        // angle-bracket style from public chat.
+        event.renderer(ChatRenderer.viewerUnaware(
+                (source, displayName, message) -> displayName
+                        .append(Component.text(" » ", NamedTextColor.DARK_GRAY))
+                        .append(message)
+        ));
     }
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onPlayerDeath(PlayerDeathEvent event) {
-        if (!event.getShowDeathMessages()) {
-            event.deathMessage(null);
+        Component message = event.deathMessage();
+        event.deathMessage(null);
+
+        if (!event.getShowDeathMessages() || message == null || plugin == null) {
             return;
         }
 
-        Component message = event.deathMessage();
-        event.deathMessage(null);
-        if (message == null) {
+        ClusterFeatureModule clusters = plugin.getFeature(
+                ClusterFeatureModule.class
+        );
+        if (clusters == null) {
+            return;
+        }
+
+        ClusterId deathCluster = clusters.getCluster(event.getEntity()).orElse(null);
+        if (deathCluster == null) {
             return;
         }
 
         for (Player recipient : Bukkit.getOnlinePlayers()) {
-            if (CommunicationSettingsAccess.isDeathAnnouncementsEnabled(
-                    recipient.getUniqueId()
-            )) {
+            if (clusters.getCluster(recipient).orElse(null) == deathCluster
+                    && CommunicationSettingsAccess.isDeathAnnouncementsEnabled(
+                            recipient.getUniqueId()
+                    )) {
                 recipient.sendMessage(message);
             }
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onJoin(PlayerJoinEvent event) {
+        event.joinMessage(null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onQuit(PlayerQuitEvent event) {
+        event.quitMessage(null);
+
         UUID quitterId = event.getPlayer().getUniqueId();
+        clusterSnapshot.remove(quitterId);
         lastPartner.remove(quitterId);
         lastPartner.entrySet().removeIf(
                 entry -> entry.getValue().equals(quitterId)
@@ -180,7 +273,12 @@ public final class PrivateMessageService implements PSCore.FeatureModule, Listen
 
     @Override
     public void disable() {
+        if (clusterSnapshotTask != null) {
+            clusterSnapshotTask.cancel();
+            clusterSnapshotTask = null;
+        }
         lastPartner.clear();
+        clusterSnapshot.clear();
         plugin = null;
     }
 }
