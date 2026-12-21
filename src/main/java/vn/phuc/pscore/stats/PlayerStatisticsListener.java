@@ -2,6 +2,7 @@
 package vn.phuc.pscore.stats;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -14,6 +15,7 @@ import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.cluster.ClusterFeatureModule;
 import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.economy.EconomyService;
+import vn.phuc.pscore.teleport.CombatLogDeathEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,6 +27,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
 
+/** Tracks lifetime statistics and independent cluster statistics. */
 public final class PlayerStatisticsListener implements Listener {
 
     private static final long ONE_SECOND_NANOS = 1_000_000_000L;
@@ -35,8 +38,17 @@ public final class PlayerStatisticsListener implements Listener {
     private final EconomyService economy;
     private final StatisticsManager statistics;
     private final ClusterStatisticsRepository clusterStatistics;
+
     private final Map<UUID, ClusterPlaytimeSession> clusterSessions =
             new HashMap<>();
+
+    /**
+     * Whole seconds remain here until the database transaction succeeds.
+     * A temporary SQLite failure therefore cannot silently discard playtime.
+     */
+    private final Map<ClusterPlayerKey, Long> pendingClusterSeconds =
+            new HashMap<>();
+
     private final BukkitTask clusterPlaytimeTask;
     private final BukkitTask globalPlaytimeCheckpointTask;
 
@@ -52,14 +64,13 @@ public final class PlayerStatisticsListener implements Listener {
                 plugin.getDatabaseManager()
         );
 
-        // The Cluster module is loaded immediately after this listener is
-        // registered. The first scheduled sample runs after module startup.
         this.clusterPlaytimeTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
                 this::tickClusterPlaytime,
                 CLUSTER_PLAYTIME_INTERVAL_TICKS,
                 CLUSTER_PLAYTIME_INTERVAL_TICKS
         );
+
         this.globalPlaytimeCheckpointTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
                 this::checkpointGlobalPlaytime,
@@ -76,22 +87,23 @@ public final class PlayerStatisticsListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        UUID playerId = player.getUniqueId();
+
         try {
-            statistics.getPlaytimePersistence().stopSession(
-                    player.getUniqueId()
-            );
+            statistics.getPlaytimePersistence().stopSession(playerId);
         } catch (RuntimeException exception) {
             logFailure(
-                    "Could not save playtime for " + player.getName(),
+                    "Could not save lifetime playtime for " + player.getName(),
                     exception
             );
         }
 
         try {
-            flushClusterSession(player.getUniqueId(), System.nanoTime());
+            flushClusterSession(playerId, System.nanoTime());
         } catch (RuntimeException exception) {
             logFailure(
-                    "Could not save cluster playtime for " + player.getName(),
+                    "Could not save cluster playtime for " + player.getName()
+                            + "; queued seconds will be retried while PSCore is running.",
                     exception
             );
         }
@@ -100,38 +112,64 @@ public final class PlayerStatisticsListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
+        Player killer = victim.getKiller();
+
+        // Lifetime counters do not depend on cluster-stat writes succeeding.
         try {
             ensureStatistics(victim);
             statistics.recordDeath(victim.getUniqueId());
-
-            Player killer = victim.getKiller();
-            if (killer == null
-                    || killer.getUniqueId().equals(victim.getUniqueId())) {
-                return;
-            }
-
-            ensureStatistics(killer);
-            statistics.recordKill(killer.getUniqueId());
-
-            ClusterFeatureModule clusters = plugin.getFeature(
-                    ClusterFeatureModule.class
+        } catch (RuntimeException exception) {
+            logFailure(
+                    "Could not update lifetime death statistics for "
+                            + victim.getName(),
+                    exception
             );
-            if (clusters == null) {
-                return;
-            }
+        }
 
-            ClusterId killerCluster = clusters.getCluster(killer).orElse(null);
-            ClusterId victimCluster = clusters.getCluster(victim).orElse(null);
-            if (killerCluster != null && killerCluster == victimCluster) {
+        if (killer != null && !killer.getUniqueId().equals(victim.getUniqueId())) {
+            try {
+                ensureStatistics(killer);
+                statistics.recordKill(killer.getUniqueId());
+            } catch (RuntimeException exception) {
+                logFailure(
+                        "Could not update lifetime kill statistics for "
+                                + killer.getName(),
+                        exception
+                );
+            }
+        } else {
+            killer = null;
+        }
+
+        ClusterFeatureModule clusters = plugin.getFeature(
+                ClusterFeatureModule.class
+        );
+        if (clusters == null) {
+            return;
+        }
+
+        ClusterId victimCluster = clusters.getCluster(victim).orElse(null);
+        if (victimCluster == null) {
+            return;
+        }
+
+        try {
+            clusterStatistics.recordDeath(
+                    victimCluster.key(),
+                    victim.getUniqueId()
+            );
+
+            if (killer != null
+                    && clusters.getCluster(killer).orElse(null) == victimCluster) {
                 clusterStatistics.recordKill(
-                        killerCluster.key(),
+                        victimCluster.key(),
                         killer.getUniqueId(),
                         victim.getUniqueId()
                 );
             }
         } catch (RuntimeException exception) {
             logFailure(
-                    "Could not update death/kill statistics for "
+                    "Could not update cluster death/kill statistics for "
                             + victim.getName(),
                     exception
             );
@@ -139,10 +177,79 @@ public final class PlayerStatisticsListener implements Listener {
     }
 
     /**
-     * Saves online lifetime playtime once per minute. Previously the global
-     * counter was written mainly on quit or clean shutdown, so a crash could
-     * lose the uncheckpointed part of a long session.
+     * CombatTagListener already updates lifetime counters before publishing
+     * this event. This handler updates only cluster counters to avoid doubles.
      */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCombatLogDeath(CombatLogDeathEvent event) {
+        Location deathLocation = event.getDeathLocation();
+        if (deathLocation == null || deathLocation.getWorld() == null) {
+            return;
+        }
+
+        ClusterFeatureModule clusters = plugin.getFeature(
+                ClusterFeatureModule.class
+        );
+        if (clusters == null) {
+            return;
+        }
+
+        ClusterId deathCluster = clusterForWorld(clusters, deathLocation);
+        if (deathCluster == null) {
+            return;
+        }
+
+        try {
+            clusterStatistics.recordDeath(
+                    deathCluster.key(),
+                    event.getVictimId()
+            );
+        } catch (RuntimeException exception) {
+            logFailure(
+                    "Could not update cluster death statistics for combat-log victim "
+                            + event.getVictimName(),
+                    exception
+            );
+        }
+
+        UUID killerId = event.getKillerId();
+        if (killerId == null || killerId.equals(event.getVictimId())) {
+            return;
+        }
+
+        ClusterId killerCluster = clusters.getCluster(killerId).orElse(null);
+        if (killerCluster != deathCluster) {
+            return;
+        }
+
+        try {
+            clusterStatistics.recordKill(
+                    deathCluster.key(),
+                    killerId,
+                    event.getVictimId()
+            );
+        } catch (RuntimeException exception) {
+            logFailure(
+                    "Could not update cluster kill statistics for combat-log victim "
+                            + event.getVictimName(),
+                    exception
+            );
+        }
+    }
+
+    private ClusterId clusterForWorld(
+            ClusterFeatureModule clusters,
+            Location location
+    ) {
+        for (ClusterId cluster : ClusterId.values()) {
+            if (clusters.isWorldAllowed(cluster, location.getWorld())) {
+                return cluster;
+            }
+        }
+        return null;
+    }
+
+    /** Saves online lifetime playtime once per minute. */
     private void checkpointGlobalPlaytime() {
         for (Player player : Bukkit.getOnlinePlayers()) {
             try {
@@ -174,15 +281,8 @@ public final class PlayerStatisticsListener implements Listener {
         }
     }
 
-    /**
-     * Samples active cluster membership once per second. Auth Lobby time is not
-     * counted, and switching clusters changes which independent counter grows.
-     */
+    /** Samples active cluster membership once per second. */
     private void tickClusterPlaytime() {
-        if (plugin == null) {
-            return;
-        }
-
         ClusterFeatureModule clusters = plugin.getFeature(
                 ClusterFeatureModule.class
         );
@@ -191,20 +291,19 @@ public final class PlayerStatisticsListener implements Listener {
         }
 
         long now = System.nanoTime();
-        List<ClusterStatisticsRepository.PlaytimeUpdate> updates =
-                new ArrayList<>();
         Set<UUID> onlineIds = new HashSet<>();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID playerId = player.getUniqueId();
             onlineIds.add(playerId);
+
             ClusterId activeCluster = clusters.getCluster(player).orElse(null);
             ClusterPlaytimeSession session = clusterSessions.get(playerId);
 
             if (activeCluster == null) {
                 if (session != null) {
                     accrue(session, now);
-                    appendWholeSeconds(updates, playerId, session);
+                    queueWholeSeconds(playerId, session);
                     clusterSessions.remove(playerId);
                 }
                 continue;
@@ -219,8 +318,9 @@ public final class PlayerStatisticsListener implements Listener {
             }
 
             accrue(session, now);
+
             if (session.cluster() != activeCluster) {
-                appendWholeSeconds(updates, playerId, session);
+                queueWholeSeconds(playerId, session);
                 clusterSessions.put(
                         playerId,
                         new ClusterPlaytimeSession(activeCluster, now)
@@ -228,45 +328,32 @@ public final class PlayerStatisticsListener implements Listener {
                 continue;
             }
 
-            appendWholeSeconds(updates, playerId, session);
+            queueWholeSeconds(playerId, session);
         }
 
-        // A quit or disconnect event can be missed during an abrupt kick. Flush
-        // any stale session before dropping it from the in-memory tracker.
+        // Recover sessions if a disconnect skipped PlayerQuitEvent.
         for (UUID playerId : new ArrayList<>(clusterSessions.keySet())) {
             if (onlineIds.contains(playerId)) {
                 continue;
             }
+
             ClusterPlaytimeSession session = clusterSessions.remove(playerId);
             if (session != null) {
-                appendWholeSeconds(updates, playerId, session);
+                accrue(session, now);
+                queueWholeSeconds(playerId, session);
             }
         }
 
-        if (!updates.isEmpty()) {
-            try {
-                clusterStatistics.addPlaytimeBatch(updates);
-            } catch (RuntimeException exception) {
-                logFailure(
-                        "Could not persist cluster playtime batch",
-                        exception
-                );
-            }
-        }
+        persistPendingClusterPlaytime();
     }
 
     private void flushClusterSession(UUID playerId, long now) {
         ClusterPlaytimeSession session = clusterSessions.remove(playerId);
-        if (session == null) {
-            return;
+        if (session != null) {
+            accrue(session, now);
+            queueWholeSeconds(playerId, session);
         }
-        accrue(session, now);
-        List<ClusterStatisticsRepository.PlaytimeUpdate> updates =
-                new ArrayList<>(1);
-        appendWholeSeconds(updates, playerId, session);
-        if (!updates.isEmpty()) {
-            clusterStatistics.addPlaytimeBatch(updates);
-        }
+        persistPendingClusterPlaytime();
     }
 
     private void accrue(ClusterPlaytimeSession session, long now) {
@@ -275,23 +362,56 @@ public final class PlayerStatisticsListener implements Listener {
         session.setLastSampleNanos(now);
     }
 
-    private void appendWholeSeconds(
-            List<ClusterStatisticsRepository.PlaytimeUpdate> updates,
+    /** Moves whole seconds to a retry queue while retaining the fractional second. */
+    private void queueWholeSeconds(
             UUID playerId,
             ClusterPlaytimeSession session
     ) {
         long seconds = session.pendingNanos() / ONE_SECOND_NANOS;
-        if (seconds <= 0) {
+        if (seconds <= 0L) {
             return;
         }
-        updates.add(new ClusterStatisticsRepository.PlaytimeUpdate(
+
+        ClusterPlayerKey key = new ClusterPlayerKey(
                 session.cluster().key(),
-                playerId,
-                seconds
-        ));
+                playerId
+        );
+
+        pendingClusterSeconds.merge(key, seconds, Math::addExact);
+
         session.setPendingNanos(
                 session.pendingNanos() - seconds * ONE_SECOND_NANOS
         );
+    }
+
+    /** Clears the retry queue only after the batch transaction succeeds. */
+    private void persistPendingClusterPlaytime() {
+        if (pendingClusterSeconds.isEmpty()) {
+            return;
+        }
+
+        List<ClusterStatisticsRepository.PlaytimeUpdate> updates =
+                new ArrayList<>(pendingClusterSeconds.size());
+
+        pendingClusterSeconds.forEach((key, seconds) ->
+                updates.add(new ClusterStatisticsRepository.PlaytimeUpdate(
+                        key.clusterId(),
+                        key.playerId(),
+                        seconds
+                ))
+        );
+
+        try {
+            clusterStatistics.addPlaytimeBatch(updates);
+            pendingClusterSeconds.clear();
+        } catch (RuntimeException exception) {
+            logFailure(
+                    "Could not persist cluster playtime batch; "
+                            + pendingClusterSeconds.size()
+                            + " player update(s) remain queued for retry.",
+                    exception
+            );
+        }
     }
 
     private void ensureStatistics(Player player) {
@@ -305,6 +425,8 @@ public final class PlayerStatisticsListener implements Listener {
     private void logFailure(String message, RuntimeException exception) {
         plugin.getLogger().log(Level.WARNING, message, exception);
     }
+
+    private record ClusterPlayerKey(String clusterId, UUID playerId) { }
 
     private static final class ClusterPlaytimeSession {
         private final ClusterId cluster;
