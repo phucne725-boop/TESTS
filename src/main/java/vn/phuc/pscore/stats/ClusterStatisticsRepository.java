@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.stats;
 
 import vn.phuc.pscore.cluster.ClusterId;
@@ -39,7 +40,7 @@ public final class ClusterStatisticsRepository {
                         updated_at = excluded.updated_at
                     """)) {
                 for (PlaytimeUpdate update : updates) {
-                    if (update.seconds() <= 0) {
+                    if (update.seconds() <= 0L) {
                         continue;
                     }
                     statement.setString(1, normalizeCluster(update.clusterId()));
@@ -49,6 +50,31 @@ public final class ClusterStatisticsRepository {
                     statement.addBatch();
                 }
                 statement.executeBatch();
+            }
+            return null;
+        });
+    }
+
+    /** Records one player death in the relevant cluster. Requires schema V31. */
+    public void recordDeath(String clusterId, UUID playerId) {
+        Objects.requireNonNull(playerId, "playerId");
+        String cluster = normalizeCluster(clusterId);
+        long now = Instant.now().getEpochSecond();
+
+        database.getTransactions().execute(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO cluster_player_stats (
+                        cluster_id, player_uuid, playtime_seconds, kills,
+                        updated_at, deaths
+                    ) VALUES (?, ?, 0, 0, ?, 1)
+                    ON CONFLICT(cluster_id, player_uuid) DO UPDATE SET
+                        deaths = cluster_player_stats.deaths + 1,
+                        updated_at = excluded.updated_at
+                    """)) {
+                statement.setString(1, cluster);
+                statement.setString(2, playerId.toString());
+                statement.setLong(3, now);
+                statement.executeUpdate();
             }
             return null;
         });
@@ -158,7 +184,7 @@ public final class ClusterStatisticsRepository {
         public PlaytimeUpdate {
             Objects.requireNonNull(clusterId, "clusterId");
             Objects.requireNonNull(playerId, "playerId");
-            if (seconds < 0) {
+            if (seconds < 0L) {
                 throw new IllegalArgumentException(
                         "Playtime seconds cannot be negative."
                 );
