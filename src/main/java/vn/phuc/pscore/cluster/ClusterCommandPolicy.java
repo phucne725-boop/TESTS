@@ -18,10 +18,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
 
-/**
- * Adds shared commands to Survival, separates commands by cluster, and hides
- * Owner/Staff command suggestions from players who cannot use those commands.
- */
+/** Adds shared commands to Survival and separates commands by cluster. */
 public final class ClusterCommandPolicy implements Listener {
 
     private static final Set<String> ECO_ONLY = Set.of(
@@ -35,7 +32,7 @@ public final class ClusterCommandPolicy implements Listener {
     private static final Set<String> SHARED_SURVIVAL_COMMANDS = Set.of(
             "kit", "stats", "home", "sethome", "delhome",
             "huongdan", "doimatkhau", "rank", "discord", "tiktok",
-            "youtube", "toolshop", "block", "unblock",
+            "youtube", "block", "unblock",
             "text", "info", "admintool", "pschat",
             "staffrole", "staffunrole", "stafftp", "stafftphere",
             "ban", "unban", "invsee", "damage", "resetacc", "resetpass"
@@ -61,16 +58,16 @@ public final class ClusterCommandPolicy implements Listener {
     private final ClusterFeatureModule clusters;
     private final RoleDisplayService roles;
 
-    public ClusterCommandPolicy(PSCore plugin, ClusterFeatureModule clusters) {
+    public ClusterCommandPolicy(
+            PSCore plugin,
+            ClusterFeatureModule clusters
+    ) {
         this.plugin = plugin;
         this.clusters = clusters;
         this.roles = plugin.requireFeature(RoleDisplayService.class);
     }
 
-    /**
-     * LOWEST priority is intentional: a shared Survival command is executed
-     * here and cancelled before ClusterFeatureModule's HIGHEST allowlist sees it.
-     */
+    /** Shared Survival commands are executed before the cluster allowlist. */
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
@@ -130,11 +127,7 @@ public final class ClusterCommandPolicy implements Listener {
         registered.execute(player, label, args);
     }
 
-    /**
-     * ClusterFeatureModule's Spawn protection runs before this listener is
-     * registered. Re-allow only right-click interaction with the Survival
-     * Spawn Ender Chest; all other protected blocks remain locked.
-     */
+    /** Re-allows interaction with the Survival Spawn Ender Chest only. */
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onSurvivalSpawnEnderChest(PlayerInteractEvent event) {
         if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK
@@ -143,7 +136,8 @@ public final class ClusterCommandPolicy implements Listener {
             return;
         }
 
-        org.bukkit.World survivalSpawn = clusters.getSpawnWorld(ClusterId.SURVIVAL);
+        org.bukkit.World survivalSpawn =
+                clusters.getSpawnWorld(ClusterId.SURVIVAL);
         if (survivalSpawn != null
                 && event.getClickedBlock().getWorld().getUID()
                         .equals(survivalSpawn.getUID())) {
