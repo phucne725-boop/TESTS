@@ -1,3 +1,4 @@
+
 server:
   name: "PS-Smp"
   address: "pssmp.site"
@@ -214,15 +215,24 @@ features:
     - vn.phuc.pscore.help.HelpMenuController
     - vn.phuc.pscore.command.SeedVisibilityModule
 
-    - vn.phuc.pscore.auction.AuctionFeatureModule
-    - vn.phuc.pscore.auction.order.OrderFeatureModule
-    - vn.phuc.pscore.tool.SpecialToolFeatureModule
-    - vn.phuc.pscore.kit.KitFeatureModule
-
     - vn.phuc.pscore.auth.AuthFeatureModule
     - vn.phuc.pscore.spawn.SpawnFeatureModule
     - vn.phuc.pscore.endworld.EndWorldFeatureModule
     - vn.phuc.pscore.cluster.ClusterFeatureModule
+
+    # NPC manager cần chạy sau ClusterFeatureModule.
+    - vn.phuc.pscore.npc.NpcManagementFeatureModule
+
+    - vn.phuc.pscore.auction.AuctionFeatureModule
+    - vn.phuc.pscore.auction.order.OrderFeatureModule
+    - vn.phuc.pscore.kit.KitFeatureModule
+
+    # Tool NPC dùng Cluster và NPC manager.
+    - vn.phuc.pscore.tool.SpecialToolFeatureModule
+
+    # Quest NPC dùng chung NPC manager và database.
+    - vn.phuc.pscore.quest.DailyQuestFeatureModule
+
     - vn.phuc.pscore.team.TeamFeatureModule
     - vn.phuc.pscore.tab.TabFeatureModule
     - vn.phuc.pscore.info.InfoFeatureModule
