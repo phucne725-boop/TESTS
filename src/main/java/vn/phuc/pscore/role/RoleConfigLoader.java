@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.role;
 
 import org.bukkit.configuration.ConfigurationSection;
@@ -52,7 +53,12 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
         changed |= addDefaultRole(yaml, "system", "System", "&d", true, 300);
         changed |= addDefaultRole(yaml, "media", "Media", "&e", false, 200);
         changed |= addDefaultRole(yaml, "donater", "Donater", "&6", true, 100);
-        String donaterDisplay = yaml.getString("roles.donater.display-name", "Donater");
+        changed |= addDefaultRole(yaml, "builder", "Builder", "&3", true, 50);
+
+        String donaterDisplay = yaml.getString(
+                "roles.donater.display-name",
+                "Donater"
+        );
         if (donaterDisplay.equalsIgnoreCase("Donator")) {
             yaml.set("roles.donater.display-name", "Donater");
             changed = true;
@@ -64,7 +70,9 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
 
         ConfigurationSection section = yaml.getConfigurationSection("roles");
         if (section == null || section.getKeys(false).isEmpty()) {
-            throw new IllegalStateException("roles.yml does not contain any role definition.");
+            throw new IllegalStateException(
+                    "roles.yml does not contain any role definition."
+            );
         }
 
         roles.clear();
@@ -85,17 +93,28 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
                         yaml.getInt(path + "priority", 0)
                 );
                 if (roles.putIfAbsent(id, definition) != null) {
-                    throw new IllegalArgumentException("Duplicate role id: " + id);
+                    throw new IllegalArgumentException(
+                            "Duplicate role id: " + id
+                    );
                 }
             } catch (IllegalArgumentException exception) {
                 plugin.getLogger().warning(
-                        "Ignoring invalid role '" + rawId + "': " + exception.getMessage()
+                        "Ignoring invalid role '" + rawId + "': "
+                                + exception.getMessage()
                 );
             }
         }
 
         for (String required : List.of(
-                "owner", "admin", "helper", "spectator", "system", "media", "donater")) {
+                "owner",
+                "admin",
+                "helper",
+                "spectator",
+                "system",
+                "media",
+                "donater",
+                "builder"
+        )) {
             if (!roles.containsKey(required)) {
                 throw new IllegalStateException(
                         "Required PS-SMP role is missing or invalid: " + required
@@ -103,7 +122,9 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
             }
         }
 
-        plugin.getLogger().info("Loaded " + roles.size() + " role definition(s).");
+        plugin.getLogger().info(
+                "Loaded " + roles.size() + " role definition(s)."
+        );
     }
 
     private boolean addDefaultRole(
@@ -141,11 +162,16 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
         try {
             File parent = file.getParentFile();
             if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                throw new IOException("Could not create PSCore data folder.");
+                throw new IOException(
+                        "Could not create PSCore data folder."
+                );
             }
             yaml.save(file);
         } catch (IOException exception) {
-            throw new IllegalStateException("Could not save roles.yml.", exception);
+            throw new IllegalStateException(
+                    "Could not save roles.yml.",
+                    exception
+            );
         }
     }
 
@@ -162,7 +188,9 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
 
     public List<RoleDefinition> getRoles() {
         List<RoleDefinition> result = new ArrayList<>(roles.values());
-        result.sort(Comparator.comparingInt(RoleDefinition::priority).reversed()
+        result.sort(Comparator
+                .comparingInt(RoleDefinition::priority)
+                .reversed()
                 .thenComparing(RoleDefinition::id));
         return List.copyOf(result);
     }
