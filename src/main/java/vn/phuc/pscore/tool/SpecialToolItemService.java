@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.tool;
 
 import org.bukkit.ChatColor;
@@ -18,13 +19,21 @@ public final class SpecialToolItemService {
     }
 
     public SpecialToolType getType(ItemStack item) {
-        if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
+        if (item == null
+                || item.getType().isAir()
+                || !item.hasItemMeta()) {
             return null;
         }
 
-        PersistentDataContainer data = item.getItemMeta().getPersistentDataContainer();
-        String id = data.get(keys.toolType(), PersistentDataType.STRING);
-        return SpecialToolType.fromId(id);
+        PersistentDataContainer data =
+                item.getItemMeta().getPersistentDataContainer();
+
+        return SpecialToolType.fromId(
+                data.get(
+                        keys.toolType(),
+                        PersistentDataType.STRING
+                )
+        );
     }
 
     public boolean isSpecialTool(ItemStack item) {
@@ -35,38 +44,66 @@ public final class SpecialToolItemService {
         if (item == null || !item.hasItemMeta()) {
             return 0L;
         }
-        return item.getItemMeta().getPersistentDataContainer().getOrDefault(
-                keys.expiresAt(),
-                PersistentDataType.LONG,
-                0L
-        );
+
+        return item.getItemMeta()
+                .getPersistentDataContainer()
+                .getOrDefault(
+                        keys.expiresAt(),
+                        PersistentDataType.LONG,
+                        0L
+                );
+    }
+
+    public boolean isPermanent(ItemStack item) {
+        return isSpecialTool(item)
+                && getExpiry(item) == Long.MAX_VALUE;
     }
 
     public boolean isExpired(ItemStack item) {
         long expiry = getExpiry(item);
+
         return isSpecialTool(item)
-                && (expiry <= 0L || System.currentTimeMillis() >= expiry);
+                && expiry != Long.MAX_VALUE
+                && (
+                        expiry <= 0L
+                                || System.currentTimeMillis() >= expiry
+                );
     }
 
     public boolean removeExpired(ItemStack item) {
         if (!isExpired(item)) {
             return false;
         }
+
         item.setAmount(0);
         return true;
     }
 
-    /** Refreshes the visible remaining-time lore without changing the stored deadline. */
+    /** Refreshes timed Eco lore; permanent Survival tools always display Vĩnh viễn. */
     public boolean updateRemainingLore(ItemStack item) {
         if (!isSpecialTool(item) || isExpired(item)) {
             return false;
         }
 
-        long remainingSeconds = Math.max(
-                0L,
-                (getExpiry(item) - System.currentTimeMillis() + 999L) / 1000L
-        );
-        String remainingText = ChatColor.YELLOW + "Còn lại: " + formatRemaining(remainingSeconds);
+        String remainingText;
+
+        if (isPermanent(item)) {
+            remainingText =
+                    ChatColor.GREEN + "Thời hạn: Vĩnh viễn";
+        } else {
+            long remainingSeconds = Math.max(
+                    0L,
+                    (
+                            getExpiry(item)
+                                    - System.currentTimeMillis()
+                                    + 999L
+                    ) / 1000L
+            );
+
+            remainingText = ChatColor.YELLOW
+                    + "Còn lại: "
+                    + formatRemaining(remainingSeconds);
+        }
 
         ItemMeta meta = item.getItemMeta();
         if (meta == null) {
@@ -76,9 +113,14 @@ public final class SpecialToolItemService {
         List<String> lore = meta.hasLore()
                 ? new ArrayList<>(meta.getLore())
                 : new ArrayList<>();
+
         int found = -1;
+
         for (int index = 0; index < lore.size(); index++) {
-            if (ChatColor.stripColor(lore.get(index)).startsWith("Còn lại:")) {
+            String plain = ChatColor.stripColor(lore.get(index));
+
+            if (plain.startsWith("Còn lại:")
+                    || plain.startsWith("Thời hạn:")) {
                 found = index;
                 break;
             }
@@ -87,10 +129,14 @@ public final class SpecialToolItemService {
         if (found >= 0 && remainingText.equals(lore.get(found))) {
             return false;
         }
+
         if (found >= 0) {
             lore.set(found, remainingText);
         } else {
-            lore.add(1, remainingText);
+            lore.add(
+                    Math.min(1, lore.size()),
+                    remainingText
+            );
         }
 
         meta.setLore(lore);
@@ -107,12 +153,15 @@ public final class SpecialToolItemService {
         if (days > 0L) {
             return days + " ngày " + hours + " giờ";
         }
+
         if (hours > 0L) {
             return hours + " giờ " + minutes + " phút";
         }
+
         if (minutes > 0L) {
             return minutes + " phút " + remainder + " giây";
         }
+
         return remainder + " giây";
     }
 
@@ -120,8 +169,14 @@ public final class SpecialToolItemService {
         if (item == null || !item.hasItemMeta()) {
             return false;
         }
-        String id = item.getItemMeta().getPersistentDataContainer()
-                .get(keys.toolId(), PersistentDataType.STRING);
+
+        String id = item.getItemMeta()
+                .getPersistentDataContainer()
+                .get(
+                        keys.toolId(),
+                        PersistentDataType.STRING
+                );
+
         return id != null && !id.isBlank();
     }
-            }
+}
