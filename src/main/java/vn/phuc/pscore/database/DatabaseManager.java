@@ -37,7 +37,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.ClusterSettingsMigrationV28",
             "vn.phuc.pscore.database.BountyContributionMigrationV29",
             "vn.phuc.pscore.database.ClusterStatisticsMigrationV30",
-            "vn.phuc.pscore.database.ClusterStatisticsBackfillMigrationV31"
+            "vn.phuc.pscore.database.ClusterStatisticsBackfillMigrationV31",
+            "vn.phuc.pscore.database.DailyQuestAndToolCraftMigrationV32"
     );
 
     private final PSCore plugin;
@@ -103,7 +104,9 @@ public final class DatabaseManager {
             }
         }
 
-        migrations.sort(Comparator.comparingInt(Migration::getVersion));
+        migrations.sort(
+                Comparator.comparingInt(Migration::getVersion)
+        );
 
         return List.copyOf(migrations);
     }
@@ -116,7 +119,8 @@ public final class DatabaseManager {
         try {
             createStartupBackupIfConfigured();
 
-            try (Connection connection = connectionFactory.openConnection()) {
+            try (Connection connection =
+                         connectionFactory.openConnection()) {
                 connectionFactory.initializeJournalMode(connection);
                 migrationRunner.run(connection);
             }
@@ -140,12 +144,14 @@ public final class DatabaseManager {
             initialized.set(true);
 
             plugin.getLogger().info(
-                    "SQLite database initialized: " + config.getDatabasePath()
+                    "SQLite database initialized: "
+                            + config.getDatabasePath()
             );
 
         } catch (Exception exception) {
             throw new DatabaseException(
-                    "PSCore database initialization failed. Plugin startup must not continue.",
+                    "PSCore database initialization failed. "
+                            + "Plugin startup must not continue.",
                     exception
             );
         }
@@ -165,7 +171,8 @@ public final class DatabaseManager {
         var backup = backups.createBackup();
 
         plugin.getLogger().info(
-                "Created startup database backup before migrations: " + backup
+                "Created startup database backup before migrations: "
+                        + backup
         );
     }
 
