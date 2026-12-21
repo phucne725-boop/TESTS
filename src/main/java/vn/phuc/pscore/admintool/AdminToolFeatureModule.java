@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.admintool;
 
 import org.bukkit.Bukkit;
@@ -136,6 +137,11 @@ public final class AdminToolFeatureModule
         holder.bind(inventory);
         fill(inventory);
 
+        inventory.setItem(4, item(
+                Material.NETHER_STAR,
+                "§6§lQUẢN LÝ TOP 10 & CHỮ NỔI 2D",
+                "§7Chọn một bảng để xem Top 10 hoặc quản lý TextDisplay."
+        ));
         inventory.setItem(10, item(
                 Material.GOLD_INGOT,
                 "§6§lTOP 10 TÀI SẢN ECO",
@@ -185,6 +191,18 @@ public final class AdminToolFeatureModule
                 Material.PLAYER_HEAD,
                 "§a§lTOP 10 TEAM THÀNH VIÊN",
                 "§7Số thành viên hiện tại của mỗi team."
+        ));
+        inventory.setItem(40, item(
+                Material.TNT,
+                "§c§lADMIN ABUSE",
+                "§7Khu vực công cụ Admin Abuse.",
+                "§eSắp có."
+        ));
+        inventory.setItem(42, item(
+                Material.BARRIER,
+                "§7§lSẮP CÓ",
+                "§7Khu vực tính năng quản trị tiếp theo.",
+                "§eChưa được triển khai."
         ));
 
         player.openInventory(inventory);
@@ -351,10 +369,16 @@ public final class AdminToolFeatureModule
 
         plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
         int slot = event.getRawSlot();
+
         if (holder.board() == null) {
             Board selected = boardAtMainSlot(slot);
             if (selected != null) {
                 openBoard(player, selected);
+            } else if (slot == 40 || slot == 42) {
+                player.sendMessage(
+                        "§eMục này đang được phát triển và sẽ có trong bản cập nhật sau."
+                );
+                plugin.getSoundService().play(player, SoundCue.FAILURE);
             }
             return;
         }
@@ -517,6 +541,7 @@ public final class AdminToolFeatureModule
             if (world == null) {
                 continue;
             }
+
             Location oldLocation = new Location(
                     world,
                     legacy.getDouble(path + "x"),
@@ -541,6 +566,7 @@ public final class AdminToolFeatureModule
                 }
             }
         }
+
         removeLegacyEntities();
     }
 
@@ -559,6 +585,7 @@ public final class AdminToolFeatureModule
                 if (!(entity instanceof TextDisplay display)) {
                     continue;
                 }
+
                 String stored = display.getPersistentDataContainer().get(
                         legacyBoardKey,
                         PersistentDataType.STRING
