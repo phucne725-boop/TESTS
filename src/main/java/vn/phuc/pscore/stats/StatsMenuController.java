@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.stats;
 
 import org.bukkit.Bukkit;
@@ -19,7 +20,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Read-only /stats inventory. */
+/** Read-only /stats inventory without a duplicate K/D line. */
 public final class StatsMenuController implements Listener {
 
     public StatsMenuController(Plugin plugin) {
@@ -31,12 +32,14 @@ public final class StatsMenuController implements Listener {
             String targetName,
             Money balance,
             PlayerStatistics statistics,
-            long playtimeSeconds
+            long playtimeSeconds,
+            long sellRevenue,
+            long shopSpending
     ) {
         StatsHolder holder = new StatsHolder(viewer.getUniqueId());
         Inventory inventory = Bukkit.createInventory(
                 holder,
-                27,
+                36,
                 "§8PS-Smp §7» §6Thống kê"
         );
         holder.bind(inventory);
@@ -67,16 +70,23 @@ public final class StatsMenuController implements Listener {
                 "§7Tổng số lần tử vong được ghi nhận."
         ));
         inventory.setItem(16, item(
-                Material.PAPER,
-                "§eK/D: §f" + statistics.getKills() + "/" + statistics.getDeaths(),
-                "§7Hiển thị theo dạng kills/deaths, không phải tỷ lệ thập phân."
+                Material.EMERALD,
+                "§aTiền bán vật phẩm: §f"
+                        + MoneyFormatter.format(Money.of(Math.max(0L, sellRevenue))),
+                "§7Tổng tiền nhận từ giao dịch /sell."
+        ));
+        inventory.setItem(20, item(
+                Material.CHEST,
+                "§eĐã chi tiêu Shop: §f"
+                        + MoneyFormatter.format(Money.of(Math.max(0L, shopSpending))),
+                "§7Tổng tiền đã dùng để mua hàng qua /shop."
         ));
         inventory.setItem(22, item(
                 Material.CLOCK,
                 "§bPlaytime: §f" + formatPlaytime(playtimeSeconds),
                 "§7Tổng thời gian đã chơi."
         ));
-        inventory.setItem(26, item(
+        inventory.setItem(31, item(
                 Material.BARRIER,
                 "§cĐóng",
                 "§7Đóng bảng thống kê."
@@ -87,15 +97,17 @@ public final class StatsMenuController implements Listener {
 
     @EventHandler
     public void onClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder() instanceof StatsHolder holder)) {
+        if (!(event.getView().getTopInventory().getHolder()
+                instanceof StatsHolder holder)) {
             return;
         }
+
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)
                 || !holder.viewerId.equals(player.getUniqueId())) {
             return;
         }
-        if (event.getRawSlot() == 26) {
+        if (event.getRawSlot() == 31) {
             player.closeInventory();
         }
     }
