@@ -1,18 +1,25 @@
+
 package vn.phuc.pscore.tool;
 
 import org.bukkit.Bukkit;
-import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.cluster.ClusterFeatureModule;
+import vn.phuc.pscore.npc.NpcManagementFeatureModule;
+import vn.phuc.pscore.npc.NpcType;
 import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.util.Objects;
 
+/** Special tools, Eco NPC shop and Survival crafting NPC integration. */
 public final class SpecialToolFeatureModule implements PSCore.FeatureModule {
 
     private SpecialToolMenuController menuController;
+    private SurvivalToolMenuController survivalToolMenu;
     private SpecialToolExpiryService expiryService;
+    private NpcManagementFeatureModule npcManager;
     private BukkitTask playerAndItemExpiryTask;
     private BukkitTask loadedContainerExpiryTask;
 
@@ -20,44 +27,82 @@ public final class SpecialToolFeatureModule implements PSCore.FeatureModule {
     public void enable(PSCore plugin) {
         Objects.requireNonNull(plugin, "plugin");
         RoleDisplayService roles = plugin.requireFeature(RoleDisplayService.class);
+        ClusterFeatureModule clusters = plugin.requireFeature(ClusterFeatureModule.class);
+        npcManager = plugin.requireFeature(NpcManagementFeatureModule.class);
 
         SpecialToolKeys keys = new SpecialToolKeys(plugin);
         SpecialToolItemService items = new SpecialToolItemService(keys);
         SpecialToolFactory factory = new SpecialToolFactory(keys);
-        SpecialToolDurabilityService durability = new SpecialToolDurabilityService();
+        SpecialToolDurabilityService durability =
+                new SpecialToolDurabilityService();
 
         SpecialToolPurchaseService purchases = new SpecialToolPurchaseService(
-                plugin.getEconomyService(), factory, roles);
+                plugin.getEconomyService(),
+                factory,
+                roles
+        );
         menuController = new SpecialToolMenuController(purchases, roles);
+        survivalToolMenu = new SurvivalToolMenuController(
+                plugin,
+                clusters,
+                roles,
+                factory
+        );
 
         AreaMiningService mining = new AreaMiningService(
-                new AreaMiningProtection(), durability);
+                new AreaMiningProtection(),
+                durability
+        );
         TreeFellingService treeFelling = new TreeFellingService(
-                new TreeDetectionService(), durability);
+                new TreeDetectionService(),
+                durability
+        );
         ChestSellService chestSelling = new ChestSellService(
-                plugin.getSellPriceCatalog(), plugin.getEconomyService(), items);
+                plugin.getSellPriceCatalog(),
+                plugin.getEconomyService(),
+                items
+        );
 
         expiryService = new SpecialToolExpiryService(items);
         PluginManager manager = plugin.getServer().getPluginManager();
         manager.registerEvents(menuController, plugin);
+        manager.registerEvents(survivalToolMenu, plugin);
         manager.registerEvents(new AreaMiningListener(items, mining), plugin);
         manager.registerEvents(new TreeAxeListener(items, treeFelling), plugin);
         manager.registerEvents(
-                new ChestSellListener(items, chestSelling, durability), plugin);
-        manager.registerEvents(new SpecialToolExpiryListener(plugin, items, expiryService), plugin);
+                new ChestSellListener(items, chestSelling, durability),
+                plugin
+        );
+        manager.registerEvents(
+                new SpecialToolExpiryListener(plugin, items, expiryService),
+                plugin
+        );
 
-        PluginCommand command = plugin.getCommand("toolshop");
-        if (command == null) {
-            throw new IllegalStateException("Command 'toolshop' is missing from plugin.yml.");
-        }
-        command.setExecutor(new SpecialToolCommand(menuController, roles));
+        npcManager.registerInteractionHandler(
+                NpcType.ECO_TOOL,
+                menuController::open
+        );
+        npcManager.registerInteractionHandler(
+                NpcType.ECO_AH,
+                player -> runExistingCommand(player, "ah")
+        );
+        npcManager.registerInteractionHandler(
+                NpcType.ECO_ORDER,
+                player -> runExistingCommand(player, "order")
+        );
+        npcManager.registerInteractionHandler(
+                NpcType.SURVIVAL_TOOL,
+                survivalToolMenu::open
+        );
+        npcManager.registerInteractionHandler(
+                NpcType.SURVIVAL_KIT,
+                player -> runExistingCommand(player, "kit")
+        );
 
-        // Clean inventories/containers loaded before this module was enabled.
         expiryService.cleanOnlinePlayers();
         expiryService.cleanLoadedContainers();
         expiryService.cleanExpiredItemEntities();
 
-        // Refresh remaining-time lore and remove expired dropped items regularly.
         playerAndItemExpiryTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
                 () -> {
@@ -68,7 +113,6 @@ public final class SpecialToolFeatureModule implements PSCore.FeatureModule {
                 1_200L
         );
 
-        // Only loaded chunks are scanned; unloaded chunks are cleaned on ChunkLoadEvent.
         loadedContainerExpiryTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
                 expiryService::cleanLoadedContainers,
@@ -77,8 +121,16 @@ public final class SpecialToolFeatureModule implements PSCore.FeatureModule {
         );
 
         plugin.getLogger().info(
-                "Special tools enabled: 4 tools, 12-hour real-time expiry, loaded-container and AH expiry guards."
+                "Special tools enabled. Eco Tool, AH, Order and Survival Tool/Kit NPC handlers registered."
         );
+    }
+
+    private void runExistingCommand(Player player, String command) {
+        if (!player.performCommand(command)) {
+            player.sendMessage(
+                    "§cKhông thể mở chức năng /" + command + " lúc này."
+            );
+        }
     }
 
     @Override
@@ -91,7 +143,18 @@ public final class SpecialToolFeatureModule implements PSCore.FeatureModule {
             loadedContainerExpiryTask.cancel();
             loadedContainerExpiryTask = null;
         }
+
+        if (npcManager != null) {
+            npcManager.unregisterInteractionHandler(NpcType.ECO_TOOL);
+            npcManager.unregisterInteractionHandler(NpcType.ECO_AH);
+            npcManager.unregisterInteractionHandler(NpcType.ECO_ORDER);
+            npcManager.unregisterInteractionHandler(NpcType.SURVIVAL_TOOL);
+            npcManager.unregisterInteractionHandler(NpcType.SURVIVAL_KIT);
+            npcManager = null;
+        }
+
         menuController = null;
+        survivalToolMenu = null;
         expiryService = null;
     }
 }
