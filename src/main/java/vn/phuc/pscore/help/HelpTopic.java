@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.help;
 
 import org.bukkit.Material;
@@ -56,10 +57,7 @@ public enum HelpTopic {
                     "§7Xem giá trước khi xác nhận bán.",
                     " ",
                     "§e/worth [vật phẩm] [số lượng]",
-                    "§7Xem giá trị bán của vật phẩm.",
-                    " ",
-                    "§e/toolshop",
-                    "§7Cửa hàng công cụ đặc biệt dành cho người có rank."
+                    "§7Xem giá trị bán của vật phẩm."
             )
     ),
 
@@ -250,4 +248,4 @@ public enum HelpTopic {
 
         return Optional.empty();
     }
-                }
+}
