@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.cluster;
 
 import org.bukkit.command.PluginCommand;
@@ -8,16 +9,39 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
 
-/** Complements the existing Survival allowlist with the reverse ECO restriction. */
+/** Applies the reverse Eco restrictions and exposes shared commands in Survival. */
 public final class ClusterCommandPolicy implements Listener {
 
+    private static final Set<String> ECO_ONLY = Set.of(
+            "duel", "leavefight"
+    );
+
     private static final Set<String> SURVIVAL_ONLY = Set.of(
-            "back", "duel", "leavefight", "kit", "kits"
+            "back"
+    );
+
+    /**
+     * The legacy ClusterFeatureModule allowlist deliberately contains only a
+     * subset of commands. These commands are shared by both clusters and are
+     * dispatched here in Survival after applying their real role permissions.
+     */
+    private static final Set<String> SHARED_SURVIVAL_COMMANDS = Set.of(
+            "kit", "stats", "home", "sethome", "delhome",
+            "huongdan", "doimatkhau", "rank", "discord", "tiktok",
+            "youtube", "toolshop", "block", "unblock",
+            "text", "info", "admintool", "pschat",
+            "staffrole", "staffunrole", "stafftp", "stafftphere",
+            "ban", "unban", "invsee", "damage", "resetacc", "resetpass"
+    );
+
+    private static final Set<String> OWNER_ONLY = Set.of(
+            "text", "info", "admintool", "pschat"
     );
 
     private static final Set<String> ALWAYS_HIDDEN = Set.of(
@@ -26,58 +50,75 @@ public final class ClusterCommandPolicy implements Listener {
 
     private final PSCore plugin;
     private final ClusterFeatureModule clusters;
+    private final RoleDisplayService roles;
 
     public ClusterCommandPolicy(PSCore plugin, ClusterFeatureModule clusters) {
         this.plugin = plugin;
         this.clusters = clusters;
+        this.roles = plugin.requireFeature(RoleDisplayService.class);
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
-        ClusterId cluster = clusters.getCluster(player).orElse(null);
         String[] parts = parse(event.getMessage());
         if (parts.length == 0) {
             return;
         }
 
         String label = parts[0];
+        ClusterId cluster = clusters.getCluster(player).orElse(null);
+
         if (ALWAYS_HIDDEN.contains(label)) {
-            event.setCancelled(true);
-            player.sendMessage("§cLệnh này không khả dụng trên PS-SMP.");
+            deny(event, player, "§cLệnh này không khả dụng trên PS-SMP.");
             return;
         }
+
         if (cluster == null) {
-            event.setCancelled(true);
-            player.sendMessage("§eBạn cần chọn cụm trước khi sử dụng lệnh.");
+            deny(event, player, "§eBạn cần chọn cụm trước khi sử dụng lệnh.");
             return;
         }
 
         if (cluster == ClusterId.ECO && SURVIVAL_ONLY.contains(label)) {
-            event.setCancelled(true);
-            player.sendMessage("§cLệnh /" + label + " chỉ khả dụng trong cụm PS-Survival.");
+            deny(
+                    event,
+                    player,
+                    "§cLệnh /" + label + " chỉ khả dụng trong cụm PS-Survival."
+            );
             return;
         }
 
-        /*
-         * ClusterFeatureModule's legacy Survival whitelist predates /duel,
-         * /leavefight and /kit. Dispatch these three registered commands here,
-         * with the normal PluginCommand permission check, before its HIGHEST
-         * listener sees the event. This keeps its whitelist intact for every
-         * other command and avoids cancelling an unrelated security listener.
-         */
-        if (cluster == ClusterId.SURVIVAL
-                && SURVIVAL_ONLY.contains(label)
-                && !label.equals("back")) {
-            event.setCancelled(true);
-            PluginCommand registered = plugin.getCommand(label);
-            if (registered == null) {
-                player.sendMessage("§cLệnh /" + label + " hiện chưa được đăng ký.");
-                return;
-            }
-            String[] args = Arrays.copyOfRange(parts, 1, parts.length);
-            registered.execute(player, label, args);
+        if (cluster == ClusterId.SURVIVAL && ECO_ONLY.contains(label)) {
+            deny(
+                    event,
+                    player,
+                    "§cLệnh /" + label + " chỉ khả dụng trong cụm PS-Eco."
+            );
+            return;
         }
+
+        if (cluster != ClusterId.SURVIVAL
+                || !SHARED_SURVIVAL_COMMANDS.contains(label)) {
+            return;
+        }
+
+        event.setCancelled(true);
+        if (!canUseSharedCommand(player, label)) {
+            player.sendMessage("§cBạn không có quyền sử dụng lệnh này.");
+            return;
+        }
+
+        String registeredLabel = label.equals("kits") ? "kit" : label;
+        PluginCommand registered = plugin.getCommand(registeredLabel);
+        if (registered == null) {
+            player.sendMessage(
+                    "§cLệnh /" + registeredLabel + " hiện chưa được đăng ký."
+            );
+            return;
+        }
+
+        String[] args = Arrays.copyOfRange(parts, 1, parts.length);
+        registered.execute(player, registeredLabel, args);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -85,23 +126,62 @@ public final class ClusterCommandPolicy implements Listener {
         Player player = event.getPlayer();
         ClusterId cluster = clusters.getCluster(player).orElse(null);
 
-        event.getCommands().removeIf(command -> {
-            String label = normalize(command);
+        event.getCommands().removeIf(raw -> {
+            String label = normalize(raw);
             return ALWAYS_HIDDEN.contains(label)
-                    || (cluster == ClusterId.ECO && SURVIVAL_ONLY.contains(label));
+                    || (cluster == null)
+                    || (cluster == ClusterId.ECO && SURVIVAL_ONLY.contains(label))
+                    || (cluster == ClusterId.SURVIVAL && ECO_ONLY.contains(label));
         });
 
-        if (cluster == ClusterId.SURVIVAL) {
-            event.getCommands().add("duel");
-            event.getCommands().add("leavefight");
-            event.getCommands().add("kit");
+        if (cluster != ClusterId.SURVIVAL) {
+            return;
         }
+
+        for (String label : SHARED_SURVIVAL_COMMANDS) {
+            if (!canUseSharedCommand(player, label)) {
+                continue;
+            }
+            PluginCommand command = plugin.getCommand(label);
+            if (command != null && command.testPermissionSilent(player)) {
+                event.getCommands().add(label);
+            }
+        }
+    }
+
+    private boolean canUseSharedCommand(Player player, String label) {
+        if (OWNER_ONLY.contains(label)) {
+            return roles.isOwner(player);
+        }
+
+        return switch (label) {
+            case "staffrole", "staffunrole" -> roles.canManageRoles(player);
+            case "stafftp", "stafftphere" -> roles.canUseStaffTeleport(player);
+            case "ban", "unban" -> roles.canBan(player);
+            case "damage" -> roles.canUseDamage(player);
+            case "invsee" -> roles.isAdmin(player)
+                    || player.hasPermission("pscore.staff.invsee");
+            case "resetacc" -> roles.isAdmin(player)
+                    || player.hasPermission("pscore.staff.reset-account");
+            case "resetpass" -> roles.isAdmin(player);
+            default -> true;
+        };
+    }
+
+    private void deny(
+            PlayerCommandPreprocessEvent event,
+            Player player,
+            String message
+    ) {
+        event.setCancelled(true);
+        player.sendMessage(message);
     }
 
     private static String[] parse(String raw) {
         if (raw == null || raw.isBlank()) {
             return new String[0];
         }
+
         String value = raw.trim();
         if (value.startsWith("/")) {
             value = value.substring(1);
@@ -109,6 +189,7 @@ public final class ClusterCommandPolicy implements Listener {
         if (value.isBlank()) {
             return new String[0];
         }
+
         String[] parts = value.split("\\s+");
         parts[0] = normalize(parts[0]);
         if (parts[0].equals("kits")) {
@@ -121,6 +202,7 @@ public final class ClusterCommandPolicy implements Listener {
         if (command == null) {
             return "";
         }
+
         String value = command.toLowerCase(Locale.ROOT).trim();
         int separator = value.lastIndexOf(':');
         if (separator >= 0 && separator + 1 < value.length()) {
