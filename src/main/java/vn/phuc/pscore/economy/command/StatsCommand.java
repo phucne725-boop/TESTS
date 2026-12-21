@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.economy.command;
 
 import org.bukkit.Bukkit;
@@ -5,23 +6,34 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.economy.Money;
+import vn.phuc.pscore.stats.PlayerFinancialStatsRepository;
 import vn.phuc.pscore.stats.PlayerStatistics;
 import vn.phuc.pscore.stats.StatsMenuController;
 
 import java.util.UUID;
 
+/** Opens the player's read-only statistics GUI. */
 public final class StatsCommand extends EconomyCommandBase {
 
     private final StatsMenuController menu;
+    private final PlayerFinancialStatsRepository financialStats;
+    private final PSCore plugin;
 
     public StatsCommand(EconomyCommandContext context) {
         super(context);
-        Plugin plugin = context.getPlugin();
-        this.menu = new StatsMenuController(plugin);
-        Bukkit.getPluginManager().registerEvents(menu, plugin);
+        if (!(context.getPlugin() instanceof PSCore core)) {
+            throw new IllegalArgumentException(
+                    "StatsCommand requires the PSCore plugin instance."
+            );
+        }
+        this.plugin = core;
+        this.menu = new StatsMenuController(core);
+        this.financialStats = new PlayerFinancialStatsRepository(
+                core.getDatabaseManager()
+        );
+        Bukkit.getPluginManager().registerEvents(menu, core);
     }
 
     @Override
@@ -61,22 +73,34 @@ public final class StatsCommand extends EconomyCommandBase {
                 : target.getName() == null ? args[0] : target.getName();
 
         try {
-            PlayerStatistics statistics = context.getStatistics()
-                    .getOrCreate(targetId);
+            // Ensure the account row exists before player_stats is created,
+            // because player_stats references player_accounts by UUID.
             Money balance = context.getEconomy()
                     .getOrCreateAccount(targetId, targetName)
                     .getBalance();
+            PlayerStatistics statistics = context.getStatistics()
+                    .getOrCreate(targetId);
+            PlayerFinancialStatsRepository.Totals totals =
+                    financialStats.find(targetId);
 
-            long playtime = statistics.getPlaytimeSeconds();
-            if (onlineTarget != null && context.getPlugin() instanceof PSCore core) {
-                playtime += core.getStatisticsManager()
+            long playtimeSeconds = statistics.getPlaytimeSeconds();
+            if (onlineTarget != null) {
+                playtimeSeconds += plugin.getStatisticsManager()
                         .getPlaytimeTracker()
                         .getCurrentSessionSeconds(targetId);
             }
 
-            menu.open(viewer, targetName, balance, statistics, playtime);
+            menu.open(
+                    viewer,
+                    targetName,
+                    balance,
+                    statistics,
+                    playtimeSeconds,
+                    totals.sellRevenue(),
+                    totals.shopSpending()
+            );
         } catch (RuntimeException exception) {
-            context.getPlugin().getLogger().warning(
+            plugin.getLogger().warning(
                     "Could not load statistics for " + targetName
                             + ": " + exception.getMessage()
             );
