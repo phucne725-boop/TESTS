@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.admintool;
 
 import vn.phuc.pscore.database.DatabaseManager;
@@ -140,10 +141,13 @@ public final class AdminToolLeaderboardRepository {
     private String source(Board board) {
         return switch (board) {
             case ECO_MONEY -> """
-                    SELECT uuid AS entry_id,
-                           username AS entry_name,
-                           balance AS value
-                    FROM player_accounts
+                    SELECT a.uuid AS entry_id,
+                           a.username AS entry_name,
+                           a.balance AS value
+                    FROM player_accounts a
+                    JOIN cluster_player_stats s
+                      ON s.player_uuid = a.uuid
+                     AND s.cluster_id = 'eco'
                     """;
             case ECO_PLAYTIME -> playerClusterSource("eco", "playtime_seconds");
             case ECO_KILLS -> playerClusterSource("eco", "kills");
@@ -155,9 +159,12 @@ public final class AdminToolLeaderboardRepository {
                            SUM(j.amount) AS value
                     FROM player_accounts a
                     JOIN transaction_journal j
-                      ON j.target_uuid = a.uuid
+                      ON j.actor_uuid = a.uuid
                      AND j.transaction_type = 'SERVER_SELL'
                      AND j.status = 'COMPLETED'
+                    JOIN cluster_player_stats s
+                      ON s.player_uuid = a.uuid
+                     AND s.cluster_id = 'eco'
                     GROUP BY a.uuid, a.username
                     """;
             case SHOP_SPENDING -> """
@@ -167,6 +174,9 @@ public final class AdminToolLeaderboardRepository {
                     FROM player_accounts a
                     JOIN shop_purchase_history h
                       ON h.player_uuid = a.uuid
+                    JOIN cluster_player_stats s
+                      ON s.player_uuid = a.uuid
+                     AND s.cluster_id = 'eco'
                     GROUP BY a.uuid, a.username
                     """;
             case TEAM_KILLS -> """
