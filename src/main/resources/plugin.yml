@@ -1,3 +1,4 @@
+
 name: PSCore
 version: 0.1.0-BETA
 main: vn.phuc.pscore.PSCore
@@ -214,10 +215,6 @@ commands:
   doimatkhau:
     description: Đổi mật khẩu tài khoản.
     usage: "/doimatkhau <mật khẩu hiện tại> <mật khẩu mới>"
-
-  toolshop:
-    description: Mở cửa hàng công cụ đặc biệt dành cho người chơi có rank.
-    usage: "/toolshop"
 
   rank:
     description: Xem thông tin rank người chơi và rank hệ thống.
