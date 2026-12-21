@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.spawn;
 
 import org.bukkit.Bukkit;
@@ -177,7 +178,15 @@ public final class SpawnFeatureModule
     }
 
     private boolean canBuild(Player player) {
-        return buildUnlocked && roles.isOwner(player);
+        if (!buildUnlocked || player == null) {
+            return false;
+        }
+        if (roles.isOwner(player)) {
+            return true;
+        }
+        return roles.getRole(player)
+                .map(role -> role.id().equalsIgnoreCase("builder"))
+                .orElse(false);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -205,6 +214,7 @@ public final class SpawnFeatureModule
         }
         if (event.getClickedBlock() != null
                 && spawnService.isSpawnWorld(event.getClickedBlock().getWorld())
+                && event.getClickedBlock().getType() != Material.ENDER_CHEST
                 && !canBuild(event.getPlayer())
                 && event.getClickedBlock().getType().isInteractable()) {
             event.setCancelled(true);
@@ -427,4 +437,4 @@ public final class SpawnFeatureModule
             );
         }
     }
-        }
+}
