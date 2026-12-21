@@ -1,6 +1,8 @@
+
 package vn.phuc.pscore.tool;
 
 import org.bukkit.ChatColor;
+import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
@@ -27,19 +29,75 @@ public final class SpecialToolFactory {
         this.keys = keys;
     }
 
+    /** Creates the existing Eco-shop version with its original material. */
     public ItemStack create(SpecialToolType type) {
         return create(type, System.currentTimeMillis() + DURATION_MILLIS);
     }
 
     public ItemStack create(SpecialToolType type, long expiresAt) {
-        ItemStack item = new ItemStack(type.getMaterial());
+        return createItem(
+                type,
+                type.getMaterial(),
+                type.getDisplayName(),
+                expiresAt,
+                false
+        );
+    }
+
+    /** Creates the Netherite version earned from Survival crafting recipes. */
+    public ItemStack createSurvivalCrafted(SpecialToolType type) {
+        Material material;
+        String displayName;
+
+        switch (type) {
+            case SILK_TOUCH_PICKAXE -> {
+                material = Material.NETHERITE_PICKAXE;
+                displayName = "Cuốc Netherite 3x3 Silk Touch";
+            }
+            case FORTUNE_PICKAXE -> {
+                material = Material.NETHERITE_PICKAXE;
+                displayName = "Cuốc Netherite 3x3 Fortune III";
+            }
+            case TREE_AXE -> {
+                material = Material.NETHERITE_AXE;
+                displayName = "Rìu Netherite đặc biệt";
+            }
+            case CHEST_SELL_AXE -> throw new IllegalArgumentException(
+                    "Chest selling axe is not available in Survival crafting."
+            );
+            default -> throw new IllegalArgumentException(
+                    "Unsupported Survival special tool: " + type
+            );
+        }
+
+        return createItem(
+                type,
+                material,
+                displayName,
+                System.currentTimeMillis() + DURATION_MILLIS,
+                true
+        );
+    }
+
+    private ItemStack createItem(
+            SpecialToolType type,
+            Material material,
+            String displayName,
+            long expiresAt,
+            boolean survivalCrafted
+    ) {
+        if (type == null || material == null) {
+            throw new IllegalArgumentException("Special tool type/material is required.");
+        }
+
+        ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
         if (meta == null) {
             throw new IllegalStateException("Could not create special tool metadata.");
         }
 
         meta.setDisplayName(
-                ChatColor.GOLD.toString() + ChatColor.BOLD + type.getDisplayName()
+                ChatColor.GOLD.toString() + ChatColor.BOLD + displayName
         );
 
         List<String> lore = new ArrayList<>();
@@ -76,16 +134,37 @@ public final class SpecialToolFactory {
             }
         }
 
-        lore.add(ChatColor.RED + "Hết hạn: " + EXPIRY_FORMAT.format(Instant.ofEpochMilli(expiresAt)));
+        if (survivalCrafted) {
+            meta.addEnchant(Enchantment.MENDING, 1, true);
+            if (type == SpecialToolType.TREE_AXE) {
+                meta.addEnchant(Enchantment.SILK_TOUCH, 1, true);
+                lore.add(ChatColor.GREEN + "Mending I + Silk Touch");
+            } else {
+                lore.add(ChatColor.GREEN + "Mending I");
+            }
+            lore.add(ChatColor.DARK_AQUA + "Chế tạo tại NPC Tool Survival");
+        }
+
+        lore.add(ChatColor.RED + "Hết hạn: "
+                + EXPIRY_FORMAT.format(Instant.ofEpochMilli(expiresAt)));
         meta.setLore(lore);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
 
         meta.getPersistentDataContainer().set(
-                keys.toolType(), PersistentDataType.STRING, type.getId());
+                keys.toolType(),
+                PersistentDataType.STRING,
+                type.getId()
+        );
         meta.getPersistentDataContainer().set(
-                keys.expiresAt(), PersistentDataType.LONG, expiresAt);
+                keys.expiresAt(),
+                PersistentDataType.LONG,
+                expiresAt
+        );
         meta.getPersistentDataContainer().set(
-                keys.toolId(), PersistentDataType.STRING, UUID.randomUUID().toString());
+                keys.toolId(),
+                PersistentDataType.STRING,
+                UUID.randomUUID().toString()
+        );
 
         item.setItemMeta(meta);
         return item;
