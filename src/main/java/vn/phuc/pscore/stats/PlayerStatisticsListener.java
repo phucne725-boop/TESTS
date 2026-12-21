@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.stats;
 
 import org.bukkit.Bukkit;
@@ -28,6 +29,7 @@ public final class PlayerStatisticsListener implements Listener {
 
     private static final long ONE_SECOND_NANOS = 1_000_000_000L;
     private static final long CLUSTER_PLAYTIME_INTERVAL_TICKS = 20L;
+    private static final long GLOBAL_PLAYTIME_CHECKPOINT_INTERVAL_TICKS = 20L * 60L;
 
     private final PSCore plugin;
     private final EconomyService economy;
@@ -36,6 +38,7 @@ public final class PlayerStatisticsListener implements Listener {
     private final Map<UUID, ClusterPlaytimeSession> clusterSessions =
             new HashMap<>();
     private final BukkitTask clusterPlaytimeTask;
+    private final BukkitTask globalPlaytimeCheckpointTask;
 
     public PlayerStatisticsListener(
             PSCore plugin,
@@ -56,6 +59,12 @@ public final class PlayerStatisticsListener implements Listener {
                 this::tickClusterPlaytime,
                 CLUSTER_PLAYTIME_INTERVAL_TICKS,
                 CLUSTER_PLAYTIME_INTERVAL_TICKS
+        );
+        this.globalPlaytimeCheckpointTask = Bukkit.getScheduler().runTaskTimer(
+                plugin,
+                this::checkpointGlobalPlaytime,
+                GLOBAL_PLAYTIME_CHECKPOINT_INTERVAL_TICKS,
+                GLOBAL_PLAYTIME_CHECKPOINT_INTERVAL_TICKS
         );
     }
 
@@ -126,6 +135,26 @@ public final class PlayerStatisticsListener implements Listener {
                             + victim.getName(),
                     exception
             );
+        }
+    }
+
+    /**
+     * Saves online lifetime playtime once per minute. Previously the global
+     * counter was written mainly on quit or clean shutdown, so a crash could
+     * lose the uncheckpointed part of a long session.
+     */
+    private void checkpointGlobalPlaytime() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            try {
+                statistics.getPlaytimePersistence().checkpoint(
+                        player.getUniqueId()
+                );
+            } catch (RuntimeException exception) {
+                logFailure(
+                        "Could not checkpoint playtime for " + player.getName(),
+                        exception
+                );
+            }
         }
     }
 
