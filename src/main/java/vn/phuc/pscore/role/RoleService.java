@@ -1,5 +1,6 @@
 package vn.phuc.pscore.role;
 
+import org.bukkit.Bukkit;
 import vn.phuc.pscore.PSCore;
 
 import java.time.Instant;
@@ -12,6 +13,7 @@ import java.util.UUID;
 public final class RoleService implements PSCore.FeatureModule {
 
     private RoleRepository repository;
+    private PSCore plugin;
 
     public RoleService() {
     }
@@ -22,7 +24,7 @@ public final class RoleService implements PSCore.FeatureModule {
 
     @Override
     public void enable(PSCore plugin) {
-        Objects.requireNonNull(plugin, "plugin");
+        this.plugin = Objects.requireNonNull(plugin, "plugin");
         if (repository == null) {
             repository = new SqliteRoleRepository(plugin.getDatabaseManager());
         }
@@ -31,6 +33,7 @@ public final class RoleService implements PSCore.FeatureModule {
     @Override
     public void disable() {
         // Repository operations use short-lived SQLite connections.
+        plugin = null;
     }
 
     public RoleAssignment assign(
@@ -73,6 +76,7 @@ public final class RoleService implements PSCore.FeatureModule {
             );
         }
 
+        fireChanged(assignment, RoleChangedEvent.ChangeType.ASSIGNED);
         return assignment;
     }
 
@@ -81,7 +85,9 @@ public final class RoleService implements PSCore.FeatureModule {
         Optional<RoleAssignment> assignment = repository().find(playerId);
 
         if (assignment.isPresent() && assignment.get().isExpired(Instant.now())) {
-            repository().delete(playerId);
+            if (repository().delete(playerId)) {
+                fireChanged(assignment.get(), RoleChangedEvent.ChangeType.REVOKED);
+            }
             return Optional.empty();
         }
         return assignment;
@@ -97,7 +103,45 @@ public final class RoleService implements PSCore.FeatureModule {
     }
 
     public boolean revoke(UUID playerId) {
-        return repository().delete(Objects.requireNonNull(playerId, "playerId"));
+        Objects.requireNonNull(playerId, "playerId");
+        RoleAssignment previous = repository().find(playerId).orElse(null);
+        boolean removed = repository().delete(playerId);
+        if (removed && previous != null) {
+            fireChanged(previous, RoleChangedEvent.ChangeType.REVOKED);
+        }
+        return removed;
+    }
+
+    /** Shortens the existing assignment without allowing a Discord command to extend it. */
+    public RoleAssignment updateExpiry(UUID playerId, String expectedRoleId, Instant expiresAt) {
+        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(expectedRoleId, "expectedRoleId");
+        Objects.requireNonNull(expiresAt, "expiresAt");
+        if (!expiresAt.isAfter(Instant.now())) {
+            throw new IllegalArgumentException("Role expiry must be in the future.");
+        }
+
+        RoleAssignment current = find(playerId).orElseThrow(
+                () -> new IllegalStateException("Player does not have an active role."));
+        if (!current.roleId().equalsIgnoreCase(expectedRoleId)) {
+            throw new IllegalStateException("Player currently has a different role.");
+        }
+        if (current.expiresAt() != null && expiresAt.isAfter(current.expiresAt())) {
+            throw new IllegalArgumentException("This operation may only shorten the current role duration.");
+        }
+        if (!repository().updateExpiry(playerId, expiresAt)) {
+            throw new IllegalStateException("Could not update the role expiry.");
+        }
+
+        RoleAssignment updated = new RoleAssignment(
+                current.playerId(),
+                current.roleId(),
+                current.assignedBy(),
+                current.assignedAt(),
+                expiresAt
+        );
+        fireChanged(updated, RoleChangedEvent.ChangeType.UPDATED);
+        return updated;
     }
 
     public int removeExpired() {
@@ -106,9 +150,31 @@ public final class RoleService implements PSCore.FeatureModule {
         for (RoleAssignment assignment : expired) {
             if (repository().delete(assignment.playerId())) {
                 removed++;
+                fireChanged(assignment, RoleChangedEvent.ChangeType.REVOKED);
             }
         }
         return removed;
+    }
+
+
+    private void fireChanged(RoleAssignment assignment, RoleChangedEvent.ChangeType type) {
+        PSCore currentPlugin = plugin;
+        if (currentPlugin == null || !currentPlugin.isEnabled()) {
+            return;
+        }
+        Runnable publish = () -> Bukkit.getPluginManager().callEvent(
+                new RoleChangedEvent(
+                        assignment.playerId(),
+                        assignment.roleId(),
+                        type,
+                        assignment.expiresAt()
+                )
+        );
+        if (Bukkit.isPrimaryThread()) {
+            publish.run();
+        } else {
+            Bukkit.getScheduler().runTask(currentPlugin, publish);
+        }
     }
 
     private RoleRepository repository() {
