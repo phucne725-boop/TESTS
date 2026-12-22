@@ -1,4 +1,3 @@
-
 name: PSCore
 version: 0.1.0-BETA
 main: vn.phuc.pscore.PSCore
@@ -223,6 +222,10 @@ commands:
   discord:
     description: Hiển thị liên kết Discord PS-SMP.
     usage: "/discord"
+
+  link:
+    description: Liên kết tài khoản Minecraft với Discord bằng mã một lần.
+    usage: "/link <mã nhận từ Discord>"
 
   tiktok:
     description: Hiển thị liên kết TikTok PS-SMP.
