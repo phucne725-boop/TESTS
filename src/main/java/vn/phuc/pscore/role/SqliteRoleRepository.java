@@ -105,6 +105,21 @@ public final class SqliteRoleRepository implements RoleRepository {
     }
 
     @Override
+    public boolean updateExpiry(UUID playerId, Instant expiresAt) {
+        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(expiresAt, "expiresAt");
+        String sql = "UPDATE player_roles SET expires_at = ? WHERE player_uuid = ?";
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, expiresAt.getEpochSecond());
+            statement.setString(2, playerId.toString());
+            return statement.executeUpdate() == 1;
+        } catch (SQLException exception) {
+            throw new DatabaseException("Could not update player role expiry.", exception);
+        }
+    }
+
+    @Override
     public List<RoleAssignment> findExpired(Instant now) {
         Objects.requireNonNull(now, "now");
 
