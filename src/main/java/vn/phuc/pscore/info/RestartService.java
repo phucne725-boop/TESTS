@@ -3,6 +3,7 @@ package vn.phuc.pscore.info;
 import org.bukkit.Bukkit;
 import org.bukkit.scheduler.BukkitTask;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.discord.DiscordBridgeFeatureModule;
 
 import java.util.Objects;
 
@@ -26,6 +27,11 @@ public final class RestartService {
         }
 
         remainingSeconds = COUNTDOWN_SECONDS;
+
+        DiscordBridgeFeatureModule discord = plugin.getFeature(DiscordBridgeFeatureModule.class);
+        if (discord != null) {
+            discord.notifyMaintenanceScheduled();
+        }
 
         Bukkit.broadcastMessage(
                 "§c§lPS-SMP §8» §eMáy chủ sẽ khởi động lại sau 5 phút."
