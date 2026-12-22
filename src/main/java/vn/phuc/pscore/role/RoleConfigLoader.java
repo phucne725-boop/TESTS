@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.role;
 
 import org.bukkit.configuration.ConfigurationSection;
@@ -52,6 +51,7 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
         changed |= addDefaultRole(yaml, "spectator", "Spectator", "&b", false, 400);
         changed |= addDefaultRole(yaml, "system", "System", "&d", true, 300);
         changed |= addDefaultRole(yaml, "media", "Media", "&e", false, 200);
+        changed |= addDefaultRole(yaml, "booster", "Booster", "&d", true, 150);
         changed |= addDefaultRole(yaml, "donater", "Donater", "&6", true, 100);
         changed |= addDefaultRole(yaml, "builder", "Builder", "&3", true, 50);
 
@@ -112,6 +112,7 @@ public final class RoleConfigLoader implements PSCore.FeatureModule {
                 "spectator",
                 "system",
                 "media",
+                "booster",
                 "donater",
                 "builder"
         )) {
