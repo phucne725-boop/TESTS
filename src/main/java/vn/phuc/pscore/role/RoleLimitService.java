@@ -14,7 +14,7 @@ import java.util.UUID;
 public final class RoleLimitService {
 
     private static final Set<String> RANK_LIMIT_ROLES = Set.of(
-            "owner", "admin", "helper", "spectator", "system", "media", "donater", "donator"
+            "owner", "admin", "helper", "spectator", "system", "media", "booster", "donater", "donator"
     );
 
     private final RoleService roleService;
