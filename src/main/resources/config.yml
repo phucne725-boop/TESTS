@@ -1,4 +1,3 @@
-
 server:
   name: "PS-Smp"
   address: "pssmp.site"
@@ -70,6 +69,15 @@ settings:
 security:
   max-input-length: 64
   max-transaction-retries: 3
+
+# API nội bộ để Discord Bot kết nối với PSCore.
+# Mặc định tắt cho đến khi đã thiết lập token bí mật và cổng mạng.
+discord-api:
+  enabled: false
+  bind-address: "127.0.0.1"
+  port: 8765
+  token: ""
+  max-request-bytes: 65536
 
 # Legacy Owner UUID. Chỉ dùng để chuyển dữ liệu sang owner.yml khi owner.yml chưa tồn tại.
 owner:
@@ -236,6 +244,7 @@ features:
     - vn.phuc.pscore.team.TeamFeatureModule
     - vn.phuc.pscore.tab.TabFeatureModule
     - vn.phuc.pscore.info.InfoFeatureModule
+    - vn.phuc.pscore.discord.DiscordBridgeFeatureModule
     - vn.phuc.pscore.text.TextFeatureModule
     - vn.phuc.pscore.chat.PsChatFeatureModule
     - vn.phuc.pscore.admintool.AdminToolFeatureModule
