@@ -32,6 +32,13 @@ public final class InfoFeatureModule implements PSCore.FeatureModule {
         );
     }
 
+    public RestartService getRestartService() {
+        if (restartService == null) {
+            throw new IllegalStateException("InfoFeatureModule is not enabled.");
+        }
+        return restartService;
+    }
+
     @Override
     public void disable() {
         if (restartService != null) {
