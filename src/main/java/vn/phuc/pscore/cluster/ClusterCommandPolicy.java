@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.cluster;
 
 import org.bukkit.Material;
@@ -31,7 +30,7 @@ public final class ClusterCommandPolicy implements Listener {
 
     private static final Set<String> SHARED_SURVIVAL_COMMANDS = Set.of(
             "kit", "stats", "home", "sethome", "delhome",
-            "huongdan", "doimatkhau", "rank", "discord", "tiktok",
+            "huongdan", "doimatkhau", "rank", "discord", "link", "tiktok",
             "youtube", "block", "unblock",
             "text", "info", "admintool", "pschat",
             "staffrole", "staffunrole", "stafftp", "stafftphere",
