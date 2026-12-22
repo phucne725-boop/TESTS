@@ -15,5 +15,7 @@ public interface RoleRepository {
 
     boolean delete(UUID playerId);
 
+    boolean updateExpiry(UUID playerId, Instant expiresAt);
+
     List<RoleAssignment> findExpired(Instant now);
 }
