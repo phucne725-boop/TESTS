@@ -118,6 +118,13 @@ public final class RankFeatureModule
                         "§7Donate ủng hộ server phát triển.",
                         "§7Cách xác nhận được hướng dẫn trên Discord.",
                         "§aNhấn để xem cách nhận rank.")));
+        inventory.setItem(14, createItem(
+                Material.BEACON,
+                "§d§lBOOSTER",
+                List.of(
+                        "§7Dành cho thành viên đang boost Discord PS-SMP.",
+                        "§7Được đồng bộ rank trong thời gian boost hợp lệ.",
+                        "§aNhấn để xem điều kiện nhận rank.")));
 
         inventory.setItem(22, createItem(
                 Material.SHIELD,
@@ -165,6 +172,7 @@ public final class RankFeatureModule
         switch (event.getRawSlot()) {
             case 10 -> showMediaDetails(player);
             case 12 -> showDonaterDetails(player);
+            case 14 -> showBoosterDetails(player);
             case 28 -> showSystemRankDetails(player, "HELPER");
             case 30 -> showSystemRankDetails(player, "SYSTEM");
             case 32 -> showSystemRankDetails(player, "SPECTATOR");
@@ -198,6 +206,15 @@ public final class RankFeatureModule
         player.sendMessage("§7Dành cho người chơi donate/ủng hộ để server có thêm nguồn lực duy trì và phát triển.");
         player.sendMessage("§7Cách donate, xác nhận đóng góp và nhận rank được hướng dẫn trên Discord.");
         sendLink(player, "Discord để xem hướng dẫn Donater", DISCORD_URL);
+    }
+
+    private void showBoosterDetails(Player player) {
+        player.closeInventory();
+        player.sendMessage("§d§lRANK BOOSTER");
+        player.sendMessage("§7Bạn cần đang boost máy chủ Discord PS-SMP để nhận rank Booster.");
+        player.sendMessage("§7Bot sẽ kiểm tra trạng thái boost thực tế và đồng bộ rank Discord + Minecraft.");
+        player.sendMessage("§7Rank Booster có thời hạn 30 ngày; khi hết hạn, hệ thống sẽ thu hồi rank nếu không được cấp lại.");
+        sendLink(player, "Discord PS-SMP để xem trạng thái Booster", DISCORD_URL);
     }
 
     private void showSystemRankDetails(Player player, String rank) {
