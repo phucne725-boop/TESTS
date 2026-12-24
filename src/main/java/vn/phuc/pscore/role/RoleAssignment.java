@@ -19,6 +19,9 @@ public record RoleAssignment(
         Objects.requireNonNull(assignedAt, "assignedAt");
 
         roleId = roleId.trim().toLowerCase(java.util.Locale.ROOT);
+        if (roleId.equals("donator")) {
+            roleId = "donater";
+        }
 
         if (!roleId.matches("[a-z0-9_-]{1,32}")) {
             throw new IllegalArgumentException(
