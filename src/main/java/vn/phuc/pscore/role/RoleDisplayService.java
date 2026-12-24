@@ -177,7 +177,7 @@ public final class RoleDisplayService
             return;
         }
 
-        String roleTag = "[" + formatRole(definition) + ChatColor.RESET + "]";
+        String roleTag = formatRoleTags(player.getUniqueId(), definition);
         String decorated = roleTag
                 + (teamTag.isBlank() ? " " : " " + teamTag + " ")
                 + ChatColor.WHITE + player.getName();
@@ -306,19 +306,31 @@ public final class RoleDisplayService
             }
         }
 
-        String safeId = definition.id()
-                .replaceAll("[^a-zA-Z0-9_]", "_");
-
+        String safeId = definition.id().replaceAll("[^a-zA-Z0-9_]", "_");
         if (safeId.length() > 8) {
             safeId = safeId.substring(0, 8);
         }
+        return String.format(Locale.ROOT, "psr_%02d_%s", index, safeId);
+    }
 
-        return String.format(
-                Locale.ROOT,
-                "psr_%02d_%s",
-                index,
-                safeId
-        );
+    private String formatRoleTags(UUID playerId, RoleDefinition primary) {
+        List<RoleDefinition> definitions = new ArrayList<>();
+        if (primary != null) {
+            definitions.add(primary);
+        }
+        for (RoleAssignment assignment : roleService.findAll(playerId)) {
+            roleConfig.find(assignment.roleId()).ifPresent(definition -> {
+                if (definitions.stream().noneMatch(existing -> existing.id().equals(definition.id()))) {
+                    definitions.add(definition);
+                }
+            });
+        }
+        if (definitions.isEmpty()) {
+            return "";
+        }
+        return definitions.stream()
+                .map(definition -> "[" + formatRole(definition) + ChatColor.RESET + "]")
+                .collect(java.util.stream.Collectors.joining(" "));
     }
 
     public String formatRole(RoleDefinition definition) {
@@ -344,8 +356,7 @@ public final class RoleDisplayService
                     : Optional.empty();
         }
 
-        RoleDefinition previous =
-                activeRoles.get(player.getUniqueId());
+        RoleDefinition previous = activeRoles.get(player.getUniqueId());
 
         RoleDefinition current = roleService.find(player.getUniqueId())
                 .flatMap(assignment ->
@@ -603,4 +614,4 @@ public final class RoleDisplayService
         activeRoles.clear();
         ACTIVE.compareAndSet(this, null);
     }
-    }
+}
