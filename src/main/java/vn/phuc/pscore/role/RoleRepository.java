@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.role;
 
 import java.time.Instant;
@@ -5,17 +6,23 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Persistence contract for one active role per player. */
+/** Persistence contract for one primary role plus the optional Donater role. */
 public interface RoleRepository {
 
+    /** Returns the primary role; Donater is returned only when it is the sole role. */
     Optional<RoleAssignment> find(UUID playerId);
 
-    /** Inserts only when the player has no stored role; never overwrites. */
+    /** Returns every active persisted assignment, including Donater. */
+    List<RoleAssignment> findAll(UUID playerId);
+
+    /** Inserts one assignment without replacing another assignment. */
     boolean insert(RoleAssignment assignment);
 
-    boolean delete(UUID playerId);
+    /** Deletes exactly the named role from the player. */
+    boolean delete(UUID playerId, String roleId);
 
-    boolean updateExpiry(UUID playerId, Instant expiresAt);
+    /** Updates expiry for exactly the named role. */
+    boolean updateExpiry(UUID playerId, String roleId, Instant expiresAt);
 
     List<RoleAssignment> findExpired(Instant now);
 }
