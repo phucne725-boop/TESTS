@@ -1,15 +1,18 @@
+
 package vn.phuc.pscore.role;
 
 import org.bukkit.Bukkit;
 import vn.phuc.pscore.PSCore;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Persists exactly one active non-Owner role for each player. */
+/** Persists one primary role and an optional additional Donater role per player. */
 public final class RoleService implements PSCore.FeatureModule {
 
     private RoleRepository repository;
@@ -32,7 +35,6 @@ public final class RoleService implements PSCore.FeatureModule {
 
     @Override
     public void disable() {
-        // Repository operations use short-lived SQLite connections.
         plugin = null;
     }
 
@@ -45,8 +47,11 @@ public final class RoleService implements PSCore.FeatureModule {
         Objects.requireNonNull(playerId, "playerId");
         Objects.requireNonNull(definition, "definition");
 
-        if (definition.id().equalsIgnoreCase("owner")) {
-            throw new IllegalArgumentException("Owner is assigned only through server OP.");
+        String roleId = RoleCombinationPolicy.normalize(definition.id());
+        if (roleId.equals("owner")) {
+            throw new IllegalArgumentException(
+                    "Owner is assigned only through the server OP identity."
+            );
         }
 
         Instant now = Instant.now();
@@ -54,25 +59,24 @@ public final class RoleService implements PSCore.FeatureModule {
             throw new IllegalArgumentException("Role expiry must be in the future.");
         }
 
-        Optional<RoleAssignment> current = find(playerId);
-        if (current.isPresent()) {
-            throw new IllegalStateException(
-                    "Player already has role '" + current.get().roleId()
-                            + "'. Remove it with /staffunrole first."
-            );
+        List<RoleAssignment> current = findAll(playerId);
+        if (!RoleCombinationPolicy.canAssign(current, roleId)) {
+            throw new IllegalStateException(combinationError(current, roleId));
         }
 
         RoleAssignment assignment = new RoleAssignment(
                 playerId,
-                definition.id(),
+                roleId,
                 assignedBy,
                 now,
                 expiresAt
         );
 
         if (!repository().insert(assignment)) {
+            // The database also enforces one primary role plus one Donater,
+            // so simultaneous requests cannot bypass the combination policy.
             throw new IllegalStateException(
-                    "Player already has a role. Use /staffunrole first."
+                    "The requested role conflicts with the player's existing role assignments."
             );
         }
 
@@ -80,40 +84,89 @@ public final class RoleService implements PSCore.FeatureModule {
         return assignment;
     }
 
+    /** Returns the primary role, or Donater when it is the player's only role. */
     public Optional<RoleAssignment> find(UUID playerId) {
-        Objects.requireNonNull(playerId, "playerId");
-        Optional<RoleAssignment> assignment = repository().find(playerId);
+        return findAll(playerId).stream().findFirst();
+    }
 
-        if (assignment.isPresent() && assignment.get().isExpired(Instant.now())) {
-            if (repository().delete(playerId)) {
-                fireChanged(assignment.get(), RoleChangedEvent.ChangeType.REVOKED);
+    /** Returns all active roles in primary-first order. */
+    public List<RoleAssignment> findAll(UUID playerId) {
+        Objects.requireNonNull(playerId, "playerId");
+        Instant now = Instant.now();
+        List<RoleAssignment> stored = repository().findAll(playerId);
+        List<RoleAssignment> active = new ArrayList<>(stored.size());
+
+        for (RoleAssignment assignment : stored) {
+            if (assignment.isExpired(now)) {
+                if (repository().delete(playerId, assignment.roleId())) {
+                    fireChanged(assignment, RoleChangedEvent.ChangeType.REVOKED);
+                }
+            } else {
+                active.add(assignment);
             }
+        }
+
+        active.sort(Comparator
+                .comparing((RoleAssignment assignment) ->
+                        RoleCombinationPolicy.isDonater(assignment.roleId()))
+                .thenComparing(RoleAssignment::assignedAt)
+                .thenComparing(RoleAssignment::roleId));
+        return List.copyOf(active);
+    }
+
+    public Optional<RoleAssignment> findRole(UUID playerId, String roleId) {
+        if (playerId == null || roleId == null || roleId.isBlank()) {
             return Optional.empty();
         }
-        return assignment;
+        String normalized = RoleCombinationPolicy.normalize(roleId);
+        return findAll(playerId).stream()
+                .filter(assignment -> assignment.roleId().equals(normalized))
+                .findFirst();
+    }
+
+    public boolean canAssign(UUID playerId, String roleId) {
+        if (playerId == null || roleId == null || roleId.isBlank()) {
+            return false;
+        }
+        return RoleCombinationPolicy.canAssign(findAll(playerId), roleId);
     }
 
     public boolean hasRole(UUID playerId, String roleId) {
         if (playerId == null || roleId == null || roleId.isBlank()) {
             return false;
         }
-        return find(playerId)
-                .map(assignment -> assignment.roleId().equalsIgnoreCase(roleId.trim()))
-                .orElse(false);
+        String normalized = RoleCombinationPolicy.normalize(roleId);
+        return findAll(playerId).stream()
+                .anyMatch(assignment -> assignment.roleId().equals(normalized));
     }
 
+    /** Backward-compatible revoke: removes the primary role only. */
     public boolean revoke(UUID playerId) {
         Objects.requireNonNull(playerId, "playerId");
-        RoleAssignment previous = repository().find(playerId).orElse(null);
-        boolean removed = repository().delete(playerId);
-        if (removed && previous != null) {
+        RoleAssignment primary = find(playerId).orElse(null);
+        return primary != null && revoke(playerId, primary.roleId());
+    }
+
+    /** Removes exactly the requested role and preserves any other role. */
+    public boolean revoke(UUID playerId, String roleId) {
+        Objects.requireNonNull(playerId, "playerId");
+        RoleAssignment previous = findRole(playerId, roleId).orElse(null);
+        if (previous == null) {
+            return false;
+        }
+        boolean removed = repository().delete(playerId, previous.roleId());
+        if (removed) {
             fireChanged(previous, RoleChangedEvent.ChangeType.REVOKED);
         }
         return removed;
     }
 
-    /** Shortens the existing assignment without allowing a Discord command to extend it. */
-    public RoleAssignment updateExpiry(UUID playerId, String expectedRoleId, Instant expiresAt) {
+    /** Shortens one assignment; it never extends a finite assignment. */
+    public RoleAssignment updateExpiry(
+            UUID playerId,
+            String expectedRoleId,
+            Instant expiresAt
+    ) {
         Objects.requireNonNull(playerId, "playerId");
         Objects.requireNonNull(expectedRoleId, "expectedRoleId");
         Objects.requireNonNull(expiresAt, "expiresAt");
@@ -121,15 +174,14 @@ public final class RoleService implements PSCore.FeatureModule {
             throw new IllegalArgumentException("Role expiry must be in the future.");
         }
 
-        RoleAssignment current = find(playerId).orElseThrow(
-                () -> new IllegalStateException("Player does not have an active role."));
-        if (!current.roleId().equalsIgnoreCase(expectedRoleId)) {
-            throw new IllegalStateException("Player currently has a different role.");
-        }
+        RoleAssignment current = findRole(playerId, expectedRoleId).orElseThrow(
+                () -> new IllegalStateException("Player does not have that active role."));
         if (current.expiresAt() != null && expiresAt.isAfter(current.expiresAt())) {
-            throw new IllegalArgumentException("This operation may only shorten the current role duration.");
+            throw new IllegalArgumentException(
+                    "This operation may only shorten the current role duration."
+            );
         }
-        if (!repository().updateExpiry(playerId, expiresAt)) {
+        if (!repository().updateExpiry(playerId, current.roleId(), expiresAt)) {
             throw new IllegalStateException("Could not update the role expiry.");
         }
 
@@ -148,7 +200,7 @@ public final class RoleService implements PSCore.FeatureModule {
         List<RoleAssignment> expired = repository().findExpired(Instant.now());
         int removed = 0;
         for (RoleAssignment assignment : expired) {
-            if (repository().delete(assignment.playerId())) {
+            if (repository().delete(assignment.playerId(), assignment.roleId())) {
                 removed++;
                 fireChanged(assignment, RoleChangedEvent.ChangeType.REVOKED);
             }
@@ -156,6 +208,24 @@ public final class RoleService implements PSCore.FeatureModule {
         return removed;
     }
 
+    private String combinationError(List<RoleAssignment> current, String requestedRoleId) {
+        if (current.stream().anyMatch(assignment ->
+                assignment.roleId().equals(requestedRoleId))) {
+            return "Player already has role '" + requestedRoleId + "'.";
+        }
+        if (current.size() >= 2) {
+            return "A player may have at most one primary role plus Donater.";
+        }
+        if (current.isEmpty()) {
+            return "This role cannot be assigned.";
+        }
+        if (RoleCombinationPolicy.isDonater(requestedRoleId)
+                || current.stream().anyMatch(assignment ->
+                RoleCombinationPolicy.isDonater(assignment.roleId()))) {
+            return "Donater may be combined with exactly one other role; other roles cannot be combined with each other.";
+        }
+        return "Only Donater may be combined with one other role.";
+    }
 
     private void fireChanged(RoleAssignment assignment, RoleChangedEvent.ChangeType type) {
         PSCore currentPlugin = plugin;
