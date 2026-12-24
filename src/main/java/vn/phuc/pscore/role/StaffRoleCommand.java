@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.role;
 
 import org.bukkit.Bukkit;
@@ -17,11 +18,11 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** /staffrole <player> <role> [duration]. Each target must be role-free first. */
+/** /staffrole <player> <role> [duration], with Donater-only role stacking. */
 public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
 
     private static final Pattern DURATION = Pattern.compile("([1-9][0-9]*)([smhdw])");
-    private static final List<String> TIMED_ROLES = List.of("media", "donater", "donator", "booster");
+    private static final List<String> REQUIRED_DURATION_ROLES = List.of("media", "booster");
 
     private final PSCore plugin;
     private final RoleService roleService;
@@ -49,8 +50,8 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
     ) {
         if (args.length < 2 || args.length > 3) {
             sender.sendMessage("§eSử dụng: /staffrole <người chơi> <role> [thời hạn]");
-            sender.sendMessage("§7Ví dụ: /staffrole Steve media 30d");
-            sender.sendMessage("§7Media, Donater và Booster bắt buộc phải có thời hạn.");
+            sender.sendMessage("§7Ví dụ: /staffrole Steve helper 30d");
+            sender.sendMessage("§7Donater có thể cấp vĩnh viễn; Media và Booster cần thời hạn.");
             return true;
         }
 
@@ -59,14 +60,12 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§cRole không tồn tại: §f" + args[1]);
             return true;
         }
-
         if (!displayService.canAssignRole(sender, definition)) {
             sender.sendMessage(definition.id().equalsIgnoreCase("admin")
                     ? "§cChỉ Owner mới được cấp role Admin."
                     : "§cBạn không có cấp bậc phù hợp để cấp role này.");
             return true;
         }
-
         if (definition.id().equalsIgnoreCase("owner")) {
             sender.sendMessage("§cOwner được xác định bằng OP, không thể cấp bằng /staffrole.");
             return true;
@@ -77,21 +76,26 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§cKhông tìm thấy người chơi đã từng vào server: §f" + args[0]);
             return true;
         }
-        if (target.isOp()) {
-            sender.sendMessage("§cKhông thể cấp role cho Owner/OP.");
+        if (target.isOp()
+                && !(definition.id().equalsIgnoreCase("donater")
+                && RoleDisplayService.isSoleOwner(target.getUniqueId()))) {
+            sender.sendMessage("§cKhông thể cấp role cho OP; chỉ Owner chính thức mới có thể nhận Donater bổ sung.");
             return true;
         }
 
-        RoleAssignment currentRole = roleService.find(target.getUniqueId()).orElse(null);
-        if (currentRole != null) {
-            sender.sendMessage("§cNgười chơi này đã có role §f" + currentRole.roleId()
-                    + "§c. Hãy dùng /staffunrole trước khi cấp role khác.");
+        if (!roleService.canAssign(target.getUniqueId(), definition.id())) {
+            List<String> current = roleService.findAll(target.getUniqueId()).stream()
+                    .map(RoleAssignment::roleId)
+                    .toList();
+            sender.sendMessage("§cKhông thể cấp role này. Role hiện tại: §f"
+                    + (current.isEmpty() ? "không có" : String.join(" + ", current))
+                    + "§c. Chỉ Donater được phép kết hợp với một role khác.");
             return true;
         }
 
         String roleId = definition.id().toLowerCase(Locale.ROOT);
-        boolean needsDuration = TIMED_ROLES.contains(roleId);
-        if (needsDuration && args.length != 3) {
+        boolean requiresDuration = REQUIRED_DURATION_ROLES.contains(roleId);
+        if (requiresDuration && args.length != 3) {
             sender.sendMessage("§cRole " + definition.displayName()
                     + " bắt buộc nhập thời hạn, ví dụ: 30d, 2w hoặc 3m.");
             return true;
@@ -105,8 +109,8 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        if (needsDuration && expiresAt == null) {
-            sender.sendMessage("§cMedia, Donater và Booster không được cấp vĩnh viễn; phải nhập thời hạn cụ thể.");
+        if (requiresDuration && expiresAt == null) {
+            sender.sendMessage("§cMedia và Booster không được cấp vĩnh viễn; phải nhập thời hạn cụ thể.");
             return true;
         }
 
@@ -185,9 +189,13 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
             String prefix = args[0].toLowerCase(Locale.ROOT);
             List<String> names = new ArrayList<>();
             for (Player player : Bukkit.getOnlinePlayers()) {
-                if (!player.isOp()
-                        && roleService.find(player.getUniqueId()).isEmpty()
-                        && player.getName().toLowerCase(Locale.ROOT).startsWith(prefix)) {
+                if (player.isOp() && !RoleDisplayService.isSoleOwner(player.getUniqueId())) {
+                    continue;
+                }
+                if (player.getName().toLowerCase(Locale.ROOT).startsWith(prefix)
+                        && roleConfig.getRoles().stream().anyMatch(definition ->
+                        displayService.canAssignRole(sender, definition)
+                                && roleService.canAssign(player.getUniqueId(), definition.id()))) {
                     names.add(player.getName());
                 }
             }
@@ -195,23 +203,26 @@ public final class StaffRoleCommand implements CommandExecutor, TabCompleter {
         }
 
         if (args.length == 2) {
+            OfflinePlayer target = resolveTarget(args[0]);
+            if (target == null) {
+                return List.of();
+            }
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return roleConfig.getRoles().stream()
                     .filter(definition -> displayService.canAssignRole(sender, definition))
+                    .filter(definition -> roleService.canAssign(target.getUniqueId(), definition.id()))
                     .map(RoleDefinition::id)
                     .filter(id -> id.startsWith(prefix))
                     .toList();
         }
 
         if (args.length == 3) {
+            String roleId = RoleCombinationPolicy.normalize(args[1]);
             String prefix = args[2].toLowerCase(Locale.ROOT);
-            List<String> suggestions = args.length > 1
-                    && TIMED_ROLES.contains(args[1].toLowerCase(Locale.ROOT))
+            List<String> suggestions = REQUIRED_DURATION_ROLES.contains(roleId)
                     ? List.of("30m", "2h", "1d", "7d", "2w", "30d")
                     : List.of("30m", "2h", "1d", "7d", "2w", "30d", "permanent");
-            return suggestions.stream()
-                    .filter(value -> value.startsWith(prefix))
-                    .toList();
+            return suggestions.stream().filter(value -> value.startsWith(prefix)).toList();
         }
         return List.of();
     }
