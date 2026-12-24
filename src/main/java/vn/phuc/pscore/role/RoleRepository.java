@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.role;
 
 import java.time.Instant;
@@ -21,7 +20,7 @@ public interface RoleRepository {
     /** Deletes exactly the named role from the player. */
     boolean delete(UUID playerId, String roleId);
 
-    /** Updates expiry for exactly the named role. */
+    /** Updates expiry for exactly the named role; null means permanent. */
     boolean updateExpiry(UUID playerId, String roleId, Instant expiresAt);
 
     List<RoleAssignment> findExpired(Instant now);
