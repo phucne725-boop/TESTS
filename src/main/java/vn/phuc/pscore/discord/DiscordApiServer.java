@@ -241,11 +241,22 @@ public final class DiscordApiServer {
                 if (player.getName() != null) {
                     result.addProperty("minecraftName", player.getName());
                 }
-                RoleAssignment assignment = roleService.find(uuid).orElse(null);
-                if (assignment != null) {
-                    result.addProperty("minecraftRole", assignment.roleId());
+                List<RoleAssignment> assignments = roleService.findAll(uuid);
+                JsonArray roles = new JsonArray();
+                for (RoleAssignment assignment : assignments) {
+                    JsonObject role = new JsonObject();
+                    role.addProperty("role", assignment.roleId());
                     if (assignment.expiresAt() != null) {
-                        result.addProperty("roleExpiresAt", assignment.expiresAt().getEpochSecond());
+                        role.addProperty("expiresAt", assignment.expiresAt().getEpochSecond());
+                    }
+                    roles.add(role);
+                }
+                result.add("minecraftRoles", roles);
+                if (!assignments.isEmpty()) {
+                    RoleAssignment primary = assignments.get(0);
+                    result.addProperty("minecraftRole", primary.roleId());
+                    if (primary.expiresAt() != null) {
+                        result.addProperty("roleExpiresAt", primary.expiresAt().getEpochSecond());
                     }
                 }
             });
@@ -315,19 +326,31 @@ public final class DiscordApiServer {
             if (definition == null || definition.id().equals("owner")) {
                 throw new IllegalArgumentException("Unknown or protected role.");
             }
-            if (List.of("media", "donater", "booster").contains(definition.id())
+            if (List.of("media", "booster").contains(definition.id())
                     && expiresAt == null) {
-                throw new IllegalArgumentException("Media, Donater and Booster require an expiry time.");
+                throw new IllegalArgumentException("Media and Booster require an expiry time.");
             }
-            RoleAssignment current = roleService.find(uuid).orElse(null);
+
+            RoleAssignment existingSameRole = roleService.findRole(uuid, definition.id()).orElse(null);
             RoleAssignment assignment;
-            if (current == null) {
-                assignment = roleService.assign(uuid, definition, null, expiresAt);
-            } else if (current.roleId().equalsIgnoreCase(definition.id()) && expiresAt != null) {
-                assignment = roleService.updateExpiry(uuid, definition.id(), expiresAt);
+            if (existingSameRole != null) {
+                if (expiresAt == null) {
+                    if (!definition.id().equals("donater")) {
+                        throw new IllegalArgumentException("Only Donater may be permanent through this API.");
+                    }
+                    assignment = roleService.setExpiry(uuid, definition.id(), null);
+                } else {
+                    assignment = roleService.updateExpiry(uuid, definition.id(), expiresAt);
+                }
             } else {
-                throw new IllegalStateException(
-                        "Player already has role '" + current.roleId() + "'. Remove it before assigning another role.");
+                if (!roleService.canAssign(uuid, definition.id())) {
+                    List<String> currentRoles = roleService.findAll(uuid).stream()
+                            .map(RoleAssignment::roleId).toList();
+                    throw new IllegalStateException(
+                            "Cannot add role '" + definition.id() + "' beside " + currentRoles
+                                    + ". Only Donater may be combined with one other role.");
+                }
+                assignment = roleService.assign(uuid, definition, null, expiresAt);
             }
             Player online = Bukkit.getPlayer(uuid);
             if (online != null) {
@@ -357,15 +380,31 @@ public final class DiscordApiServer {
         }
         java.util.UUID uuid = java.util.UUID.fromString(requiredString(body, "minecraftUuid", 36));
         String actorDiscordId = requiredString(body, "actorDiscordId", 20);
+        String requestedRole = optionalString(body, "role", 32);
         if (repository.findDiscordId(uuid).isEmpty()) {
             throw new SecurityException("Target Minecraft account is not linked to Discord.");
         }
-        String currentRole = callOnMainThread(() ->
-                roleService.find(uuid).map(RoleAssignment::roleId).orElse(""));
-        authorizeRoleManager(actorDiscordId, currentRole.equalsIgnoreCase("admin"));
+        RoleAssignment currentAssignment = callOnMainThread(() -> requestedRole == null
+                ? roleService.find(uuid).orElse(null)
+                : roleService.findRole(uuid, requestedRole).orElse(null));
+        if (currentAssignment == null) {
+            JsonObject missing = new JsonObject();
+            missing.addProperty("ok", true);
+            missing.addProperty("revoked", false);
+            missing.addProperty("minecraftUuid", uuid.toString());
+            if (requestedRole != null) {
+                missing.addProperty("role", requestedRole);
+            }
+            repository.cacheRequest(requestId, "role_revoke", missing.toString());
+            send(exchange, 200, missing);
+            return;
+        }
+        authorizeRoleManager(actorDiscordId, currentAssignment.roleId().equalsIgnoreCase("admin"));
 
         JsonObject response = callOnMainThread(() -> {
-            boolean revoked = roleService.revoke(uuid);
+            boolean revoked = requestedRole == null
+                    ? roleService.revoke(uuid)
+                    : roleService.revoke(uuid, requestedRole);
             Player online = Bukkit.getPlayer(uuid);
             if (online != null) {
                 roleDisplay.refreshPlayer(online);
@@ -377,6 +416,7 @@ public final class DiscordApiServer {
             result.addProperty("ok", true);
             result.addProperty("revoked", revoked);
             result.addProperty("minecraftUuid", uuid.toString());
+            result.addProperty("role", currentAssignment.roleId());
             return result;
         });
         repository.cacheRequest(requestId, "role_revoke", response.toString());
