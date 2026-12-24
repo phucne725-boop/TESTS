@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.role;
 
 import org.bukkit.Bukkit;
@@ -13,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Removes a role. A different role can be assigned only after this succeeds. */
+/** Removes one selected role; omitting role removes the primary role only. */
 public final class StaffUnroleCommand implements CommandExecutor, TabCompleter {
 
     private final PSCore plugin;
@@ -41,8 +42,9 @@ public final class StaffUnroleCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§cChỉ Owner, Admin hoặc Helper mới được thu hồi role.");
             return true;
         }
-        if (args.length != 1) {
-            sender.sendMessage("§eSử dụng: /staffunrole <người chơi>");
+        if (args.length < 1 || args.length > 2) {
+            sender.sendMessage("§eSử dụng: /staffunrole <người chơi> [role]");
+            sender.sendMessage("§7Không nhập role sẽ thu hồi role chính; nhập donater để chỉ gỡ Donater.");
             return true;
         }
 
@@ -51,12 +53,22 @@ public final class StaffUnroleCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§cKhông tìm thấy người chơi đã từng vào server: §f" + args[0]);
             return true;
         }
-        if (target.isOp()) {
-            sender.sendMessage("§cKhông thể thu hồi Owner bằng /staffunrole. Owner được xác định bằng OP.");
+        if (target.isOp() && !RoleDisplayService.isSoleOwner(target.getUniqueId())) {
+            sender.sendMessage("§cKhông thể thu hồi role của OP không phải Owner chính thức.");
             return true;
         }
 
-        RoleAssignment assignment = roleService.find(target.getUniqueId()).orElse(null);
+        RoleAssignment assignment;
+        if (args.length == 2) {
+            assignment = roleService.findRole(target.getUniqueId(), args[1]).orElse(null);
+            if (assignment == null) {
+                sender.sendMessage("§eNgười chơi không có role §f" + args[1] + "§e.");
+                return true;
+            }
+        } else {
+            assignment = roleService.find(target.getUniqueId()).orElse(null);
+        }
+
         if (assignment == null) {
             sender.sendMessage("§eNgười chơi này hiện không có role được cấp riêng.");
             return true;
@@ -69,7 +81,7 @@ public final class StaffUnroleCommand implements CommandExecutor, TabCompleter {
         }
 
         try {
-            if (!roleService.revoke(target.getUniqueId())) {
+            if (!roleService.revoke(target.getUniqueId(), assignment.roleId())) {
                 sender.sendMessage("§eRole đã được thu hồi hoặc không còn tồn tại.");
                 return true;
             }
@@ -82,7 +94,7 @@ public final class StaffUnroleCommand implements CommandExecutor, TabCompleter {
 
             String targetName = target.getName() == null ? args[0] : target.getName();
             sender.sendMessage("§aĐã thu hồi role §f" + assignment.roleId()
-                    + " §acủa §f" + targetName + "§a. Có thể cấp role mới sau bước này.");
+                    + " §acủa §f" + targetName + "§a. Các role khác được giữ nguyên.");
         } catch (RuntimeException exception) {
             plugin.getLogger().warning("Could not revoke role from "
                     + target.getUniqueId() + ": " + exception.getMessage());
@@ -107,20 +119,33 @@ public final class StaffUnroleCommand implements CommandExecutor, TabCompleter {
             String alias,
             String[] args
     ) {
-        if (!displayService.canManageRoles(sender) || args.length != 1) {
+        if (!displayService.canManageRoles(sender)) {
             return List.of();
         }
-        String prefix = args[0].toLowerCase(Locale.ROOT);
-        List<String> names = new ArrayList<>();
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.isOp() || !player.getName().toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                continue;
+        if (args.length == 1) {
+            String prefix = args[0].toLowerCase(Locale.ROOT);
+            List<String> names = new ArrayList<>();
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (player.getName().toLowerCase(Locale.ROOT).startsWith(prefix)
+                        && roleService.findAll(player.getUniqueId()).stream()
+                        .anyMatch(role -> displayService.canRevokeRole(sender, role.roleId()))) {
+                    names.add(player.getName());
+                }
             }
-            RoleAssignment assignment = roleService.find(player.getUniqueId()).orElse(null);
-            if (assignment != null && displayService.canRevokeRole(sender, assignment.roleId())) {
-                names.add(player.getName());
-            }
+            return names;
         }
-        return names;
+        if (args.length == 2) {
+            OfflinePlayer target = resolveTarget(args[0]);
+            if (target == null) {
+                return List.of();
+            }
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return roleService.findAll(target.getUniqueId()).stream()
+                    .filter(role -> displayService.canRevokeRole(sender, role.roleId()))
+                    .map(RoleAssignment::roleId)
+                    .filter(roleId -> roleId.startsWith(prefix))
+                    .toList();
+        }
+        return List.of();
     }
 }
