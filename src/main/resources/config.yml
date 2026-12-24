@@ -248,5 +248,6 @@ features:
     - vn.phuc.pscore.text.TextFeatureModule
     - vn.phuc.pscore.chat.PsChatFeatureModule
     - vn.phuc.pscore.admintool.AdminToolFeatureModule
+    - vn.phuc.pscore.admintool.AdminToolBuildingFeatureModule
 
     - vn.phuc.pscore.duel.DuelFeatureModule
