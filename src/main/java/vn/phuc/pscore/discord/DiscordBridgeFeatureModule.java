@@ -23,6 +23,7 @@ public final class DiscordBridgeFeatureModule implements PSCore.FeatureModule, L
     private PSCore plugin;
     private DiscordRepository repository;
     private DiscordApiServer apiServer;
+    private DiscordBridgeWebSocketClient webSocketClient;
     private ExecutorService eventExecutor;
     private boolean enabled;
 
@@ -56,14 +57,28 @@ public final class DiscordBridgeFeatureModule implements PSCore.FeatureModule, L
 
         if (enabled) {
             String bind = plugin.getConfig().getString("discord-api.bind-address", "127.0.0.1");
-            int port = plugin.getConfig().getInt("discord-api.port", 8765);
+            int port = plugin.getConfig().getInt("discord-api.port", 25570);
             String token = plugin.getConfig().getString("discord-api.token", "");
             int maxBodyBytes = plugin.getConfig().getInt("discord-api.max-request-bytes", 65_536);
             apiServer = new DiscordApiServer(plugin, repository, token, maxBodyBytes);
             try {
                 apiServer.start(bind, port);
             } catch (IOException | RuntimeException exception) {
-                throw new IllegalStateException("Could not start the Discord bridge API.", exception);
+                throw new IllegalStateException("Could not start the local Discord bridge API.", exception);
+            }
+
+            boolean websocketEnabled = plugin.getConfig().getBoolean("discord-api.websocket.enabled", true);
+            if (websocketEnabled) {
+                String websocketUrl = plugin.getConfig().getString(
+                        "discord-api.websocket.url", "ws://78.154.103.53:9518/pscore/ws");
+                int reconnectSeconds = plugin.getConfig().getInt(
+                        "discord-api.websocket.reconnect-seconds", 5);
+                webSocketClient = new DiscordBridgeWebSocketClient(
+                        plugin, websocketUrl, token, port, reconnectSeconds);
+                webSocketClient.start();
+            } else {
+                plugin.getLogger().warning(
+                        "Discord API is enabled locally, but discord-api.websocket.enabled is false; the Discord Bot cannot use the reverse bridge.");
             }
         } else {
             plugin.getLogger().info(
@@ -152,6 +167,10 @@ public final class DiscordBridgeFeatureModule implements PSCore.FeatureModule, L
 
     @Override
     public void disable() {
+        if (webSocketClient != null) {
+            webSocketClient.close();
+            webSocketClient = null;
+        }
         if (apiServer != null) {
             apiServer.stop();
             apiServer = null;
