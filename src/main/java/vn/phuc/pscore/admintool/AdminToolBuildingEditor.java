@@ -1591,14 +1591,10 @@ public final class AdminToolBuildingEditor implements Listener {
             );
         }
 
-        private boolean hasFirst() {
-            return hasFirst;
-        }
-
-        private boolean hasBoth() {
+                private boolean hasBoth() {
             return hasFirst && hasSecond;
         }
-
+    
         private String summary() {
             if (!hasBoth()) {
                 return "Chưa đủ hai điểm.";
