@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.role;
 
 import org.bukkit.Bukkit;
@@ -180,6 +179,38 @@ public final class RoleService implements PSCore.FeatureModule {
             throw new IllegalArgumentException(
                     "This operation may only shorten the current role duration."
             );
+        }
+        if (!repository().updateExpiry(playerId, current.roleId(), expiresAt)) {
+            throw new IllegalStateException("Could not update the role expiry.");
+        }
+
+        RoleAssignment updated = new RoleAssignment(
+                current.playerId(),
+                current.roleId(),
+                current.assignedBy(),
+                current.assignedAt(),
+                expiresAt
+        );
+        fireChanged(updated, RoleChangedEvent.ChangeType.UPDATED);
+        return updated;
+    }
+
+    /** Changes one role's expiry; null converts the assignment to permanent. */
+    public RoleAssignment setExpiry(
+            UUID playerId,
+            String expectedRoleId,
+            Instant expiresAt
+    ) {
+        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(expectedRoleId, "expectedRoleId");
+        if (expiresAt != null && !expiresAt.isAfter(Instant.now())) {
+            throw new IllegalArgumentException("Role expiry must be in the future.");
+        }
+
+        RoleAssignment current = findRole(playerId, expectedRoleId).orElseThrow(
+                () -> new IllegalStateException("Player does not have that active role."));
+        if (Objects.equals(current.expiresAt(), expiresAt)) {
+            return current;
         }
         if (!repository().updateExpiry(playerId, current.roleId(), expiresAt)) {
             throw new IllegalStateException("Could not update the role expiry.");
