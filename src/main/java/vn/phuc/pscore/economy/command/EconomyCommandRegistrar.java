@@ -1,5 +1,6 @@
 package vn.phuc.pscore.economy.command;
 
+import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
 
 import java.util.Objects;
@@ -15,7 +16,9 @@ public final class EconomyCommandRegistrar {
     public void register() {
         registerCommand("bal", new BalanceCommand(context));
         registerCommand("pay", new PayCommand(context));
-        registerCommand("baltop", new BalanceTopCommand(context));
+        BalanceTopCommand baltop = new BalanceTopCommand(context);
+        registerCommand("baltop", baltop);
+        Bukkit.getPluginManager().registerEvents(baltop, context.getPlugin());
         registerCommand("stats", new StatsCommand(context));
     }
 
