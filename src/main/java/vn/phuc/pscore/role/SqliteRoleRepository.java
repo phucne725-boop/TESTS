@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.role;
 
 import vn.phuc.pscore.database.DatabaseException;
@@ -141,7 +140,6 @@ public final class SqliteRoleRepository implements RoleRepository {
     @Override
     public boolean updateExpiry(UUID playerId, String roleId, Instant expiresAt) {
         Objects.requireNonNull(playerId, "playerId");
-        Objects.requireNonNull(expiresAt, "expiresAt");
         String normalizedRoleId = RoleCombinationPolicy.normalize(roleId);
         if (normalizedRoleId.isBlank()) {
             return false;
@@ -154,7 +152,11 @@ public final class SqliteRoleRepository implements RoleRepository {
                 """;
         try (Connection connection = database.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, expiresAt.getEpochSecond());
+            if (expiresAt == null) {
+                statement.setNull(1, Types.BIGINT);
+            } else {
+                statement.setLong(1, expiresAt.getEpochSecond());
+            }
             statement.setString(2, playerId.toString());
             statement.setString(3, normalizedRoleId);
             return statement.executeUpdate() == 1;
