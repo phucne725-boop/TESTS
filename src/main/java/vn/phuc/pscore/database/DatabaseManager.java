@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.database;
 
 import vn.phuc.pscore.PSCore;
@@ -38,7 +39,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.ClusterStatisticsMigrationV30",
             "vn.phuc.pscore.database.ClusterStatisticsBackfillMigrationV31",
             "vn.phuc.pscore.database.DailyQuestAndToolCraftMigrationV32",
-            "vn.phuc.pscore.database.DiscordIntegrationMigrationV33"
+            "vn.phuc.pscore.database.DiscordIntegrationMigrationV33",
+            "vn.phuc.pscore.database.MultiRoleMigrationV34"
     );
 
     private final PSCore plugin;
