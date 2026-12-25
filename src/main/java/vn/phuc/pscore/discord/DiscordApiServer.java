@@ -8,31 +8,49 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.configuration.file.YamlConfiguration;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.cluster.ClusterFeatureModule;
 import vn.phuc.pscore.cluster.ClusterId;
+import vn.phuc.pscore.cluster.ClusterCommandPolicy;
 import vn.phuc.pscore.endworld.EndWorldFeatureModule;
 import vn.phuc.pscore.info.InfoFeatureModule;
+import vn.phuc.pscore.moderation.BanService;
+import vn.phuc.pscore.moderation.ModerationFeatureModule;
+import vn.phuc.pscore.moderation.PlayerBan;
 import vn.phuc.pscore.role.RoleAssignment;
 import vn.phuc.pscore.role.RoleConfigLoader;
 import vn.phuc.pscore.role.RoleDefinition;
 import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.role.RoleService;
 import vn.phuc.pscore.staff.OwnerIdentityService;
+import vn.phuc.pscore.team.TeamFeatureModule;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -51,6 +69,7 @@ public final class DiscordApiServer {
     private final RoleConfigLoader roleConfig;
     private final RoleDisplayService roleDisplay;
     private final ClusterFeatureModule clusters;
+    private final BanService banService;
     private final String token;
     private final int bodyLimit;
 
@@ -71,6 +90,7 @@ public final class DiscordApiServer {
         this.roleConfig = plugin.requireFeature(RoleConfigLoader.class);
         this.roleDisplay = plugin.requireFeature(RoleDisplayService.class);
         this.clusters = plugin.requireFeature(ClusterFeatureModule.class);
+        this.banService = plugin.requireFeature(ModerationFeatureModule.class).getBanService();
     }
 
     public void start(String bindAddress, int port) throws IOException {
@@ -151,6 +171,26 @@ public final class DiscordApiServer {
             }
             if ("POST".equals(method) && (API_PREFIX + "/chat/send").equals(path)) {
                 sendDiscordChat(exchange);
+                return;
+            }
+            if ("POST".equals(method) && (API_PREFIX + "/moderation/ban").equals(path)) {
+                banPlayer(exchange);
+                return;
+            }
+            if ("POST".equals(method) && (API_PREFIX + "/moderation/unban").equals(path)) {
+                unbanPlayer(exchange);
+                return;
+            }
+            if ("GET".equals(method) && (API_PREFIX + "/commands").equals(path)) {
+                getCommands(exchange);
+                return;
+            }
+            if ("GET".equals(method) && (API_PREFIX + "/updates/snapshot").equals(path)) {
+                getUpdatesSnapshot(exchange);
+                return;
+            }
+            if ("POST".equals(method) && (API_PREFIX + "/updates/published").equals(path)) {
+                markUpdatesPublished(exchange);
                 return;
             }
             if ("POST".equals(method) && (API_PREFIX + "/end").equals(path)) {
@@ -425,8 +465,8 @@ public final class DiscordApiServer {
 
     private void getInfo(HttpExchange exchange) throws Exception {
         String discordId = query(exchange, "discordId");
-        if (!isLinkedOwner(discordId)) {
-            throw new SecurityException("Only the linked Owner can access server information.");
+        if (!isAuthorizedOwner(discordId)) {
+            throw new SecurityException("Only the configured or linked Owner can access server information.");
         }
         JsonObject response = callOnMainThread(this::buildServerInfo);
         send(exchange, 200, response);
@@ -435,23 +475,58 @@ public final class DiscordApiServer {
     private void sendDiscordChat(HttpExchange exchange) throws Exception {
         JsonObject body = readJson(exchange);
         String discordId = requiredString(body, "discordId", 20);
-        if (!isLinkedOwner(discordId)) {
-            throw new SecurityException("Only the linked Owner can send Discord chat to Minecraft.");
+        boolean owner = isAuthorizedOwner(discordId);
+        UUID linkedUuid = owner ? OwnerIdentityService.getOwnerUuid()
+                : repository.findMinecraftUuid(discordId).orElse(null);
+        if (linkedUuid == null && !owner) {
+            throw new SecurityException("Bạn cần liên kết tài khoản Minecraft trước khi chat vào server.");
         }
         ClusterId cluster = ClusterId.fromKey(requiredString(body, "cluster", 16));
         String content = requiredString(body, "content", 500).trim();
+        String discordRankRaw = optionalString(body, "discordRank", 120);
         if (cluster == null || content.isBlank() || content.length() > 500
                 || content.indexOf('\n') >= 0 || content.indexOf('\r') >= 0) {
             throw new IllegalArgumentException("Invalid cluster or chat content.");
         }
 
         callOnMainThread(() -> {
-            java.util.UUID ownerUuid = OwnerIdentityService.getOwnerUuid();
-            OfflinePlayer owner = ownerUuid == null ? null : Bukkit.getOfflinePlayer(ownerUuid);
-            String ownerName = owner == null || owner.getName() == null ? "Owner" : owner.getName();
-            Component message = Component.text("[Discord] [Owner] " + ownerName + ": " + content);
+            String minecraftName;
+            String rankTags;
+            String teamTag = "";
+            if (owner) {
+                OfflinePlayer ownerPlayer = linkedUuid == null ? null : Bukkit.getOfflinePlayer(linkedUuid);
+                minecraftName = ownerPlayer == null ? null : ownerPlayer.getName();
+                if (minecraftName == null || minecraftName.isBlank()) {
+                    minecraftName = plugin.getConfig().getString(
+                            "discord-api.owner-fallback-name", ".PhucNe7251738");
+                }
+                rankTags = "[Owner]";
+            } else {
+                OfflinePlayer linkedPlayer = Bukkit.getOfflinePlayer(linkedUuid);
+                minecraftName = linkedPlayer.getName();
+                if (minecraftName == null || minecraftName.isBlank()) {
+                    minecraftName = "Unknown";
+                }
+                rankTags = formatDiscordRankTags(discordRankRaw);
+            }
+            if (linkedUuid != null) {
+                teamTag = TeamFeatureModule.getDisplayTag(linkedUuid, cluster);
+            }
+            String headerPrefix = owner ? "[Discord] [Owner]" : "[Discord] +";
+            if (!owner && !rankTags.isBlank()) {
+                headerPrefix += " " + rankTags;
+            }
+            Component header = Component.text(headerPrefix + " ");
+            if (!owner && !teamTag.isBlank()) {
+                header = header
+                        .append(LegacyComponentSerializer.legacySection().deserialize(teamTag))
+                        .append(Component.text(" "));
+            }
+            header = header.append(Component.text(minecraftName + " :"));
+            Component message = Component.text(content);
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (clusters.getCluster(player).orElse(null) == cluster) {
+                    player.sendMessage(header);
                     player.sendMessage(message);
                 }
             }
@@ -467,8 +542,8 @@ public final class DiscordApiServer {
     private void setEndState(HttpExchange exchange) throws Exception {
         JsonObject body = readJson(exchange);
         String discordId = requiredString(body, "discordId", 20);
-        if (!isLinkedOwner(discordId)) {
-            throw new SecurityException("Only the linked Owner can change End settings.");
+        if (!isAuthorizedOwner(discordId)) {
+            throw new SecurityException("Only the configured or linked Owner can change End settings.");
         }
         ClusterId cluster = ClusterId.fromKey(requiredString(body, "cluster", 16));
         if (cluster == null || !body.has("enabled") || !body.get("enabled").isJsonPrimitive()
@@ -492,8 +567,8 @@ public final class DiscordApiServer {
     private void restartServer(HttpExchange exchange) throws Exception {
         JsonObject body = readJson(exchange);
         String discordId = requiredString(body, "discordId", 20);
-        if (!isLinkedOwner(discordId)) {
-            throw new SecurityException("Only the linked Owner can restart the server.");
+        if (!isAuthorizedOwner(discordId)) {
+            throw new SecurityException("Only the configured or linked Owner can restart the server.");
         }
         boolean started = callOnMainThread(() -> plugin.requireFeature(
                 InfoFeatureModule.class).getRestartService().startCountdown());
@@ -502,6 +577,408 @@ public final class DiscordApiServer {
         response.addProperty("started", started);
         response.addProperty("warningSeconds", 300);
         send(exchange, started ? 202 : 409, response);
+    }
+
+    private void banPlayer(HttpExchange exchange) throws Exception {
+        JsonObject body = readJson(exchange);
+        String requestId = requiredString(body, "requestId", 128);
+        String cached = repository.getCachedRequest(requestId).orElse(null);
+        if (cached != null) {
+            sendRaw(exchange, 200, cached);
+            return;
+        }
+
+        String actorDiscordId = requiredString(body, "actorDiscordId", 20);
+        UUID actorUuid = authorizeDiscordModerator(actorDiscordId);
+        String playerName = requiredString(body, "playerName", 16);
+        String duration = requiredString(body, "duration", 16).toLowerCase(Locale.ROOT);
+        String reason = requiredString(body, "reason", 240);
+        if (playerName.matches(".*[\\r\\n\\p{Cntrl}].*")
+                || reason.matches(".*[\\r\\n\\p{Cntrl}].*")) {
+            throw new IllegalArgumentException("Tên người chơi hoặc lý do có ký tự không hợp lệ.");
+        }
+        Long expiresAtMillis = parseBanExpiry(duration);
+        boolean ownerActor = isAuthorizedOwner(actorDiscordId);
+
+        JsonObject response = callOnMainThread(() -> {
+            Player online = Bukkit.getPlayerExact(playerName);
+            OfflinePlayer target = online != null ? online : Bukkit.getOfflinePlayer(playerName);
+            if (online == null && !target.hasPlayedBefore()) {
+                throw new IllegalArgumentException("Không tìm thấy người chơi đã từng vào server: " + playerName);
+            }
+            UUID targetUuid = target.getUniqueId();
+            if (target.isOp() || OwnerIdentityService.isOwner(targetUuid)) {
+                throw new SecurityException("Không thể ban Owner hoặc tài khoản OP.");
+            }
+            RoleDefinition targetRole = roleDisplay.getRole(target).orElse(null);
+            if (targetRole != null && targetRole.id().equalsIgnoreCase("admin") && !ownerActor) {
+                throw new SecurityException("Chỉ Owner mới được ban người có role Admin.");
+            }
+
+            String actualName = target.getName() == null ? playerName : target.getName();
+            OfflinePlayer actor = actorUuid == null ? null : Bukkit.getOfflinePlayer(actorUuid);
+            String actorName = actor == null || actor.getName() == null
+                    ? plugin.getConfig().getString("discord-api.owner-fallback-name", ".PhucNe7251738")
+                    : actor.getName();
+            PlayerBan ban = new PlayerBan(
+                    targetUuid,
+                    actualName,
+                    actorUuid,
+                    actorName,
+                    reason,
+                    System.currentTimeMillis(),
+                    expiresAtMillis
+            );
+            banService.ban(ban);
+
+            JsonObject result = new JsonObject();
+            result.addProperty("ok", true);
+            result.addProperty("banned", true);
+            result.addProperty("playerName", actualName);
+            result.addProperty("reason", reason);
+            result.addProperty("permanent", expiresAtMillis == null);
+            if (expiresAtMillis != null) {
+                result.addProperty("expiresAt", expiresAtMillis / 1000L);
+            }
+            return result;
+        });
+        repository.cacheRequest(requestId, "discord_ban", response.toString());
+        send(exchange, 200, response);
+    }
+
+    private void unbanPlayer(HttpExchange exchange) throws Exception {
+        JsonObject body = readJson(exchange);
+        String requestId = requiredString(body, "requestId", 128);
+        String cached = repository.getCachedRequest(requestId).orElse(null);
+        if (cached != null) {
+            sendRaw(exchange, 200, cached);
+            return;
+        }
+
+        String actorDiscordId = requiredString(body, "actorDiscordId", 20);
+        authorizeDiscordModerator(actorDiscordId);
+        String playerName = requiredString(body, "playerName", 16);
+        if (playerName.matches(".*[\\r\\n\\p{Cntrl}].*")) {
+            throw new IllegalArgumentException("Tên người chơi không hợp lệ.");
+        }
+
+        JsonObject response = callOnMainThread(() -> {
+            var removed = banService.unbanByName(playerName);
+            if (removed.isEmpty()) {
+                Player online = Bukkit.getPlayerExact(playerName);
+                if (online != null) {
+                    removed = banService.unban(online.getUniqueId());
+                } else {
+                    OfflinePlayer offline = Bukkit.getOfflinePlayer(playerName);
+                    if (offline.hasPlayedBefore()) {
+                        removed = banService.unban(offline.getUniqueId());
+                    }
+                }
+            }
+            JsonObject result = new JsonObject();
+            result.addProperty("ok", true);
+            result.addProperty("unbanned", removed.isPresent());
+            if (removed.isPresent()) {
+                result.addProperty("playerName", removed.get().playerName());
+            }
+            return result;
+        });
+        repository.cacheRequest(requestId, "discord_unban", response.toString());
+        send(exchange, 200, response);
+    }
+
+    private UUID authorizeDiscordModerator(String discordId) throws Exception {
+        if (isAuthorizedOwner(discordId)) {
+            return OwnerIdentityService.getOwnerUuid();
+        }
+        UUID actorUuid = repository.findMinecraftUuid(discordId)
+                .orElseThrow(() -> new SecurityException("Staff cần liên kết tài khoản Minecraft trước khi dùng lệnh."));
+        boolean allowed = callOnMainThread(() -> {
+            if (OwnerIdentityService.isOwner(actorUuid)) {
+                return true;
+            }
+            Player online = Bukkit.getPlayer(actorUuid);
+            if (online != null && roleDisplay.canBan(online)) {
+                return true;
+            }
+            return roleService.find(actorUuid)
+                    .map(RoleAssignment::roleId)
+                    .map(role -> role.equalsIgnoreCase("admin"))
+                    .orElse(false);
+        });
+        if (!allowed) {
+            throw new SecurityException("Chỉ Owner, Admin hoặc người được cấp quyền ban trong PSCore mới dùng được lệnh này.");
+        }
+        return actorUuid;
+    }
+
+    private Long parseBanExpiry(String raw) {
+        if (raw.equals("vv")) {
+            return null;
+        }
+        Matcher matcher = Pattern.compile("([1-9][0-9]*)(m|h|d|w)").matcher(raw);
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException("Thời hạn không hợp lệ. Dùng 30m, 2h, 7d, 2w hoặc vv.");
+        }
+        try {
+            long amount = Long.parseLong(matcher.group(1));
+            long multiplier = switch (matcher.group(2)) {
+                case "m" -> 60_000L;
+                case "h" -> 3_600_000L;
+                case "d" -> 86_400_000L;
+                case "w" -> 604_800_000L;
+                default -> throw new IllegalArgumentException("Unsupported duration.");
+            };
+            return Math.addExact(System.currentTimeMillis(), Math.multiplyExact(amount, multiplier));
+        } catch (ArithmeticException | NumberFormatException exception) {
+            throw new IllegalArgumentException("Thời hạn quá lớn.");
+        }
+    }
+
+    private void getCommands(HttpExchange exchange) throws Exception {
+        String discordId = query(exchange, "discordId");
+        if (!isAuthorizedOwner(discordId)) {
+            throw new SecurityException("Chỉ Owner được xem danh sách lệnh server.");
+        }
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.add("commands", buildCommandCatalog());
+        send(exchange, 200, response);
+    }
+
+    private JsonArray buildCommandCatalog() {
+        JsonArray result = new JsonArray();
+        TreeMap<String, JsonObject> commands = new TreeMap<>();
+        for (Plugin owner : Bukkit.getPluginManager().getPlugins()) {
+            if (!owner.isEnabled()) {
+                continue;
+            }
+            Map<String, Map<String, Object>> declared = owner.getDescription().getCommands();
+            if (declared == null) {
+                continue;
+            }
+            for (Map.Entry<String, Map<String, Object>> entry : declared.entrySet()) {
+                String name = entry.getKey().toLowerCase(Locale.ROOT);
+                if (ClusterCommandPolicy.isHiddenFromPlayers(name)) {
+                    continue;
+                }
+                Map<String, Object> metadata = entry.getValue() == null ? Map.of() : entry.getValue();
+                JsonObject item = new JsonObject();
+                item.addProperty("name", name);
+                item.addProperty("description", safePublicText(
+                        String.valueOf(metadata.getOrDefault("description", "Chưa có mô tả.")), 300));
+                item.addProperty("plugin", owner.getName());
+                item.addProperty("cluster", owner.getName().equalsIgnoreCase("PSCore")
+                        ? ClusterCommandPolicy.commandScope(name) : "both");
+                item.addProperty("useful", owner.getName().equalsIgnoreCase("PSCore")
+                        && ClusterCommandPolicy.isUsefulCommand(name));
+                Object usage = metadata.get("usage");
+                if (usage != null) {
+                    item.addProperty("usage", safePublicText(String.valueOf(usage), 100));
+                }
+                Object aliases = metadata.get("aliases");
+                if (aliases instanceof List<?> aliasList && !aliasList.isEmpty()) {
+                    JsonArray aliasArray = new JsonArray();
+                    for (Object alias : aliasList) {
+                        String value = safePublicText(String.valueOf(alias), 32);
+                        if (!value.isBlank()) {
+                            aliasArray.add(value);
+                        }
+                    }
+                    item.add("aliases", aliasArray);
+                }
+                String key = owner.getName().toLowerCase(Locale.ROOT) + ":" + name;
+                commands.put(key, item);
+            }
+        }
+        commands.values().forEach(result::add);
+        return result;
+    }
+
+    private void getUpdatesSnapshot(HttpExchange exchange) throws Exception {
+        String discordId = query(exchange, "discordId");
+        if (!isAuthorizedOwner(discordId)) {
+            throw new SecurityException("Chỉ Owner được kiểm tra bản cập nhật PSCore.");
+        }
+
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.addProperty("version", plugin.getDescription().getVersion());
+        response.add("features", readPublicManifestList("features"));
+        response.add("changes", readPublicManifestList("changes"));
+        response.add("newCommands", findNewPsCoreCommands());
+        response.addProperty("summary", readPublicManifestSummary());
+        send(exchange, 200, response);
+    }
+
+    private JsonArray readPublicManifestList(String key) {
+        JsonArray result = new JsonArray();
+        try (InputStream input = plugin.getResource("discord-public-updates.yml")) {
+            if (input == null) {
+                return result;
+            }
+            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(input, StandardCharsets.UTF_8));
+            for (Map<?, ?> entry : yaml.getMapList(key)) {
+                Object rawName = entry.containsKey("name") ? entry.get("name") : entry.get("title");
+                Object rawDescription = entry.get("description");
+                String name = safePublicText(rawName == null ? "" : String.valueOf(rawName), 100);
+                String description = safePublicText(
+                        rawDescription == null ? "" : String.valueOf(rawDescription), 500);
+                if (name.isBlank() || containsPrivateContent(name) || containsPrivateContent(description)) {
+                    continue;
+                }
+                JsonObject item = new JsonObject();
+                item.addProperty("name", name);
+                item.addProperty("description", description);
+                Object id = entry.get("id");
+                if (id != null) {
+                    String safeId = safePublicText(String.valueOf(id), 80);
+                    if (containsPrivateContent(safeId)) {
+                        continue;
+                    }
+                    item.addProperty("id", safeId);
+                }
+                result.add(item);
+            }
+        } catch (IOException | RuntimeException exception) {
+            plugin.getLogger().warning("Could not read public Discord update manifest: " + exception.getMessage());
+        }
+        return result;
+    }
+
+    private String readPublicManifestSummary() {
+        try (InputStream input = plugin.getResource("discord-public-updates.yml")) {
+            if (input == null) {
+                return "Chưa có thông tin cập nhật công khai.";
+            }
+            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(input, StandardCharsets.UTF_8));
+            String summary = safePublicText(yaml.getString("summary", ""), 500);
+            return containsPrivateContent(summary) || summary.isBlank()
+                    ? "Chưa có thông tin cập nhật công khai."
+                    : summary;
+        } catch (IOException | RuntimeException exception) {
+            return "Chưa có thông tin cập nhật công khai.";
+        }
+    }
+
+    private JsonArray findNewPsCoreCommands() {
+        JsonArray result = new JsonArray();
+        Set<String> baseline = loadPublishedCommandBaseline();
+        Map<String, Map<String, Object>> declared = plugin.getDescription().getCommands();
+        if (declared == null) {
+            return result;
+        }
+        TreeMap<String, Map<String, Object>> sorted = new TreeMap<>(declared);
+        for (Map.Entry<String, Map<String, Object>> entry : sorted.entrySet()) {
+            String name = entry.getKey().toLowerCase(Locale.ROOT);
+            if (baseline.contains(name) || ClusterCommandPolicy.isHiddenFromPlayers(name)) {
+                continue;
+            }
+            JsonObject item = new JsonObject();
+            item.addProperty("name", name);
+            Object rawDescription = entry.getValue() == null
+                    ? null : entry.getValue().get("description");
+            String description = safePublicText(
+                    rawDescription == null ? "Chức năng mới của PSCore." : String.valueOf(rawDescription), 300);
+            if (containsPrivateContent(description)) {
+                continue;
+            }
+            item.addProperty("description", description);
+            item.addProperty("cluster", ClusterCommandPolicy.commandScope(name));
+            result.add(item);
+        }
+        return result;
+    }
+
+    private Set<String> loadPublishedCommandBaseline() {
+        Path file = plugin.getDataFolder().toPath().resolve("data/discord-command-baseline.txt");
+        try {
+            Files.createDirectories(file.getParent());
+            if (!Files.exists(file)) {
+                try (InputStream input = plugin.getResource("discord-command-baseline.txt")) {
+                    if (input != null) {
+                        Files.copy(input, file, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+            }
+            if (!Files.exists(file)) {
+                return Set.of();
+            }
+            return Files.readAllLines(file, StandardCharsets.UTF_8).stream()
+                    .map(value -> value.trim().toLowerCase(Locale.ROOT))
+                    .filter(value -> !value.isBlank())
+                    .collect(java.util.stream.Collectors.toSet());
+        } catch (IOException exception) {
+            plugin.getLogger().warning("Could not read Discord command baseline: " + exception.getMessage());
+            return Set.of();
+        }
+    }
+
+    private void markUpdatesPublished(HttpExchange exchange) throws IOException {
+        JsonObject body = readJson(exchange);
+        String discordId = requiredString(body, "discordId", 20);
+        if (!isAuthorizedOwner(discordId)) {
+            throw new SecurityException("Chỉ Owner được xác nhận đã đăng bản cập nhật.");
+        }
+        Path file = plugin.getDataFolder().toPath().resolve("data/discord-command-baseline.txt");
+        try {
+            Files.createDirectories(file.getParent());
+            Map<String, Map<String, Object>> declared = plugin.getDescription().getCommands();
+            List<String> names = declared == null
+                    ? new ArrayList<>()
+                    : new ArrayList<>(declared.keySet());
+            names.replaceAll(value -> value.toLowerCase(Locale.ROOT));
+            names.sort(String::compareTo);
+            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.write(temporary, names, StandardCharsets.UTF_8);
+            try {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicFailure) {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException exception) {
+            throw new IllegalStateException("Không lưu được mốc cập nhật PSCore.", exception);
+        }
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.addProperty("saved", true);
+        send(exchange, 200, response);
+    }
+
+    private String safePublicText(String value, int limit) {
+        if (value == null) {
+            return "";
+        }
+        String safe = value.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", " ")
+                .replace('\r', ' ').trim();
+        if (safe.length() > limit) {
+            safe = safe.substring(0, limit);
+        }
+        return safe;
+    }
+
+    private boolean containsPrivateContent(String value) {
+        return value != null && Pattern.compile(
+                "(?i)(token|secret|password|credential|private.?key|api.?key|webhook|database.?path|internal.?endpoint)")
+                .matcher(value).find();
+    }
+
+    private String formatDiscordRankTags(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        Set<String> allowed = Set.of("admin", "system", "spectator", "helper", "media", "donater", "booster");
+        List<String> tags = new ArrayList<>();
+        for (String tokenValue : raw.toLowerCase(Locale.ROOT).split("[ ,;]+")) {
+            String token = tokenValue.replaceAll("[^a-z]", "");
+            if (allowed.contains(token) && !tags.contains(token)) {
+                tags.add(token);
+            }
+        }
+        return tags.stream().map(value -> "[" + value + "]")
+                .collect(java.util.stream.Collectors.joining(" "));
     }
 
     private JsonObject buildServerInfo() {
@@ -600,13 +1077,25 @@ public final class DiscordApiServer {
         if (discordId == null || !discordId.matches("[0-9]{17,20}")) {
             return false;
         }
-        java.util.UUID ownerUuid = OwnerIdentityService.getOwnerUuid();
+        UUID ownerUuid = OwnerIdentityService.getOwnerUuid();
         if (ownerUuid == null) {
             return false;
         }
         return repository.findDiscordId(ownerUuid)
                 .map(discordId::equals)
                 .orElse(false);
+    }
+
+    private boolean isConfiguredOwner(String discordId) {
+        if (discordId == null || !discordId.matches("[0-9]{17,20}")) {
+            return false;
+        }
+        String configured = plugin.getConfig().getString("discord-api.owner-discord-id", "").trim();
+        return !configured.isBlank() && configured.equals(discordId);
+    }
+
+    private boolean isAuthorizedOwner(String discordId) {
+        return isConfiguredOwner(discordId) || isLinkedOwner(discordId);
     }
 
     private boolean isAuthorized(Headers headers) {
