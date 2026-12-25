@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.settings;
 
 import org.bukkit.Bukkit;
@@ -19,6 +20,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.sound.SoundCue;
 
 import java.util.ArrayList;
@@ -360,6 +362,19 @@ public final class SettingsMenuController
 
         put(
                 inventory,
+                26,
+                item(
+                        Material.NAME_TAG,
+                        statusName("Hiển thị Team Tag", settings.teamTagVisible()),
+                        "§7Bật/tắt tag [Team] cạnh tên của bạn.",
+                        "§7Áp dụng cho chat, tab và Discord relay.",
+                        "§7Cài đặt riêng cho cụm hiện tại.",
+                        "§eNhấn để đổi trạng thái."
+                )
+        );
+
+        put(
+                inventory,
                 40,
                 item(
                         Material.BARRIER,
@@ -683,6 +698,21 @@ public final class SettingsMenuController
                         enabled
                                 ? "§aĐã bật nhận lời mời TPAHere."
                                 : "§eĐã tắt nhận lời mời TPAHere."
+                );
+
+                openMain(player);
+            }
+
+            case 26 -> {
+                boolean visible = settingsService.toggleTeamTagVisible(playerId);
+
+                plugin.requireFeature(RoleDisplayService.class)
+                        .refreshPlayer(player);
+
+                player.sendMessage(
+                        visible
+                                ? "§aĐã bật hiển thị Team Tag trong cụm này."
+                                : "§eĐã tắt hiển thị Team Tag trong cụm này."
                 );
 
                 openMain(player);
