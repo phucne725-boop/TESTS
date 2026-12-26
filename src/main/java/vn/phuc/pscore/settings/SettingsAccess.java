@@ -34,6 +34,16 @@ public final class SettingsAccess {
         }
     }
 
+    public static boolean isTeamTagVisible(UUID playerId) {
+        SettingsService service = ACTIVE.get();
+        return service == null || service.isTeamTagVisible(playerId);
+    }
+
+    public static boolean isTeamTagVisible(UUID playerId, String clusterId) {
+        SettingsService service = ACTIVE.get();
+        return service == null || service.isTeamTagVisible(playerId, clusterId);
+    }
+
     public static boolean isQuickBuyEnabled(UUID playerId) {
         SettingsService service = ACTIVE.get();
         return service != null && service.isQuickBuyEnabled(playerId);
