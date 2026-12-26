@@ -113,6 +113,15 @@ public final class DiscordBridgeFeatureModule implements PSCore.FeatureModule, L
         submitEvent(() -> repository.enqueueEvent("minecraft_chat", cluster, payload));
     }
 
+    /** Sends a console/server announcement to both independent cluster channels. */
+    public void enqueueBroadcastChat(String message) {
+        if (message == null || message.isBlank() || message.length() > 700) {
+            return;
+        }
+        enqueueMinecraftChat("eco", "", "Server", "Server", message);
+        enqueueMinecraftChat("survival", "", "Server", "Server", message);
+    }
+
     public void notifyMaintenanceScheduled() {
         if (!enabled) {
             return;
