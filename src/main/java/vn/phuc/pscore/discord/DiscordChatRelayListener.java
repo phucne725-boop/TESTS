@@ -14,6 +14,7 @@ import org.bukkit.event.server.ServerCommandEvent;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.cluster.ClusterFeatureModule;
 import vn.phuc.pscore.cluster.ClusterId;
+import vn.phuc.pscore.role.RoleDisplayService;
 
 import java.util.Objects;
 
@@ -26,15 +27,18 @@ public final class DiscordChatRelayListener implements Listener {
     private final PSCore plugin;
     private final DiscordBridgeFeatureModule bridge;
     private final ClusterFeatureModule clusters;
+    private final RoleDisplayService roleDisplay;
 
     public DiscordChatRelayListener(
             PSCore plugin,
             DiscordBridgeFeatureModule bridge,
-            ClusterFeatureModule clusters
+            ClusterFeatureModule clusters,
+            RoleDisplayService roleDisplay
     ) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.bridge = Objects.requireNonNull(bridge, "bridge");
         this.clusters = Objects.requireNonNull(clusters, "clusters");
+        this.roleDisplay = Objects.requireNonNull(roleDisplay, "roleDisplay");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -64,7 +68,16 @@ public final class DiscordChatRelayListener implements Listener {
 
             String formattedLine = PLAIN.serialize(rendered).strip();
             if (!formattedLine.isBlank() && formattedLine.length() <= 700) {
-                bridge.enqueueMinecraftChat(cluster.key(), formattedLine);
+                String role = roleDisplay.getRole(source)
+                        .map(roleDisplay::formatRole)
+                        .orElse("");
+                bridge.enqueueMinecraftChat(
+                        cluster.key(),
+                        source.getUniqueId().toString(),
+                        source.getName(),
+                        role,
+                        PLAIN.serialize(message).strip()
+                );
             }
         });
     }
