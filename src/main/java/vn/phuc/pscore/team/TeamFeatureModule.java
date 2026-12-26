@@ -27,6 +27,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.util.io.BukkitObjectInputStream;
 import org.bukkit.util.io.BukkitObjectOutputStream;
+import vn.phuc.pscore.settings.SettingsAccess;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.cluster.ClusterFeatureModule;
 import vn.phuc.pscore.cluster.ClusterId;
@@ -1362,7 +1363,14 @@ public final class TeamFeatureModule
             return "";
         }
         ClusterId cluster = active.clusters.getCluster(player).orElse(null);
-        if (cluster == null) {
+        return cluster == null ? "" : getDisplayTag(playerId, cluster);
+    }
+
+    /** Resolve the tag for an explicit cluster, including Discord relay targets. */
+    public static String getDisplayTag(UUID playerId, ClusterId cluster) {
+        TeamFeatureModule active = ACTIVE;
+        if (active == null || active.repository == null || cluster == null
+                || !SettingsAccess.isTeamTagVisible(playerId, cluster.key())) {
             return "";
         }
         try {
@@ -1373,7 +1381,8 @@ public final class TeamFeatureModule
         } catch (RuntimeException exception) {
             active.plugin.getLogger().warning(
                     "Could not build Team display tag for "
-                            + playerId + ": " + exception.getMessage()
+                            + playerId + " in " + cluster.key() + ": "
+                            + exception.getMessage()
             );
             return "";
         }
