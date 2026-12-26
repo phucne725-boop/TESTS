@@ -40,7 +40,8 @@ public final class DatabaseManager {
             "vn.phuc.pscore.database.ClusterStatisticsBackfillMigrationV31",
             "vn.phuc.pscore.database.DailyQuestAndToolCraftMigrationV32",
             "vn.phuc.pscore.database.DiscordIntegrationMigrationV33",
-            "vn.phuc.pscore.database.MultiRoleMigrationV34"
+            "vn.phuc.pscore.database.MultiRoleMigrationV34",
+            "vn.phuc.pscore.database.TeamTagVisibilityMigrationV35"
     );
 
     private final PSCore plugin;
