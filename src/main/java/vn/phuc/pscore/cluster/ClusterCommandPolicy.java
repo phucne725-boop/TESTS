@@ -53,6 +53,31 @@ public final class ClusterCommandPolicy implements Listener {
             "plugin", "plugins", "pl", "seed"
     );
 
+    /** Commands hidden from the public command catalog and player suggestions. */
+    public static boolean isHiddenFromPlayers(String command) {
+        return command != null && ALWAYS_HIDDEN.contains(normalize(command));
+    }
+
+    /** Public cluster label used by the Discord Owner command catalog. */
+    public static String commandScope(String command) {
+        String label = normalize(command);
+        if (ECO_ONLY.contains(label)) return "eco";
+        if (SURVIVAL_ONLY.contains(label)) return "survival";
+        return "both";
+    }
+
+    /** Commands considered useful for the compact Discord command browser. */
+    public static boolean isUsefulCommand(String command) {
+        if (command == null) return false;
+        return Set.of(
+                "spawn", "rtp", "shop", "sell", "worth", "ah", "order",
+                "bal", "baltop", "pay", "home", "sethome", "delhome",
+                "tpa", "tpahere", "msg", "r", "kit", "duel", "back",
+                "stats", "team", "setting", "discord", "link", "help",
+                "price", "warps", "ec", "enderchest"
+        ).contains(normalize(command));
+    }
+
     private final PSCore plugin;
     private final ClusterFeatureModule clusters;
     private final RoleDisplayService roles;
