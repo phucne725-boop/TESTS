@@ -17,7 +17,8 @@ public record PlayerSettings(
         Set<String> disabledSpawnEggs,
         boolean tpAutoEnabled,
         boolean receiveTpaRequests,
-        boolean receiveTpahereRequests
+        boolean receiveTpahereRequests,
+        boolean teamTagVisible
 ) {
 
     public PlayerSettings {
@@ -38,6 +39,27 @@ public record PlayerSettings(
         }
 
         disabledSpawnEggs = Set.copyOf(normalized);
+    }
+
+    /** Compatibility constructor for the settings shape before Team Tag visibility. */
+    public PlayerSettings(
+            UUID playerId,
+            boolean mobSpawningEnabled,
+            boolean monsterSpawningEnabled,
+            boolean quickBuyEnabled,
+            boolean scoreboardEnabled,
+            boolean nightVisionEnabled,
+            Set<String> disabledSpawnEggs,
+            boolean tpAutoEnabled,
+            boolean receiveTpaRequests,
+            boolean receiveTpahereRequests
+    ) {
+        this(
+                playerId, mobSpawningEnabled, monsterSpawningEnabled,
+                quickBuyEnabled, scoreboardEnabled, nightVisionEnabled,
+                disabledSpawnEggs, tpAutoEnabled, receiveTpaRequests,
+                receiveTpahereRequests, true
+        );
     }
 
     /** Compatibility constructor for the settings shape used before V15. */
@@ -62,7 +84,8 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 tpAutoEnabled,
                 receiveTpaRequests,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                true
         );
     }
 
@@ -114,7 +137,8 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 tpAutoEnabled,
                 receiveTpaRequests,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                teamTagVisible
         );
     }
 
@@ -128,7 +152,8 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 tpAutoEnabled,
                 receiveTpaRequests,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                teamTagVisible
         );
     }
 
@@ -142,7 +167,8 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 tpAutoEnabled,
                 receiveTpaRequests,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                teamTagVisible
         );
     }
 
@@ -156,7 +182,8 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 tpAutoEnabled,
                 receiveTpaRequests,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                teamTagVisible
         );
     }
 
@@ -170,7 +197,8 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 tpAutoEnabled,
                 receiveTpaRequests,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                teamTagVisible
         );
     }
 
@@ -203,7 +231,8 @@ public record PlayerSettings(
                 updated,
                 tpAutoEnabled,
                 receiveTpaRequests,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                teamTagVisible
         );
     }
 
@@ -217,7 +246,8 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 enabled,
                 receiveTpaRequests,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                teamTagVisible
         );
     }
 
@@ -231,7 +261,8 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 tpAutoEnabled,
                 enabled,
-                receiveTpahereRequests
+                receiveTpahereRequests,
+                teamTagVisible
         );
     }
 
@@ -245,7 +276,23 @@ public record PlayerSettings(
                 disabledSpawnEggs,
                 tpAutoEnabled,
                 receiveTpaRequests,
-                enabled
+                enabled,
+                teamTagVisible
+        );
+    }
+
+    public PlayerSettings withTeamTagVisible(boolean visible) {
+        return copy(
+                mobSpawningEnabled,
+                monsterSpawningEnabled,
+                quickBuyEnabled,
+                scoreboardEnabled,
+                nightVisionEnabled,
+                disabledSpawnEggs,
+                tpAutoEnabled,
+                receiveTpaRequests,
+                receiveTpahereRequests,
+                visible
         );
     }
 
@@ -272,7 +319,8 @@ public record PlayerSettings(
             Set<String> newDisabledSpawnEggs,
             boolean newTpAutoEnabled,
             boolean newReceiveTpaRequests,
-            boolean newReceiveTpahereRequests
+            boolean newReceiveTpahereRequests,
+            boolean newTeamTagVisible
     ) {
         return new PlayerSettings(
                 playerId,
@@ -284,7 +332,8 @@ public record PlayerSettings(
                 newDisabledSpawnEggs,
                 newTpAutoEnabled,
                 newReceiveTpaRequests,
-                newReceiveTpahereRequests
+                newReceiveTpahereRequests,
+                newTeamTagVisible
         );
     }
 }
