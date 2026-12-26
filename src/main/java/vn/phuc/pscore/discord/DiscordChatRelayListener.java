@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.discord;
 
 import io.papermc.paper.chat.ChatRenderer;
@@ -14,11 +13,13 @@ import org.bukkit.event.server.ServerCommandEvent;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.cluster.ClusterFeatureModule;
 import vn.phuc.pscore.cluster.ClusterId;
+import vn.phuc.pscore.role.RoleCombinationPolicy;
 import vn.phuc.pscore.role.RoleDisplayService;
+import vn.phuc.pscore.role.RoleService;
 
 import java.util.Objects;
 
-/** Relays the rendered Minecraft chat line to the matching Discord cluster channel. */
+/** Relays Minecraft chat to the matching Discord cluster channel. */
 public final class DiscordChatRelayListener implements Listener {
 
     private static final PlainTextComponentSerializer PLAIN =
@@ -28,17 +29,20 @@ public final class DiscordChatRelayListener implements Listener {
     private final DiscordBridgeFeatureModule bridge;
     private final ClusterFeatureModule clusters;
     private final RoleDisplayService roleDisplay;
+    private final RoleService roleService;
 
     public DiscordChatRelayListener(
             PSCore plugin,
             DiscordBridgeFeatureModule bridge,
             ClusterFeatureModule clusters,
-            RoleDisplayService roleDisplay
+            RoleDisplayService roleDisplay,
+            RoleService roleService
     ) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.bridge = Objects.requireNonNull(bridge, "bridge");
         this.clusters = Objects.requireNonNull(clusters, "clusters");
         this.roleDisplay = Objects.requireNonNull(roleDisplay, "roleDisplay");
+        this.roleService = Objects.requireNonNull(roleService, "roleService");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -58,25 +62,45 @@ public final class DiscordChatRelayListener implements Listener {
                 return;
             }
 
-            // Render from the sender's own view.
             Component rendered;
             try {
                 rendered = renderer.render(source, sourceDisplayName, message, source);
             } catch (RuntimeException exception) {
-                rendered = sourceDisplayName.append(Component.text(" : ")).append(message);
+                rendered = sourceDisplayName
+                        .append(Component.text(" : "))
+                        .append(message);
             }
 
             String formattedLine = PLAIN.serialize(rendered).strip();
-            if (!formattedLine.isBlank() && formattedLine.length() <= 700) {
+            String displayName = PLAIN.serialize(source.displayName()).strip();
+            String plainMessage = PLAIN.serialize(message).strip();
+
+            if (!formattedLine.isBlank()
+                    && !plainMessage.isBlank()
+                    && plainMessage.length() <= 1_000
+                    && displayName.length() <= 180) {
+
                 String role = roleDisplay.getRole(source)
                         .map(roleDisplay::formatRole)
                         .orElse("");
+
+                var assignments = roleService.findAll(source.getUniqueId());
+
+                boolean donaterCombined = assignments.stream()
+                        .anyMatch(assignment ->
+                                RoleCombinationPolicy.isDonater(assignment.roleId()))
+                        && assignments.stream()
+                        .anyMatch(assignment ->
+                                !RoleCombinationPolicy.isDonater(assignment.roleId()));
+
                 bridge.enqueueMinecraftChat(
                         cluster.key(),
                         source.getUniqueId().toString(),
                         source.getName(),
                         role,
-                        PLAIN.serialize(message).strip()
+                        displayName,
+                        donaterCombined,
+                        plainMessage
                 );
             }
         });
@@ -86,27 +110,36 @@ public final class DiscordChatRelayListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onServerSay(ServerCommandEvent event) {
         String raw = event.getCommand();
+
         if (raw == null || raw.isBlank()) {
             return;
         }
 
         String command = raw.trim();
+
         if (command.startsWith("/")) {
             command = command.substring(1).trim();
         }
+
         int separator = command.indexOf(' ');
-        String label = separator < 0 ? command : command.substring(0, separator);
+        String label = separator < 0
+                ? command
+                : command.substring(0, separator);
+
         int namespace = label.lastIndexOf(':');
+
         if (namespace >= 0) {
             label = label.substring(namespace + 1);
         }
+
         if (!label.equalsIgnoreCase("say") || separator < 0) {
             return;
         }
 
         String content = command.substring(separator + 1).trim();
+
         if (!content.isBlank() && content.length() <= 500) {
-            bridge.enqueueBroadcastChat("[Server] " + content);
+            bridge.enqueueBroadcastChat(content);
         }
     }
 }
