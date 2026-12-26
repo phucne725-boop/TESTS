@@ -11,6 +11,7 @@ public final class ModerationFeatureModule
 
     private SuspectDetectionListener suspectDetector;
     private AdvancedAntiCheatListener advancedDetector;
+    private BanService banService;
 
     @Override
     public void enable(PSCore plugin) {
@@ -22,7 +23,7 @@ public final class ModerationFeatureModule
                         plugin.getDatabaseManager()
                 );
 
-        BanService banService = new BanService(
+        banService = new BanService(
                 plugin,
                 repository
         );
@@ -113,6 +114,13 @@ public final class ModerationFeatureModule
         suspectCommand.setTabCompleter(suspectExecutor);
     }
 
+    public BanService getBanService() {
+        if (banService == null) {
+            throw new IllegalStateException("Moderation feature has not been enabled.");
+        }
+        return banService;
+    }
+
     private PluginCommand requireCommand(
             PSCore plugin,
             String name
@@ -130,6 +138,7 @@ public final class ModerationFeatureModule
 
     @Override
     public void disable() {
+        banService = null;
         if (suspectDetector != null) {
             suspectDetector.resetSamples();
             suspectDetector = null;
