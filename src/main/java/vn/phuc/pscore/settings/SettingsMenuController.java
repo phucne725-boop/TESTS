@@ -180,242 +180,40 @@ public final class SettingsMenuController
     }
 
     public void openMain(Player player) {
-        PlayerSettings settings =
-                settingsService.get(player.getUniqueId());
-
-        SettingsMenuHolder holder = new SettingsMenuHolder(
-                player.getUniqueId(),
-                SettingsMenuHolder.Screen.MAIN
-        );
-
-        Inventory inventory = Bukkit.createInventory(
-                holder,
-                45,
-                "§8PS-Smp §7» §bCài đặt"
-        );
-
+        PlayerSettings settings = settingsService.get(player.getUniqueId());
+        SettingsMenuHolder holder = new SettingsMenuHolder(player.getUniqueId(), SettingsMenuHolder.Screen.MAIN);
+        Inventory inventory = Bukkit.createInventory(holder, 27, "§8PS-Smp §7» §bCài đặt");
         holder.bind(inventory);
-        fillMainFrame(inventory);
 
-        put(
-                inventory,
-                10,
-                item(
-                        Material.SPAWNER,
-                        statusName(
-                                "All Mob Spawn",
-                                settings.mobSpawningEnabled()
-                        ),
-                        "§7Điều khiển sinh tự nhiên của TẤT CẢ mob.",
-                        "§7Bao gồm gà, bò, cừu và quái vật.",
-                        "§cTắt: chặn toàn bộ mob sinh tự nhiên.",
-                        "§7Spawn Egg được cài riêng bên dưới.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                11,
-                item(
-                        Material.ZOMBIE_HEAD,
-                        statusName(
-                                "Monster",
-                                settings.monsterSpawningEnabled()
-                        ),
-                        "§7Điều khiển riêng quái thù địch sinh tự nhiên.",
-                        "§7Ví dụ: Zombie, Skeleton, Creeper...",
-                        "§7Chỉ có tác dụng khi All Mob Spawn đang bật.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                12,
-                item(
-                        Material.EMERALD,
-                        statusName(
-                                "Quick Buy AH",
-                                settings.quickBuyEnabled()
-                        ),
-                        "§7Bật/tắt mua nhanh trong Auction House.",
-                        "§7Chỉ áp dụng cho tính năng mua nhanh trong AH.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                14,
-                item(
-                        Material.OAK_SIGN,
-                        statusName(
-                                "Scoreboard",
-                                settings.scoreboardEnabled()
-                        ),
-                        "§7Tắt sẽ ẩn bảng điểm cá nhân.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                16,
-                item(
-                        Material.GLOWSTONE_DUST,
-                        statusName(
-                                "Night Vision",
-                                settings.nightVisionEnabled()
-                        ),
-                        "§7Bật hoặc tắt hiệu ứng nhìn đêm.",
-                        "§7Có thể dùng /nv để đổi nhanh.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                20,
-                item(
-                        Material.NOTE_BLOCK,
-                        statusName(
-                                "Âm thanh",
-                                plugin.getSoundService().isPlayerEnabled(player)
-                        ),
-                        "§7Bật hoặc tắt âm thanh cá nhân.",
-                        "§7Lựa chọn được lưu trong dữ liệu người chơi.",
-                        "§8Máy chủ vẫn có thể tắt âm thanh chung.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                21,
-                item(
-                        Material.CHEST,
-                        statusName(
-                                "Thông báo giao Order",
-                                plugin.getSoundService().isOrderNotificationsEnabled(player)
-                        ),
-                        "§7Nhận tin nhắn và âm thanh khi có người giao hàng",
-                        "§7cho đơn mua do bạn tạo.",
-                        "§eNhấn để bật/tắt."
-                )
-        );
-
-        put(
-                inventory,
-                22,
-                item(
-                        Material.ZOMBIE_SPAWN_EGG,
-                        "§bCài đặt Spawn Egg",
-                        "§7Chọn từng loại trứng sinh mob.",
-                        "§7Bao gồm tất cả Material Spawn Egg có trong server.",
-                        "§7Độc lập với All Mob Spawn và Monster.",
-                        "§eNhấn để mở."
-                )
-        );
-
-        put(
-                inventory,
-                23,
-                item(
-                        Material.ENDER_PEARL,
-                        statusName("TPAuto", settings.tpAutoEnabled()),
-                        "§7Chỉ tự động chấp nhận yêu cầu /tpa gửi đến bạn.",
-                        "§7Không tự động chấp nhận /tpahere hoặc /tphere.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                24,
-                item(
-                        Material.COMPASS,
-                        statusName(
-                                "Nhận TPA",
-                                settings.receiveTpaRequests()
-                        ),
-                        "§7Cho phép người khác gửi /tpa đến bạn.",
-                        "§7Tắt chỉ chặn yêu cầu đến, bạn vẫn gửi được.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                25,
-                item(
-                        Material.ENDER_EYE,
-                        statusName(
-                                "Nhận TPAHere",
-                                settings.receiveTpahereRequests()
-                        ),
-                        "§7Cho phép người khác mời bạn đến chỗ họ.",
-                        "§7Tắt chỉ chặn lời mời đến, không phải /block.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                26,
-                item(
-                        Material.NAME_TAG,
-                        statusName("Hiển thị Team Tag", settings.teamTagVisible()),
-                        "§7Bật/tắt tag [Team] cạnh tên của bạn.",
-                        "§7Áp dụng cho chat, tab và Discord relay.",
-                        "§7Cài đặt riêng cho cụm hiện tại.",
-                        "§eNhấn để đổi trạng thái."
-                )
-        );
-
-        put(
-                inventory,
-                40,
-                item(
-                        Material.BARRIER,
-                        "§cĐóng",
-                        "§7Đóng menu cài đặt."
-                )
-        );
-
+        // Human-facing positions are 1–27; Bukkit inventory indexes are zero-based.
+        put(inventory, 1, item(Material.SPAWNER, statusName("All Mob Spawn", settings.mobSpawningEnabled()),
+                "§7Điều khiển sinh tự nhiên của tất cả mob.", "§7Bao gồm động vật và quái vật.", "§eNhấn để bật/tắt."));
+        put(inventory, 2, item(Material.ZOMBIE_HEAD, statusName("Monster", settings.monsterSpawningEnabled()),
+                "§7Điều khiển riêng quái vật thù địch sinh tự nhiên.", "§7Chỉ có tác dụng khi All Mob Spawn đang bật.", "§eNhấn để bật/tắt."));
+        put(inventory, 3, item(Material.ZOMBIE_SPAWN_EGG, "§bCài đặt Spawn Egg",
+                "§7Chọn từng loại trứng sinh mob.", "§7Độc lập với All Mob Spawn và Monster.", "§eNhấn để mở."));
+        put(inventory, 5, item(Material.EMERALD, statusName("Quick Buy AH", settings.quickBuyEnabled()),
+                "§7Bật/tắt mua nhanh trong Auction House.", "§eNhấn để bật/tắt."));
+        put(inventory, 6, item(Material.CHEST, statusName("Thông báo giao Order",
+                plugin.getSoundService().isOrderNotificationsEnabled(player)),
+                "§7Nhận thông báo khi có người giao hàng", "§7cho đơn mua do bạn tạo.", "§eNhấn để bật/tắt."));
+        put(inventory, 7, item(Material.NOTE_BLOCK, statusName("Âm thanh", plugin.getSoundService().isPlayerEnabled(player)),
+                "§7Bật hoặc tắt âm thanh cá nhân.", "§eNhấn để bật/tắt."));
+        put(inventory, 19, item(Material.ENDER_PEARL, statusName("TPAuto", settings.tpAutoEnabled()),
+                "§7Chỉ tự động chấp nhận yêu cầu /tpa gửi đến bạn.", "§7Không tự động chấp nhận /tpahere hoặc /tphere.", "§eNhấn để bật/tắt."));
+        put(inventory, 20, item(Material.COMPASS, statusName("Nhận TPA", settings.receiveTpaRequests()),
+                "§7Cho phép người khác gửi /tpa đến bạn.", "§eNhấn để bật/tắt."));
+        put(inventory, 21, item(Material.ENDER_EYE, statusName("Nhận TPAHere", settings.receiveTpahereRequests()),
+                "§7Cho phép người khác mời bạn đến chỗ họ.", "§eNhấn để bật/tắt."));
+        put(inventory, 23, item(Material.GLOWSTONE_DUST, statusName("Night Vision", settings.nightVisionEnabled()),
+                "§7Bật hoặc tắt hiệu ứng nhìn đêm.", "§7Có thể dùng /nv để đổi nhanh.", "§eNhấn để bật/tắt."));
+        put(inventory, 24, item(Material.NAME_TAG, statusName("Hiển thị Team Tag", settings.teamTagVisible()),
+                "§7Bật/tắt tag [Team] cạnh tên của bạn.", "§7Áp dụng cho chat, tab và Discord relay.",
+                "§7Cài đặt riêng cho cụm hiện tại.", "§eNhấn để bật/tắt."));
+        put(inventory, 25, item(Material.OAK_SIGN, statusName("Scoreboard", settings.scoreboardEnabled()),
+                "§7Tắt sẽ ẩn bảng điểm cá nhân.", "§eNhấn để bật/tắt."));
+        put(inventory, 13, item(Material.BARRIER, "§cĐóng", "§7Đóng menu cài đặt."));
         player.openInventory(inventory);
-    }
-
-    private void fillMainFrame(Inventory inventory) {
-        ItemStack frame = item(
-                Material.GRAY_STAINED_GLASS_PANE,
-                " ",
-                ""
-        );
-
-        for (int slot = 0; slot < 9; slot++) {
-            inventory.setItem(slot, frame.clone());
-            inventory.setItem(36 + slot, frame.clone());
-        }
-
-        inventory.setItem(
-                4,
-                item(
-                        Material.WRITABLE_BOOK,
-                        "§b§lCÀI ĐẶT CÁ NHÂN",
-                        "§7Tùy chỉnh trải nghiệm PS-Smp.",
-                        "§8Các thay đổi được lưu tự động."
-                )
-        );
-
-        inventory.setItem(
-                40,
-                item(
-                        Material.BARRIER,
-                        "§cĐóng",
-                        "§7Đóng menu cài đặt."
-                )
-        );
     }
 
     private void openSpawnEggs(Player player, int requestedPage) {
@@ -556,172 +354,70 @@ public final class SettingsMenuController
 
     private void handleMainClick(Player player, int slot) {
         UUID playerId = player.getUniqueId();
-
         switch (slot) {
-            case 10 -> {
-                boolean enabled =
-                        settingsService.toggleMobSpawning(playerId);
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật All Mob Spawn."
-                                : "§cĐã tắt All Mob Spawn: không mob nào sinh tự nhiên."
-                );
-
+            case 1 -> {
+                boolean enabled = settingsService.toggleMobSpawning(playerId);
+                player.sendMessage(enabled ? "§aĐã bật All Mob Spawn." : "§cĐã tắt All Mob Spawn: không mob nào sinh tự nhiên.");
                 openMain(player);
             }
-
-            case 11 -> {
-                boolean enabled =
-                        settingsService.toggleMonsterSpawning(playerId);
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật sinh quái vật thù địch."
-                                : "§eĐã tắt sinh quái vật thù địch."
-                );
-
+            case 2 -> {
+                boolean enabled = settingsService.toggleMonsterSpawning(playerId);
+                player.sendMessage(enabled ? "§aĐã bật sinh quái vật thù địch." : "§eĐã tắt sinh quái vật thù địch.");
                 openMain(player);
             }
-
-            case 12 -> {
-                boolean enabled =
-                        settingsService.toggleQuickBuy(playerId);
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật Quick Buy AH."
-                                : "§eĐã tắt Quick Buy AH."
-                );
-
+            case 3 -> openSpawnEggs(player, 0);
+            case 5 -> {
+                boolean enabled = settingsService.toggleQuickBuy(playerId);
+                player.sendMessage(enabled ? "§aĐã bật Quick Buy AH." : "§eĐã tắt Quick Buy AH.");
                 openMain(player);
             }
-
-            case 14 -> {
-                boolean enabled =
-                        settingsService.toggleScoreboard(playerId);
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật Scoreboard."
-                                : "§eĐã ẩn Scoreboard cá nhân."
-                );
-
+            case 6 -> {
+                boolean enabled = plugin.getSoundService().toggleOrderNotifications(player);
+                player.sendMessage(enabled ? "§aĐã bật thông báo giao Order." : "§eĐã tắt thông báo giao Order.");
                 openMain(player);
             }
-
-            case 16 -> {
-                boolean enabled =
-                        !settingsService.isNightVisionEnabled(playerId);
-
+            case 7 -> {
+                boolean enabled = !plugin.getSoundService().isPlayerEnabled(player);
+                plugin.getSoundService().setPlayerEnabled(player, enabled);
+                player.sendMessage(enabled ? "§aĐã bật âm thanh cá nhân." : "§eĐã tắt âm thanh cá nhân.");
+                if (enabled) plugin.getSoundService().play(player, SoundCue.SUCCESS);
+                openMain(player);
+            }
+            case 19 -> {
+                boolean enabled = settingsService.toggleTpAutoEnabled(playerId);
+                player.sendMessage(enabled ? "§aĐã bật tự động chấp nhận TPA gửi đến bạn." : "§eĐã tắt tự động chấp nhận TPA gửi đến bạn.");
+                openMain(player);
+            }
+            case 20 -> {
+                boolean enabled = settingsService.toggleReceiveTpaRequests(playerId);
+                player.sendMessage(enabled ? "§aĐã bật nhận yêu cầu TPA." : "§eĐã tắt nhận yêu cầu TPA.");
+                openMain(player);
+            }
+            case 21 -> {
+                boolean enabled = settingsService.toggleReceiveTpahereRequests(playerId);
+                player.sendMessage(enabled ? "§aĐã bật nhận lời mời TPAHere." : "§eĐã tắt nhận lời mời TPAHere.");
+                openMain(player);
+            }
+            case 23 -> {
+                boolean enabled = !settingsService.isNightVisionEnabled(playerId);
                 settingsService.setNightVision(playerId, enabled);
                 applyNightVision(player, enabled);
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật Night Vision."
-                                : "§eĐã tắt Night Vision."
-                );
-
+                player.sendMessage(enabled ? "§aĐã bật Night Vision." : "§eĐã tắt Night Vision.");
                 openMain(player);
             }
-
-            case 20 -> {
-                boolean enabled =
-                        !plugin.getSoundService().isPlayerEnabled(player);
-
-                plugin.getSoundService().setPlayerEnabled(
-                        player,
-                        enabled
-                );
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật âm thanh cá nhân."
-                                : "§eĐã tắt âm thanh cá nhân."
-                );
-
-                if (enabled) {
-                    plugin.getSoundService().play(
-                            player,
-                            SoundCue.SUCCESS
-                    );
-                }
-
-                openMain(player);
-            }
-
-            case 21 -> {
-                boolean enabled =
-                        plugin.getSoundService().toggleOrderNotifications(player);
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật thông báo giao Order."
-                                : "§eĐã tắt thông báo giao Order."
-                );
-                openMain(player);
-            }
-
-            case 22 -> openSpawnEggs(player, 0);
-
-            case 23 -> {
-                boolean enabled =
-                        settingsService.toggleTpAutoEnabled(playerId);
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật tự động chấp nhận TPA gửi đến bạn."
-                                : "§eĐã tắt tự động chấp nhận TPA gửi đến bạn."
-                );
-
-                openMain(player);
-            }
-
             case 24 -> {
-                boolean enabled =
-                        settingsService.toggleReceiveTpaRequests(playerId);
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật nhận yêu cầu TPA."
-                                : "§eĐã tắt nhận yêu cầu TPA."
-                );
-
-                openMain(player);
-            }
-
-            case 25 -> {
-                boolean enabled =
-                        settingsService.toggleReceiveTpahereRequests(playerId);
-
-                player.sendMessage(
-                        enabled
-                                ? "§aĐã bật nhận lời mời TPAHere."
-                                : "§eĐã tắt nhận lời mời TPAHere."
-                );
-
-                openMain(player);
-            }
-
-            case 26 -> {
                 boolean visible = settingsService.toggleTeamTagVisible(playerId);
-
-                plugin.requireFeature(RoleDisplayService.class)
-                        .refreshPlayer(player);
-
-                player.sendMessage(
-                        visible
-                                ? "§aĐã bật hiển thị Team Tag trong cụm này."
-                                : "§eĐã tắt hiển thị Team Tag trong cụm này."
-                );
-
+                plugin.requireFeature(RoleDisplayService.class).refreshPlayer(player);
+                player.sendMessage(visible ? "§aĐã bật hiển thị Team Tag trong cụm này." : "§eĐã tắt hiển thị Team Tag trong cụm này.");
                 openMain(player);
             }
-
-            case 40 -> player.closeInventory();
-
-            default -> {
+            case 25 -> {
+                boolean enabled = settingsService.toggleScoreboard(playerId);
+                player.sendMessage(enabled ? "§aĐã bật Scoreboard." : "§eĐã ẩn Scoreboard cá nhân.");
+                openMain(player);
             }
+            case 13 -> player.closeInventory();
+            default -> { }
         }
     }
 
