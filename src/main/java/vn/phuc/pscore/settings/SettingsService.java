@@ -113,6 +113,25 @@ public final class SettingsService {
         return enabled;
     }
 
+    public boolean toggleTeamTagVisible(UUID playerId) {
+        PlayerSettings current = get(playerId);
+        boolean visible = !current.teamTagVisible();
+        update(playerId, current.withTeamTagVisible(visible));
+        return visible;
+    }
+
+    public boolean isTeamTagVisible(UUID playerId) {
+        return get(playerId).teamTagVisible();
+    }
+
+    public boolean isTeamTagVisible(UUID playerId, String clusterId) {
+        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(clusterId, "clusterId");
+        return repository.load(playerId, clusterId)
+                .map(PlayerSettings::teamTagVisible)
+                .orElse(true);
+    }
+
     public boolean isMobSpawningEnabled(UUID playerId) {
         return get(playerId).mobSpawningEnabled();
     }
