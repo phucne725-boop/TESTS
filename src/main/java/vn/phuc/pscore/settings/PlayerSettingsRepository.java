@@ -33,7 +33,8 @@ public final class PlayerSettingsRepository {
                        night_vision_enabled,
                        tp_auto_enabled,
                        receive_tpa_requests,
-                       receive_tpahere_requests
+                       receive_tpahere_requests,
+                       show_team_tag
                 FROM player_cluster_settings
                 WHERE player_uuid = ? AND cluster_id = ?
                 """;
@@ -64,7 +65,8 @@ public final class PlayerSettingsRepository {
                             disabledEggs,
                             result.getInt("tp_auto_enabled") != 0,
                             result.getInt("receive_tpa_requests") != 0,
-                            result.getInt("receive_tpahere_requests") != 0
+                            result.getInt("receive_tpahere_requests") != 0,
+                            result.getInt("show_team_tag") != 0
                     ));
                 }
             }
@@ -111,9 +113,9 @@ public final class PlayerSettingsRepository {
                     mob_spawning_enabled, monster_spawning_enabled,
                     quick_buy_enabled, scoreboard_enabled, night_vision_enabled,
                     tp_auto_enabled, receive_tpa_requests, receive_tpahere_requests,
-                    updated_at
+                    show_team_tag, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(player_uuid, cluster_id) DO UPDATE SET
                     mob_spawning_enabled = excluded.mob_spawning_enabled,
                     monster_spawning_enabled = excluded.monster_spawning_enabled,
@@ -123,6 +125,7 @@ public final class PlayerSettingsRepository {
                     tp_auto_enabled = excluded.tp_auto_enabled,
                     receive_tpa_requests = excluded.receive_tpa_requests,
                     receive_tpahere_requests = excluded.receive_tpahere_requests,
+                    show_team_tag = excluded.show_team_tag,
                     updated_at = excluded.updated_at
                 """;
         String deleteEggRules = """
@@ -150,7 +153,8 @@ public final class PlayerSettingsRepository {
                     statement.setInt(8, settings.tpAutoEnabled() ? 1 : 0);
                     statement.setInt(9, settings.receiveTpaRequests() ? 1 : 0);
                     statement.setInt(10, settings.receiveTpahereRequests() ? 1 : 0);
-                    statement.setLong(11, System.currentTimeMillis());
+                    statement.setInt(11, settings.teamTagVisible() ? 1 : 0);
+                    statement.setLong(12, System.currentTimeMillis());
                     statement.executeUpdate();
                 }
 
