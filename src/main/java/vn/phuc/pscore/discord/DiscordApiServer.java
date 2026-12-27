@@ -270,19 +270,37 @@ public final class DiscordApiServer {
         if (discordId == null || !discordId.matches("[0-9]{17,20}")) {
             throw new IllegalArgumentException("discordId is missing or invalid.");
         }
-        var minecraftUuid = repository.findMinecraftUuid(discordId);
+        UUID resolvedUuid = repository.findMinecraftUuid(discordId).orElse(null);
+        // The configured Discord Owner is tied to PSCore's protected Owner UUID
+        // even when an account-link row has not been created for that identity.
+        if (resolvedUuid == null && isConfiguredOwner(discordId)) {
+            resolvedUuid = OwnerIdentityService.getOwnerUuid();
+        }
+        final UUID minecraftUuid = resolvedUuid;
         JsonObject response = callOnMainThread(() -> {
             JsonObject result = new JsonObject();
             result.addProperty("ok", true);
-            result.addProperty("linked", minecraftUuid.isPresent());
-            minecraftUuid.ifPresent(uuid -> {
+            result.addProperty("linked", minecraftUuid != null);
+            if (minecraftUuid != null) {
+                UUID uuid = minecraftUuid;
                 result.addProperty("minecraftUuid", uuid.toString());
                 OfflinePlayer player = Bukkit.getOfflinePlayer(uuid);
                 if (player.getName() != null) {
                     result.addProperty("minecraftName", player.getName());
                 }
+                boolean minecraftOwner = OwnerIdentityService.isOwner(uuid);
                 List<RoleAssignment> assignments = roleService.findAll(uuid);
                 JsonArray roles = new JsonArray();
+
+                // Owner is a protected PSCore identity, not a normal RoleService row.
+                // Expose it as the Minecraft rank so Discord account details and role
+                // synchronization do not incorrectly show "Không có" for the Owner.
+                if (minecraftOwner) {
+                    JsonObject ownerRole = new JsonObject();
+                    ownerRole.addProperty("role", "owner");
+                    roles.add(ownerRole);
+                }
+
                 for (RoleAssignment assignment : assignments) {
                     JsonObject role = new JsonObject();
                     role.addProperty("role", assignment.roleId());
@@ -292,14 +310,16 @@ public final class DiscordApiServer {
                     roles.add(role);
                 }
                 result.add("minecraftRoles", roles);
-                if (!assignments.isEmpty()) {
+                if (minecraftOwner) {
+                    result.addProperty("minecraftRole", "owner");
+                } else if (!assignments.isEmpty()) {
                     RoleAssignment primary = assignments.get(0);
                     result.addProperty("minecraftRole", primary.roleId());
                     if (primary.expiresAt() != null) {
                         result.addProperty("roleExpiresAt", primary.expiresAt().getEpochSecond());
                     }
                 }
-            });
+            }
             return result;
         });
         send(exchange, 200, response);
@@ -483,51 +503,43 @@ public final class DiscordApiServer {
         }
         ClusterId cluster = ClusterId.fromKey(requiredString(body, "cluster", 16));
         String content = requiredString(body, "content", 500).trim();
-        String discordRankRaw = optionalString(body, "discordRank", 120);
         if (cluster == null || content.isBlank() || content.length() > 500
                 || content.indexOf('\n') >= 0 || content.indexOf('\r') >= 0) {
             throw new IllegalArgumentException("Invalid cluster or chat content.");
         }
 
         callOnMainThread(() -> {
-            String minecraftName;
-            String rankTags;
-            String teamTag = "";
-            if (owner) {
-                OfflinePlayer ownerPlayer = linkedUuid == null ? null : Bukkit.getOfflinePlayer(linkedUuid);
-                minecraftName = ownerPlayer == null ? null : ownerPlayer.getName();
-                if (minecraftName == null || minecraftName.isBlank()) {
-                    minecraftName = plugin.getConfig().getString(
-                            "discord-api.owner-fallback-name", ".PhucNe7251738");
-                }
-                rankTags = "[Owner]";
-            } else {
-                OfflinePlayer linkedPlayer = Bukkit.getOfflinePlayer(linkedUuid);
-                minecraftName = linkedPlayer.getName();
-                if (minecraftName == null || minecraftName.isBlank()) {
-                    minecraftName = "Unknown";
-                }
-                rankTags = formatDiscordRankTags(discordRankRaw);
+            OfflinePlayer sender = linkedUuid == null
+                    ? null
+                    : Bukkit.getOfflinePlayer(linkedUuid);
+            String minecraftName = sender == null ? null : sender.getName();
+            if (minecraftName == null || minecraftName.isBlank()) {
+                minecraftName = owner
+                        ? plugin.getConfig().getString(
+                                "discord-api.owner-fallback-name", ".PhucNe7251738")
+                        : "Unknown";
             }
-            if (linkedUuid != null) {
-                teamTag = TeamFeatureModule.getDisplayTag(linkedUuid, cluster);
-            }
-            String headerPrefix = owner ? "[Discord] [Owner]" : "[Discord] +";
-            if (!owner && !rankTags.isBlank()) {
-                headerPrefix += " " + rankTags;
-            }
-            Component header = Component.text(headerPrefix + " ");
-            if (!owner && !teamTag.isBlank()) {
-                header = header
-                        .append(LegacyComponentSerializer.legacySection().deserialize(teamTag))
-                        .append(Component.text(" "));
-            }
-            header = header.append(Component.text(minecraftName + " :"));
-            Component message = Component.text(content);
+
+            // Use the actual Minecraft display component when the linked player is
+            // online. This preserves the live PSCore rank colour, rank decoration,
+            // and currently visible Team tag instead of trusting Discord role names.
+            Component minecraftDisplayName = buildMinecraftChatDisplayName(
+                    linkedUuid, cluster, minecraftName
+            );
+            Component discordPrefix = LegacyComponentSerializer.legacySection()
+                    .deserialize("§9[Discord] ");
+            Component separator = LegacyComponentSerializer.legacySection()
+                    .deserialize("§r: ");
+            Component chatLine = discordPrefix
+                    .append(minecraftDisplayName)
+                    .append(separator)
+                    .append(Component.text(content));
+
+            // Send one composed chat line, just like a normal Minecraft chat message.
+            // The previous two sendMessage calls forced the text onto a second line.
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (clusters.getCluster(player).orElse(null) == cluster) {
-                    player.sendMessage(header);
-                    player.sendMessage(message);
+                    player.sendMessage(chatLine);
                 }
             }
             return null;
@@ -537,6 +549,68 @@ public final class DiscordApiServer {
         response.addProperty("ok", true);
         response.addProperty("cluster", cluster.key());
         send(exchange, 200, response);
+    }
+
+    private Component buildMinecraftChatDisplayName(
+            UUID minecraftUuid,
+            ClusterId cluster,
+            String minecraftName
+    ) {
+        if (minecraftUuid == null) {
+            StringBuilder ownerName = new StringBuilder();
+            roleConfig.find("owner").ifPresent(definition -> ownerName
+                    .append('[')
+                    .append(roleDisplay.formatRole(definition))
+                    .append("§r] "));
+            ownerName.append("§f").append(minecraftName);
+            return LegacyComponentSerializer.legacySection().deserialize(ownerName.toString());
+        }
+
+        Player online = Bukkit.getPlayer(minecraftUuid);
+        if (online != null && online.isOnline()) {
+            return online.displayName();
+        }
+
+        OfflinePlayer offline = Bukkit.getOfflinePlayer(minecraftUuid);
+        List<RoleDefinition> definitions = new ArrayList<>();
+        RoleDefinition primary = OwnerIdentityService.isOwner(minecraftUuid)
+                ? roleConfig.find("owner").orElse(null)
+                : roleDisplay.getRole(offline).orElse(null);
+        if (primary != null) {
+            definitions.add(primary);
+        }
+        for (RoleAssignment assignment : roleService.findAll(minecraftUuid)) {
+            roleConfig.find(assignment.roleId()).ifPresent(definition -> {
+                if (definitions.stream().noneMatch(existing ->
+                        existing.id().equals(definition.id()))) {
+                    definitions.add(definition);
+                }
+            });
+        }
+
+        StringBuilder legacyName = new StringBuilder();
+        for (RoleDefinition definition : definitions) {
+            if (legacyName.length() > 0) {
+                legacyName.append(' ');
+            }
+            legacyName.append('[')
+                    .append(roleDisplay.formatRole(definition))
+                    .append("§r]");
+        }
+
+        String teamTag = TeamFeatureModule.getDisplayTag(minecraftUuid, cluster);
+        if (!teamTag.isBlank()) {
+            if (legacyName.length() > 0) {
+                legacyName.append(' ');
+            }
+            legacyName.append(teamTag);
+        }
+        if (legacyName.length() > 0) {
+            legacyName.append(' ');
+        }
+        legacyName.append("§f").append(minecraftName);
+
+        return LegacyComponentSerializer.legacySection().deserialize(legacyName.toString());
     }
 
     private void setEndState(HttpExchange exchange) throws Exception {
@@ -963,22 +1037,6 @@ public final class DiscordApiServer {
         return value != null && Pattern.compile(
                 "(?i)(token|secret|password|credential|private.?key|api.?key|webhook|database.?path|internal.?endpoint)")
                 .matcher(value).find();
-    }
-
-    private String formatDiscordRankTags(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-        Set<String> allowed = Set.of("admin", "system", "spectator", "helper", "media", "donater", "booster");
-        List<String> tags = new ArrayList<>();
-        for (String tokenValue : raw.toLowerCase(Locale.ROOT).split("[ ,;]+")) {
-            String token = tokenValue.replaceAll("[^a-z]", "");
-            if (allowed.contains(token) && !tags.contains(token)) {
-                tags.add(token);
-            }
-        }
-        return tags.stream().map(value -> "[" + value + "]")
-                .collect(java.util.stream.Collectors.joining(" "));
     }
 
     private JsonObject buildServerInfo() {
