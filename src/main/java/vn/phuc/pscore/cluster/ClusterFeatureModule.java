@@ -40,6 +40,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.inventory.meta.ItemMeta;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.admintool.AdminToolBuildingFeatureModule;
 import vn.phuc.pscore.auth.VoidChunkGenerator;
 import vn.phuc.pscore.endworld.EndWorldFeatureModule;
 import vn.phuc.pscore.endworld.EndWorldService;
@@ -538,8 +539,28 @@ public final class ClusterFeatureModule
 
         if (!player.getWorld().getUID().equals(
                 worlds.get(ClusterId.SURVIVAL).spawnWorld().getUID())) {
-            player.teleport(getSpawnLocation(ClusterId.SURVIVAL));
+            boolean teleported = player.teleport(
+                    getSpawnLocation(ClusterId.SURVIVAL)
+            );
+            if (!teleported) {
+                player.sendMessage(
+                        "§cKhông thể đưa bạn về Spawn Survival. Building chưa được bật."
+                );
+                return true;
+            }
         }
+
+        AdminToolBuildingFeatureModule building =
+                plugin.getFeature(AdminToolBuildingFeatureModule.class);
+
+        if (building == null
+                || !building.getEditor().beginBuildMode(player)) {
+            player.sendMessage(
+                    "§cKhông thể khởi tạo bộ công cụ Building. Spawn Survival vẫn đang khóa."
+            );
+            return true;
+        }
+
         previousSurvivalSpawnModes.putIfAbsent(
                 player.getUniqueId(),
                 player.getGameMode()
@@ -562,6 +583,17 @@ public final class ClusterFeatureModule
         }
         if (args.length != 0) {
             player.sendMessage("§eSử dụng: /lockspawn");
+            return true;
+        }
+
+        AdminToolBuildingFeatureModule building =
+                plugin.getFeature(AdminToolBuildingFeatureModule.class);
+
+        if (building == null
+                || !building.getEditor().endBuildMode(player)) {
+            player.sendMessage(
+                    "§cChưa thể khóa Spawn Survival vì túi đồ chưa được khôi phục."
+            );
             return true;
         }
 
@@ -1134,6 +1166,15 @@ public final class ClusterFeatureModule
             return false;
         }
 
+        AdminToolBuildingFeatureModule building =
+                plugin.getFeature(AdminToolBuildingFeatureModule.class);
+        if (building != null && building.getEditor().isBuildModeActive(player)) {
+            player.sendMessage(
+                    "§cHãy dùng /lockspawn để khóa Spawn và khôi phục túi đồ trước khi chuyển cụm."
+            );
+            return false;
+        }
+
         ClusterId current = activeClusters.get(player.getUniqueId());
         if (current == null || current == destination) {
             return false;
@@ -1212,6 +1253,14 @@ public final class ClusterFeatureModule
 
     public World getSpawnWorld(ClusterId cluster) {
         return worlds.get(cluster).spawnWorld();
+    }
+
+    public boolean isSurvivalSpawnWorld(World world) {
+        return isSurvivalSpawn(world);
+    }
+
+    public boolean isSurvivalSpawnUnlocked() {
+        return survivalSpawnUnlocked;
     }
 
     public boolean isWorldAllowed(ClusterId cluster, World world) {
