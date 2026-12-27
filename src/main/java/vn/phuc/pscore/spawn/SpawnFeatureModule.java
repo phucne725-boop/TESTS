@@ -1,4 +1,3 @@
-
 package vn.phuc.pscore.spawn;
 
 import org.bukkit.Bukkit;
@@ -23,7 +22,9 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 import vn.phuc.pscore.PSCore;
+import vn.phuc.pscore.admintool.AdminToolBuildingFeatureModule;
 import vn.phuc.pscore.auth.VoidChunkGenerator;
 import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.sound.SoundCue;
@@ -128,7 +129,26 @@ public final class SpawnFeatureModule
 
         if (!player.getWorld().getUID().equals(
                 spawnService.getWorld().getUID())) {
-            player.teleport(spawnService.getSpawnLocation());
+            boolean teleported = player.teleport(
+                    spawnService.getSpawnLocation()
+            );
+            if (!teleported) {
+                player.sendMessage(
+                        "§cKhông thể đưa bạn về Eco Spawn. Building chưa được bật."
+                );
+                return true;
+            }
+        }
+
+        AdminToolBuildingFeatureModule building =
+                plugin.getFeature(AdminToolBuildingFeatureModule.class);
+
+        if (building == null
+                || !building.getEditor().beginBuildMode(player)) {
+            player.sendMessage(
+                    "§cKhông thể khởi tạo bộ công cụ Building. Spawn vẫn đang khóa."
+            );
+            return true;
         }
 
         if (!buildUnlocked) {
@@ -159,6 +179,17 @@ public final class SpawnFeatureModule
         }
         if (args.length != 0) {
             player.sendMessage("§eSử dụng: /lockspawn");
+            return true;
+        }
+
+        AdminToolBuildingFeatureModule building =
+                plugin.getFeature(AdminToolBuildingFeatureModule.class);
+
+        if (building == null
+                || !building.getEditor().endBuildMode(player)) {
+            player.sendMessage(
+                    "§cChưa thể khóa Spawn vì túi đồ chưa được khôi phục."
+            );
             return true;
         }
 
@@ -238,6 +269,10 @@ public final class SpawnFeatureModule
 
     public boolean isBuildUnlocked() {
         return buildUnlocked;
+    }
+
+    public boolean isSpawnWorld(World world) {
+        return spawnService != null && spawnService.isSpawnWorld(world);
     }
 
     @Override
