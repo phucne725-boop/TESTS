@@ -58,8 +58,7 @@ public final class AdminToolBuildingFeatureModule
         this.editor = new AdminToolBuildingEditor(
                 plugin,
                 roles,
-                clusters,
-                player -> player.performCommand("admintool")
+                clusters
         );
 
         loadSpawnOverrides();
@@ -89,9 +88,9 @@ public final class AdminToolBuildingFeatureModule
             inventory.setItem(41, item(
                     Material.BRICKS,
                     "§a§lBUILDING",
-                    "§7Chọn vùng, copy, paste, cut, fill block.",
-                    "§7Undo/Redo và clipboard dùng giữa hai cụm.",
-                    "§eNhấn để mở công cụ xây dựng."
+                    "§7Bộ công cụ sẽ tự xuất hiện khi /unlockspawn.",
+                    "§7Dùng trực tiếp item để chọn, Fill, Copy, Undo/Redo.",
+                    "§eNhấn để xem hướng dẫn Building."
             ));
             return;
         }
@@ -347,6 +346,15 @@ public final class AdminToolBuildingFeatureModule
         }
 
         return stack;
+    }
+
+    public AdminToolBuildingEditor getEditor() {
+        if (editor == null) {
+            throw new IllegalStateException(
+                    "AdminTool Building editor is not enabled."
+            );
+        }
+        return editor;
     }
 
     @Override
