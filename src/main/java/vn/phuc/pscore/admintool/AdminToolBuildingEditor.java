@@ -222,7 +222,13 @@ public final class AdminToolBuildingEditor implements Listener {
                 "§7Rìu: chạm hai block liên tiếp để chọn hai góc; Barrier để hủy và xóa particle."
         );
         player.sendMessage(
-                "§7Fill: chạm không khí để Fill vùng; chạm block để chọn tâm hình."
+                "§7Fill: chạm không khí để Fill vùng; nhập §fdao §7để tạo đảo trong vùng 2 góc."
+        );
+        player.sendMessage(
+                "§7Đảo có mặt trên phẳng hình tròn không đều; bạn chọn block mặt trên và block phần thân/đáy riêng."
+        );
+        player.sendMessage(
+                "§7Thân đảo thu nhỏ dần xuống một điểm nhọn; hình tròn ngẫu nhiên luôn nằm trong vùng đã chọn."
         );
         player.sendMessage(
                 "§7Undo/Redo: chạm không khí để Undo, chạm block để Redo. Copy: chạm không khí để xóa clipboard."
@@ -420,6 +426,9 @@ public final class AdminToolBuildingEditor implements Listener {
         player.sendMessage(
                 "§7Có thể nhập tên gần đúng để tìm. Kết quả và nội dung nhập chỉ hiển thị với bạn; dùng được trên PE và PC."
         );
+        player.sendMessage(
+                "§eTạo đảo nổi: nhập §fdao§e. Sau đó chọn block cho mặt trên và block cho phần thân/đáy riêng."
+        );
     }
 
     private void beginShapeFill(Player player, Block clickedBlock) {
@@ -524,6 +533,36 @@ public final class AdminToolBuildingEditor implements Listener {
             return;
         }
 
+        if (pending.stage() == PendingStage.REGION_MATERIALS
+                && isIslandKeyword(input)) {
+            Region region = validSelection(player);
+            if (region == null || !validateIslandDimensions(player, region)) {
+                return;
+            }
+
+            pendingInputs.put(
+                    playerId,
+                    PendingBuildInput.islandTopMaterialsPrompt()
+            );
+
+            player.sendMessage(
+                    "§aĐã chọn tạo đảo nổi trong vùng §f"
+                            + region.width() + "×"
+                            + region.height() + "×"
+                            + region.depth() + "§a."
+            );
+            player.sendMessage(
+                    "§eBƯỚC 1 — Block mặt trên: nhập một block, ví dụ §fgrass block"
+            );
+            player.sendMessage(
+                    "§7Mặt trên là một lớp phẳng hình tròn hơi ngẫu nhiên, mép tròn tự nhiên và không vượt khỏi vùng 2 góc."
+            );
+            player.sendMessage(
+                    "§7Có thể phối nhiều block theo tỷ lệ, ví dụ: §fgrass block 80%, moss block 20%"
+            );
+            return;
+        }
+
         if (pending.stage() == PendingStage.SHAPE_SPEC) {
             ShapeSpec spec = parseShapeSpec(input);
 
@@ -550,8 +589,42 @@ public final class AdminToolBuildingEditor implements Listener {
             return;
         }
 
+        if (pending.stage() == PendingStage.ISLAND_TOP_MATERIALS) {
+            List<WeightedMaterial> topMaterials =
+                    parseWeightedMaterials(player, input);
+            if (topMaterials == null) {
+                return;
+            }
+
+            pendingInputs.put(
+                    playerId,
+                    PendingBuildInput.islandBodyMaterials(topMaterials)
+            );
+
+            player.sendMessage(
+                    "§aĐã lưu vật liệu mặt trên: §f" + materialsSummary(topMaterials) + "§a."
+            );
+            player.sendMessage(
+                    "§eBƯỚC 2 — Block phần thân và đáy: nhập một block, ví dụ §fstone"
+            );
+            player.sendMessage(
+                    "§7Phần thân sẽ thu nhỏ dần theo từng tầng và kết thúc bằng một điểm nhọn ở đáy."
+            );
+            player.sendMessage(
+                    "§7Có thể phối nhiều block theo tỷ lệ, ví dụ: §fstone 70%, dirt 30%"
+            );
+            return;
+        }
+
         List<WeightedMaterial> materials = parseWeightedMaterials(player, input);
         if (materials == null) {
+            return;
+        }
+
+        if (pending.stage() == PendingStage.ISLAND_BODY_MATERIALS) {
+            List<WeightedMaterial> topMaterials = pending.islandTopMaterials();
+            pendingInputs.remove(playerId);
+            fillIsland(player, topMaterials, materials);
             return;
         }
 
@@ -951,6 +1024,249 @@ public final class AdminToolBuildingEditor implements Listener {
         );
     }
 
+    /**
+     * Builds a floating island from the selected cuboid.
+     *
+     * The uppermost layer is a flat, irregular round disk. Its diameter is
+     * constrained by the smaller of the selected width and depth, so the disk
+     * cannot leave the selected X/Z bounds. The radial edge is varied slightly
+     * at random to avoid a mathematically perfect circle.
+     *
+     * The lower body uses a separate material selection and narrows layer by
+     * layer until it reaches one pointed block at the bottom.
+     */
+    private void fillIsland(
+            Player player,
+            List<WeightedMaterial> topMaterials,
+            List<WeightedMaterial> bodyMaterials
+    ) {
+        Region region = validSelection(player);
+        if (region == null || !validateIslandDimensions(player, region)) {
+            return;
+        }
+
+        World world = region.world();
+        int width = region.width();
+        int height = region.height();
+        int depth = region.depth();
+
+        double centerX = (region.minX() + region.maxX()) / 2.0;
+        double centerZ = (region.minZ() + region.maxZ()) / 2.0;
+        double baseRadius = (Math.min(width, depth) - 1) / 2.0;
+
+        if (baseRadius <= 0.0) {
+            player.sendMessage(
+                    "§cVùng chọn quá nhỏ để tạo mặt đảo hình tròn."
+            );
+            return;
+        }
+
+        double[] edgeProfile = createIslandEdgeProfile();
+        List<IslandBlock> topBlocks = collectIslandLayer(
+                region,
+                region.maxY(),
+                centerX,
+                centerZ,
+                baseRadius,
+                1.0,
+                edgeProfile
+        );
+
+        if (topBlocks.isEmpty()) {
+            player.sendMessage(
+                    "§cKhông tạo được mặt đảo trong vùng đã chọn. Hãy chọn vùng rộng hơn."
+            );
+            return;
+        }
+
+        List<IslandBlock> bodyBlocks = new ArrayList<>();
+        int tipX = (int) Math.floor(centerX + 0.5);
+        int tipZ = (int) Math.floor(centerZ + 0.5);
+
+        // Each lower layer is narrower than the layer above it.
+        for (int y = region.maxY() - 1; y > region.minY(); y--) {
+            double verticalScale = (y - region.minY())
+                    / (double) (height - 1);
+
+            List<IslandBlock> layer = collectIslandLayer(
+                    region,
+                    y,
+                    centerX,
+                    centerZ,
+                    baseRadius,
+                    verticalScale,
+                    edgeProfile
+            );
+
+            // Keep the underside continuous even when the selected cuboid
+            // has an even width/depth and the shrinking radius falls between
+            // block centers.
+            if (layer.isEmpty()) {
+                layer.add(new IslandBlock(tipX, y, tipZ));
+            }
+
+            bodyBlocks.addAll(layer);
+        }
+
+        // The bottom is a single block, creating the pointed underside.
+        bodyBlocks.add(new IslandBlock(tipX, region.minY(), tipZ));
+
+        List<Material> topAssignments = buildWeightedAssignments(
+                topMaterials,
+                topBlocks.size()
+        );
+        List<Material> bodyAssignments = buildWeightedAssignments(
+                bodyMaterials,
+                bodyBlocks.size()
+        );
+
+        List<Change> changes = new ArrayList<>(
+                topBlocks.size() + bodyBlocks.size()
+        );
+
+        for (int index = 0; index < bodyBlocks.size(); index++) {
+            IslandBlock position = bodyBlocks.get(index);
+            addMaterialChange(
+                    changes,
+                    world,
+                    position.x(),
+                    position.y(),
+                    position.z(),
+                    bodyAssignments.get(index)
+            );
+        }
+
+        for (int index = 0; index < topBlocks.size(); index++) {
+            IslandBlock position = topBlocks.get(index);
+            addMaterialChange(
+                    changes,
+                    world,
+                    position.x(),
+                    position.y(),
+                    position.z(),
+                    topAssignments.get(index)
+            );
+        }
+
+        startNewOperation(
+                player,
+                "Tạo đảo nổi " + width + "×" + height + "×" + depth
+                        + " | Mặt trên: " + materialsSummary(topMaterials)
+                        + " | Thân/đáy: " + materialsSummary(bodyMaterials),
+                changes
+        );
+    }
+
+    /**
+     * Produces a gently uneven radial outline. Neighboring values are
+     * interpolated later, keeping the top surface round rather than jagged.
+     */
+    private double[] createIslandEdgeProfile() {
+        int sectors = 72;
+        double[] profile = new double[sectors];
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+
+        for (int index = 0; index < sectors; index++) {
+            profile[index] = random.nextDouble(0.88, 1.000001);
+        }
+
+        // Keep the four main directions at the selected maximum radius.
+        // This preserves the recognizable circular footprint even in the
+        // smallest allowed 3×3 selection, where there are few edge blocks.
+        profile[0] = 1.0;
+        profile[sectors / 4] = 1.0;
+        profile[sectors / 2] = 1.0;
+        profile[(sectors * 3) / 4] = 1.0;
+
+        return profile;
+    }
+
+    private List<IslandBlock> collectIslandLayer(
+            Region region,
+            int y,
+            double centerX,
+            double centerZ,
+            double baseRadius,
+            double verticalScale,
+            double[] edgeProfile
+    ) {
+        List<IslandBlock> layer = new ArrayList<>();
+        double radiusScale = baseRadius * verticalScale;
+
+        for (int x = region.minX(); x <= region.maxX(); x++) {
+            double offsetX = x - centerX;
+
+            for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                double offsetZ = z - centerZ;
+                double distance = Math.sqrt(
+                        offsetX * offsetX + offsetZ * offsetZ
+                );
+
+                double angle = Math.atan2(offsetZ, offsetX);
+                double edgeFactor = islandEdgeFactor(angle, edgeProfile);
+                double allowedRadius = radiusScale * edgeFactor;
+
+                if (distance <= allowedRadius + 1.0E-9) {
+                    layer.add(new IslandBlock(x, y, z));
+                }
+            }
+        }
+
+        return layer;
+    }
+
+    private double islandEdgeFactor(
+            double angle,
+            double[] edgeProfile
+    ) {
+        double fullCircle = Math.PI * 2.0;
+        double normalizedAngle = angle % fullCircle;
+
+        if (normalizedAngle < 0.0) {
+            normalizedAngle += fullCircle;
+        }
+
+        double sectorPosition = normalizedAngle
+                / fullCircle * edgeProfile.length;
+        int firstIndex = (int) Math.floor(sectorPosition);
+        double fraction = sectorPosition - firstIndex;
+        int secondIndex = (firstIndex + 1) % edgeProfile.length;
+
+        // Smoothstep avoids sharp corners between random outline sectors.
+        fraction = fraction * fraction * (3.0 - 2.0 * fraction);
+
+        return edgeProfile[firstIndex] * (1.0 - fraction)
+                + edgeProfile[secondIndex] * fraction;
+    }
+
+    private boolean isIslandKeyword(String input) {
+        if (input == null) {
+            return false;
+        }
+
+        String normalized = input.trim().toLowerCase(Locale.ROOT);
+        return normalized.equals("dao")
+                || normalized.equals("đảo")
+                || normalized.equals("island")
+                || normalized.equals("floating island");
+    }
+
+    private boolean validateIslandDimensions(
+            Player player,
+            Region region
+    ) {
+        if (region.width() < 3
+                || region.depth() < 3
+                || region.height() < 3) {
+            player.sendMessage(
+                    "§cĐảo cần vùng tối thiểu 3×3×3 block. Hãy chọn lại hai góc để có đủ rộng, cao và sâu."
+            );
+            return false;
+        }
+
+        return true;
+    }
+
     private int countShapeBlocks(ShapeSpec spec) {
         if (spec.kind() == ShapeKind.SQUARE) {
             int side = spec.radius() * 2 + 1;
@@ -1259,6 +1575,8 @@ public final class AdminToolBuildingEditor implements Listener {
                 ToolAction.FILL_REGION,
                 "§d§lFILL VÙNG / HÌNH",
                 "§7Dùng vào không khí: Fill vùng 2 góc.",
+                "§7Nhập dao: mặt trên tròn ngẫu nhiên, thân thu nhỏ xuống đáy nhọn.",
+                "§7Chọn riêng block mặt trên và block phần thân/đáy.",
                 "§7Dùng lên block: chọn tâm hình rồi nhập bán kính.",
                 "§7Nhập: vuong 5 hoặc tron 5.",
                 "§7Không cần tổ hợp phím."
@@ -2404,7 +2722,9 @@ public final class AdminToolBuildingEditor implements Listener {
     private enum PendingStage {
         SHAPE_SPEC,
         REGION_MATERIALS,
-        SHAPE_MATERIALS
+        SHAPE_MATERIALS,
+        ISLAND_TOP_MATERIALS,
+        ISLAND_BODY_MATERIALS
     }
 
     private enum ShapeKind {
@@ -2423,6 +2743,9 @@ public final class AdminToolBuildingEditor implements Listener {
     }
 
     private record ShapeSpec(ShapeKind kind, int radius) {
+    }
+
+    private record IslandBlock(int x, int y, int z) {
     }
 
     private record ShapeCenter(
@@ -2449,11 +2772,19 @@ public final class AdminToolBuildingEditor implements Listener {
     private record PendingBuildInput(
             PendingStage stage,
             ShapeCenter center,
-            ShapeSpec shapeSpec
+            ShapeSpec shapeSpec,
+            List<WeightedMaterial> islandTopMaterials
     ) {
+        private PendingBuildInput {
+            if (islandTopMaterials != null) {
+                islandTopMaterials = List.copyOf(islandTopMaterials);
+            }
+        }
+
         private static PendingBuildInput regionMaterials() {
             return new PendingBuildInput(
                     PendingStage.REGION_MATERIALS,
+                    null,
                     null,
                     null
             );
@@ -2463,6 +2794,7 @@ public final class AdminToolBuildingEditor implements Listener {
             return new PendingBuildInput(
                     PendingStage.SHAPE_SPEC,
                     center,
+                    null,
                     null
             );
         }
@@ -2474,7 +2806,28 @@ public final class AdminToolBuildingEditor implements Listener {
             return new PendingBuildInput(
                     PendingStage.SHAPE_MATERIALS,
                     center,
-                    shapeSpec
+                    shapeSpec,
+                    null
+            );
+        }
+
+        private static PendingBuildInput islandTopMaterialsPrompt() {
+            return new PendingBuildInput(
+                    PendingStage.ISLAND_TOP_MATERIALS,
+                    null,
+                    null,
+                    null
+            );
+        }
+
+        private static PendingBuildInput islandBodyMaterials(
+                List<WeightedMaterial> topMaterials
+        ) {
+            return new PendingBuildInput(
+                    PendingStage.ISLAND_BODY_MATERIALS,
+                    null,
+                    null,
+                    topMaterials
             );
         }
     }
