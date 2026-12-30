@@ -1,8 +1,8 @@
+
 package vn.phuc.pscore.admintool;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
@@ -11,12 +11,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 import vn.phuc.pscore.PSCore;
 import vn.phuc.pscore.cluster.ClusterFeatureModule;
 import vn.phuc.pscore.cluster.ClusterId;
@@ -27,7 +22,6 @@ import vn.phuc.pscore.teleport.TeleportListener;
 import java.io.File;
 import java.io.IOException;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -35,9 +29,6 @@ import java.util.Objects;
 /** Adds Building and per-cluster Set Spawn controls to the existing AdminTool GUIs. */
 public final class AdminToolBuildingFeatureModule
         implements PSCore.FeatureModule, Listener {
-
-    private static final String ADMIN_TOOL_TITLE = "§8PS-SMP §7» §6AdminTool";
-    private static final String MORE_TITLE = "§8PS-SMP §7» §6More";
 
     private PSCore plugin;
     private RoleDisplayService roles;
@@ -71,77 +62,6 @@ public final class AdminToolBuildingFeatureModule
         plugin.getLogger().info(
                 "AdminTool Building editor and cluster spawn overrides enabled."
         );
-    }
-
-    /** Adds the Building and Set Spawn icons to the original menus. */
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onInventoryOpen(InventoryOpenEvent event) {
-        if (!(event.getPlayer() instanceof Player player)
-                || !roles.isOwner(player)) {
-            return;
-        }
-
-        Inventory inventory = event.getInventory();
-        String title = event.getView().getTitle();
-
-        if (ADMIN_TOOL_TITLE.equals(title) && inventory.getSize() == 54) {
-            inventory.setItem(41, item(
-                    Material.BRICKS,
-                    "§a§lBUILDING",
-                    "§7Bộ công cụ sẽ tự xuất hiện khi /unlockspawn.",
-                    "§7Dùng trực tiếp item để chọn, Fill, Copy, Undo/Redo.",
-                    "§eNhấn để xem hướng dẫn Building."
-            ));
-            return;
-        }
-
-        if (MORE_TITLE.equals(title) && inventory.getSize() == 27) {
-            inventory.setItem(19, item(
-                    Material.COMPASS,
-                    "§b§lSET SPAWN ECO",
-                    "§7Lưu đúng vị trí đứng và hướng nhìn hiện tại.",
-                    "§7Bạn phải đứng trong Spawn world của Eco.",
-                    "§eNhấn để đặt /spawn của Eco."
-            ));
-
-            inventory.setItem(21, item(
-                    Material.COMPASS,
-                    "§a§lSET SPAWN SURVIVAL",
-                    "§7Lưu đúng vị trí đứng và hướng nhìn hiện tại.",
-                    "§7Bạn phải đứng trong Spawn world của Survival.",
-                    "§eNhấn để đặt /spawn của Survival."
-            ));
-        }
-    }
-
-    /** Handles the two injected buttons after the original AdminTool listeners. */
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onInventoryClick(InventoryClickEvent event) {
-        if (!(event.getWhoClicked() instanceof Player player)
-                || event.getClickedInventory() != event.getView().getTopInventory()) {
-            return;
-        }
-
-        if (!roles.isOwner(player)) {
-            return;
-        }
-
-        String title = event.getView().getTitle();
-        int slot = event.getRawSlot();
-
-        if (ADMIN_TOOL_TITLE.equals(title) && slot == 41) {
-            event.setCancelled(true);
-            editor.openMain(player);
-            return;
-        }
-
-        if (MORE_TITLE.equals(title) && (slot == 19 || slot == 21)) {
-            event.setCancelled(true);
-            setSpawn(
-                    player,
-                    slot == 19 ? ClusterId.ECO : ClusterId.SURVIVAL
-            );
-        }
     }
 
     /** Replaces /spawn only after an Owner has saved a custom position for that cluster. */
@@ -200,6 +120,16 @@ public final class AdminToolBuildingFeatureModule
 
         return label.equals("spawn")
                 || label.equals("minecraft:spawn");
+    }
+
+    public void setSpawnForAdminTool(Player player, ClusterId cluster) {
+        if (player == null || !roles.isOwner(player)) {
+            if (player != null) {
+                player.sendMessage("§cChỉ Owner mới được đặt Spawn.");
+            }
+            return;
+        }
+        setSpawn(player, cluster);
     }
 
     private void setSpawn(Player player, ClusterId cluster) {
@@ -263,6 +193,16 @@ public final class AdminToolBuildingFeatureModule
         }
 
         spawnOverrides.put(cluster, location);
+        org.bukkit.WorldBorder border = expectedWorld.getWorldBorder();
+        border.setCenter(location.getX(), location.getZ());
+        border.setSize(300.0);
+        if (cluster == ClusterId.ECO) {
+            vn.phuc.pscore.spawn.SpawnFeatureModule spawnFeature =
+                    plugin.getFeature(vn.phuc.pscore.spawn.SpawnFeatureModule.class);
+            if (spawnFeature != null) {
+                spawnFeature.getSpawnService().saveSpawnLocation(location);
+            }
+        }
 
         player.sendMessage(
                 "§aĐã lưu Spawn " + cluster.displayName()
@@ -327,25 +267,17 @@ public final class AdminToolBuildingFeatureModule
             if (location.getY() >= world.getMinHeight()
                     && location.getY() < world.getMaxHeight() - 1) {
                 spawnOverrides.put(cluster, location);
+                org.bukkit.WorldBorder border = world.getWorldBorder();
+                border.setCenter(location.getX(), location.getZ());
+                border.setSize(300.0);
             }
         }
     }
 
-    private ItemStack item(
-            Material material,
-            String name,
-            String... lore
-    ) {
-        ItemStack stack = new ItemStack(material);
-        ItemMeta meta = stack.getItemMeta();
-
-        if (meta != null) {
-            meta.setDisplayName(name);
-            meta.setLore(List.of(lore));
-            stack.setItemMeta(meta);
-        }
-
-        return stack;
+    /** Returns an Owner-configured Spawn position, or null when no override exists. */
+    public Location getConfiguredSpawn(ClusterId cluster) {
+        Location location = spawnOverrides.get(cluster);
+        return location == null ? null : location.clone();
     }
 
     public AdminToolBuildingEditor getEditor() {
