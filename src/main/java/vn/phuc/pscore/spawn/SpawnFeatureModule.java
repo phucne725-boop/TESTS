@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.spawn;
 
 import org.bukkit.Bukkit;
@@ -18,8 +19,10 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.WorldBorder;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -220,6 +223,51 @@ public final class SpawnFeatureModule
                 .orElse(false);
     }
 
+    /** Keeps every player inside the Eco Spawn work area and returns void falls safely. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEcoSpawnMove(PlayerMoveEvent event) {
+        Player player = event.getPlayer();
+        Location to = event.getTo();
+        if (to == null || to.getWorld() == null
+                || !spawnService.isSpawnWorld(to.getWorld())) {
+            return;
+        }
+
+        Location spawn = getSafeSpawnLocation();
+        if (to.getY() <= spawn.getY() - 32.0) {
+            event.setTo(spawn);
+            player.setFallDistance(0.0f);
+            return;
+        }
+
+        if (Math.abs(to.getX() - spawn.getX()) > 150.0
+                || Math.abs(to.getZ() - spawn.getZ()) > 150.0
+                || to.getY() > spawn.getY() + 32.0) {
+            Location from = event.getFrom();
+            if (from.getWorld() == null
+                    || !from.getWorld().getUID().equals(to.getWorld().getUID())) {
+                event.setTo(spawn);
+            } else {
+                event.setTo(from);
+            }
+            player.setFallDistance(0.0f);
+        }
+    }
+
+    private Location getSafeSpawnLocation() {
+        vn.phuc.pscore.admintool.AdminToolBuildingFeatureModule building =
+                plugin.getFeature(vn.phuc.pscore.admintool.AdminToolBuildingFeatureModule.class);
+        if (building != null) {
+            Location configured = building.getConfiguredSpawn(
+                    vn.phuc.pscore.cluster.ClusterId.ECO
+            );
+            if (configured != null) {
+                return configured;
+            }
+        }
+        return spawnService.getSpawnLocation();
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         if (spawnService.isSpawnWorld(event.getBlock().getWorld())
@@ -253,10 +301,13 @@ public final class SpawnFeatureModule
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onEntityDamage(EntityDamageByEntityEvent event) {
+    public void onEntityDamage(EntityDamageEvent event) {
         Entity victim = event.getEntity();
         if (spawnService.isSpawnWorld(victim.getWorld())) {
             event.setCancelled(true);
+            if (victim instanceof Player player) {
+                player.setFallDistance(0.0f);
+            }
         }
     }
 
@@ -362,6 +413,7 @@ public final class SpawnFeatureModule
             );
 
             world.setSpawnLocation(x, y, z);
+            configureSpawnBorder();
         }
 
         private void configureWorld() {
@@ -376,6 +428,15 @@ public final class SpawnFeatureModule
             world.setGameRule(GameRule.DO_MOB_LOOT, false);
             world.setGameRule(GameRule.DO_TILE_DROPS, true);
             world.setGameRule(GameRule.ANNOUNCE_ADVANCEMENTS, false);
+        }
+
+        private void configureSpawnBorder() {
+            if (world == null || spawn == null) {
+                return;
+            }
+            WorldBorder border = world.getWorldBorder();
+            border.setCenter(spawn.getX(), spawn.getZ());
+            border.setSize(300.0);
         }
 
         private void saveConfiguration() {
@@ -464,6 +525,7 @@ public final class SpawnFeatureModule
             saveConfiguration();
 
             spawn = location.clone();
+            configureSpawnBorder();
 
             world.setSpawnLocation(
                     location.getBlockX(),
