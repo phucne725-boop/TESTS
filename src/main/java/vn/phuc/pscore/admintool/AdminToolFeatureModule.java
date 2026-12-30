@@ -34,6 +34,7 @@ import vn.phuc.pscore.admintool.AdminToolLeaderboardRepository.Entry;
 import vn.phuc.pscore.admintool.AdminToolLeaderboardRepository.Rank;
 import vn.phuc.pscore.economy.Money;
 import vn.phuc.pscore.economy.MoneyFormatter;
+import vn.phuc.pscore.cluster.ClusterId;
 import vn.phuc.pscore.role.RoleDisplayService;
 import vn.phuc.pscore.sound.SoundCue;
 import vn.phuc.pscore.text.TextFeatureModule;
@@ -46,7 +47,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Owner-only Top 10 menus backed by the shared /text 2D hologram system. */
+/** Owner-only AdminTool categories and Top 10 management. */
 public final class AdminToolFeatureModule
         implements PSCore.FeatureModule, Listener, CommandExecutor {
 
@@ -70,6 +71,7 @@ public final class AdminToolFeatureModule
     private AdminToolLeaderboardRepository repository;
     private TextFeatureModule textFeature;
     private AdminToolMoreMenu moreMenu;
+    private AdminToolTextMenu textMenu;
     private NamespacedKey legacyBoardKey;
     private BukkitTask refreshTask;
 
@@ -85,9 +87,16 @@ public final class AdminToolFeatureModule
                 plugin,
                 roles,
                 plugin.requireFeature(NpcManagementFeatureModule.class),
-                this::openMain
+                this::openManagementMenu
+        );
+        this.textMenu = new AdminToolTextMenu(
+                plugin,
+                roles,
+                textFeature,
+                this::openManagementMenu
         );
         Bukkit.getPluginManager().registerEvents(moreMenu, plugin);
+        Bukkit.getPluginManager().registerEvents(textMenu, plugin);
         this.legacyBoardKey = new NamespacedKey(plugin, "admin_tool_board");
 
         migrateLegacyHolograms();
@@ -142,7 +151,126 @@ public final class AdminToolFeatureModule
         return true;
     }
 
+    /** Root menu: the two tool groups requested for /admintool. */
     private void openMain(Player player) {
+        CategoryHolder holder = new CategoryHolder(
+                player.getUniqueId(),
+                CategoryView.ROOT
+        );
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                27,
+                "§8PS-SMP §7» §6AdminTool"
+        );
+        holder.bind(inventory);
+        fill(inventory);
+        inventory.setItem(4, item(
+                Material.NETHER_STAR,
+                "§6§lADMIN TOOL",
+                "§7Chọn một trong hai nhóm công cụ."
+        ));
+        inventory.setItem(11, item(
+                Material.COMPASS,
+                "§b§lNHÓM 1: NPC / TEXT / TOP",
+                "§7Thêm hoặc xóa NPC.",
+                "§7Thêm, sửa, di chuyển hoặc xóa Text.",
+                "§7Chọn và quản lý các bảng Top 10.",
+                "§eNhấn để mở nhóm công cụ."
+        ));
+        inventory.setItem(15, item(
+                Material.BRICKS,
+                "§a§lNHÓM 2: BUILDING",
+                "§7Bật bộ công cụ xây dựng tại Spawn.",
+                "§7Chọn, Fill hình, lưu và paste công trình.",
+                "§eNhấn để mở nhóm công cụ."
+        ));
+        player.openInventory(inventory);
+        plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
+    }
+
+    private void openManagementMenu(Player player) {
+        CategoryHolder holder = new CategoryHolder(
+                player.getUniqueId(),
+                CategoryView.MANAGEMENT
+        );
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                27,
+                "§8AdminTool §7» §bQuản lý"
+        );
+        holder.bind(inventory);
+        fill(inventory);
+        inventory.setItem(4, item(
+                Material.COMPASS,
+                "§b§lNPC / TEXT / TOP",
+                "§7Chọn chức năng muốn quản lý."
+        ));
+        inventory.setItem(10, item(
+                Material.GOLD_INGOT,
+                "§6§lTOP 10",
+                "§7Chọn bảng Top, đặt hoặc xóa bảng hiển thị."
+        ));
+        inventory.setItem(13, item(
+                Material.VILLAGER_SPAWN_EGG,
+                "§a§lNPC",
+                "§7Thêm hoặc xóa NPC Eco và Survival."
+        ));
+        inventory.setItem(16, item(
+                Material.NAME_TAG,
+                "§b§lTEXT",
+                "§7Thêm, sửa, di chuyển hoặc xóa chữ nổi."
+        ));
+        inventory.setItem(22, item(Material.ARROW, "§eQuay lại AdminTool"));
+        player.openInventory(inventory);
+        plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
+    }
+
+    private void openBuildingMenu(Player player) {
+        CategoryHolder holder = new CategoryHolder(
+                player.getUniqueId(),
+                CategoryView.BUILDING
+        );
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                27,
+                "§8AdminTool §7» §aBuilding"
+        );
+        holder.bind(inventory);
+        fill(inventory);
+        inventory.setItem(4, item(
+                Material.BRICKS,
+                "§a§lBUILDING",
+                "§7Công cụ xây dựng Spawn Eco và Survival."
+        ));
+        inventory.setItem(10, item(
+                Material.LIME_DYE,
+                "§a§lMỞ CÔNG CỤ XÂY DỰNG",
+                "§7Tự chuyển đến Spawn của cụm hiện tại.",
+                "§7Mở hotbar công cụ để xây dựng."
+        ));
+        inventory.setItem(12, item(
+                Material.RED_DYE,
+                "§c§lKHÓA BUILDING",
+                "§7Khôi phục túi đồ và khóa quyền xây dựng."
+        ));
+        inventory.setItem(14, item(
+                Material.COMPASS,
+                "§b§lĐẶT SPAWN ECO",
+                "§7Lưu vị trí và hướng nhìn hiện tại.",
+                "§7Bạn phải đứng trong Eco Spawn world."
+        ));
+        inventory.setItem(16, item(
+                Material.COMPASS,
+                "§a§lĐẶT SPAWN SURVIVAL",
+                "§7Lưu vị trí và hướng nhìn hiện tại.",
+                "§7Bạn phải đứng trong Survival Spawn world."
+        ));
+        inventory.setItem(22, item(Material.ARROW, "§eQuay lại AdminTool"));
+        player.openInventory(inventory);
+        plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
+    }
+
+    private void openTopBoardsMenu(Player player) {
         ToolHolder holder = new ToolHolder(
                 player.getUniqueId(),
                 null
@@ -150,78 +278,61 @@ public final class AdminToolFeatureModule
         Inventory inventory = Bukkit.createInventory(
                 holder,
                 MAIN_SIZE,
-                "§8PS-SMP §7» §6AdminTool"
+                "§8AdminTool §7» §6Top 10"
         );
         holder.bind(inventory);
         fill(inventory);
 
         inventory.setItem(4, item(
                 Material.NETHER_STAR,
-                "§6§lQUẢN LÝ TOP 10 & CHỮ NỔI 2D",
-                "§7Chọn một bảng để xem Top 10 hoặc quản lý TextDisplay."
+                "§6§lQUẢN LÝ TOP 10",
+                "§7Chọn một bảng để xem Top 10 và chỉnh bảng hiển thị."
         ));
-        inventory.setItem(10, item(
-                Material.GOLD_INGOT,
+        inventory.setItem(10, item(Material.GOLD_INGOT,
                 "§6§lTOP 10 TÀI SẢN ECO",
-                "§7Xếp hạng theo số dư hiện tại trong Eco."
-        ));
-        inventory.setItem(11, item(
-                Material.CLOCK,
+                "§7Xếp hạng theo số dư hiện tại trong Eco."));
+        inventory.setItem(11, item(Material.CLOCK,
                 "§b§lTOP 10 PLAYTIME ECO",
-                "§7Thời gian chơi riêng của cụm Eco."
-        ));
-        inventory.setItem(12, item(
-                Material.DIAMOND_SWORD,
+                "§7Thời gian chơi riêng của cụm Eco."));
+        inventory.setItem(12, item(Material.DIAMOND_SWORD,
                 "§c§lTOP 10 KILLS ECO",
-                "§7Kills riêng của cụm Eco."
-        ));
-        inventory.setItem(13, item(
-                Material.EMERALD,
+                "§7Kills riêng của cụm Eco."));
+        inventory.setItem(13, item(Material.EMERALD,
                 "§a§lTOP 10 BÁN VẬT PHẨM ECO",
-                "§7Tổng tiền nhận từ các giao dịch bán."
-        ));
-        inventory.setItem(14, item(
-                Material.CHEST,
+                "§7Tổng tiền nhận từ các giao dịch bán."));
+        inventory.setItem(14, item(Material.CHEST,
                 "§e§lTOP 10 CHI TIÊU SHOP ECO",
-                "§7Tổng tiền mua hàng qua /shop."
-        ));
-        inventory.setItem(19, item(
-                Material.CLOCK,
+                "§7Tổng tiền mua hàng qua /shop."));
+        inventory.setItem(19, item(Material.CLOCK,
                 "§b§lTOP 10 PLAYTIME SURVIVAL",
-                "§7Thời gian chơi riêng của cụm Survival."
-        ));
-        inventory.setItem(20, item(
-                Material.IRON_SWORD,
+                "§7Thời gian chơi riêng của cụm Survival."));
+        inventory.setItem(20, item(Material.IRON_SWORD,
                 "§c§lTOP 10 KILLS SURVIVAL",
-                "§7Kills riêng của cụm Survival."
-        ));
-        inventory.setItem(22, item(
-                Material.CROSSBOW,
+                "§7Kills riêng của cụm Survival."));
+        inventory.setItem(22, item(Material.CROSSBOW,
                 "§6§lTOP 10 TEAM KILLS",
-                "§7Tổng kills khi thành viên hạ người thuộc team khác."
-        ));
-        inventory.setItem(23, item(
-                Material.CAMPFIRE,
+                "§7Tổng kills khi thành viên hạ người thuộc team khác."));
+        inventory.setItem(23, item(Material.CAMPFIRE,
                 "§d§lTOP 10 TEAM HOẠT ĐỘNG",
-                "§7Tổng playtime của các thành viên hiện tại."
-        ));
-        inventory.setItem(24, item(
-                Material.PLAYER_HEAD,
+                "§7Tổng playtime của các thành viên hiện tại."));
+        inventory.setItem(24, item(Material.PLAYER_HEAD,
                 "§a§lTOP 10 TEAM THÀNH VIÊN",
-                "§7Số thành viên hiện tại của mỗi team."
-        ));
+                "§7Số thành viên hiện tại của mỗi team."));
         inventory.setItem(40, item(
                 Material.COMPASS,
-                "§6§lMORE",
-                "§7Quản lý NPC của cụm Eco và Survival.",
-                "§eNhấn để mở."
+                "§b§lQUẢN LÝ NPC",
+                "§7Mở menu thêm hoặc xóa NPC."
         ));
         inventory.setItem(42, item(
-                Material.BARRIER,
-                "§c§lADMIN ABUSE - SẮP CÓ",
-                "§7Khu vực Admin Abuse đã được chuyển sang mục Sắp có."
+                Material.NAME_TAG,
+                "§b§lQUẢN LÝ TEXT",
+                "§7Mở menu thêm, sửa hoặc xóa Text."
         ));
-
+        inventory.setItem(43, item(
+                Material.ARROW,
+                "§e§lQUAY LẠI",
+                "§7Trở về nhóm NPC / Text / Top."
+        ));
         player.openInventory(inventory);
         plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
     }
@@ -264,7 +375,7 @@ public final class AdminToolFeatureModule
                 Material.NETHER_STAR,
                 "§6§l" + board.hologramTitle(),
                 "§7Bảng công khai là chữ nổi 2D TextDisplay.",
-                "§7Nó dùng chung hệ thống với lệnh /text.",
+                "§7Quản lý vị trí bảng ngay trong AdminTool.",
                 "§7Hạng riêng chỉ hiển thị trong menu này."
         ));
 
@@ -302,7 +413,12 @@ public final class AdminToolFeatureModule
         inventory.setItem(49, item(
                 Material.ARROW,
                 "§e§lQUAY LẠI",
-                "§7Trở về menu AdminTool."
+                "§7Trở về danh sách các bảng Top."
+        ));
+        inventory.setItem(51, item(
+                Material.BOOKSHELF,
+                "§6§lCHỌN BẢNG TOP KHÁC",
+                "§7Mở danh sách bảng Top 10."
         ));
         inventory.setItem(53, item(
                 Material.CLOCK,
@@ -404,45 +520,50 @@ public final class AdminToolFeatureModule
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInventoryClick(InventoryClickEvent event) {
         Inventory top = event.getView().getTopInventory();
+        if (top.getHolder() instanceof CategoryHolder categoryHolder) {
+            event.setCancelled(true);
+            if (!(event.getWhoClicked() instanceof Player player)
+                    || !categoryHolder.viewerId().equals(player.getUniqueId())
+                    || event.getClickedInventory() != top) {
+                return;
+            }
+            if (!roles.isOwner(player)) {
+                player.closeInventory();
+                player.sendMessage("§cChỉ Owner mới được sử dụng AdminTool.");
+                return;
+            }
+            plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
+            handleCategoryClick(player, categoryHolder.view(), event.getRawSlot());
+            return;
+        }
 
         if (!(top.getHolder() instanceof ToolHolder holder)) {
             return;
         }
-
         event.setCancelled(true);
-
         if (!(event.getWhoClicked() instanceof Player player)
                 || !holder.viewerId().equals(player.getUniqueId())
                 || event.getClickedInventory() != top) {
             return;
         }
-
         if (!roles.isOwner(player)) {
             player.closeInventory();
-            player.sendMessage(
-                    "§cChỉ Owner mới được sử dụng AdminTool."
-            );
+            player.sendMessage("§cChỉ Owner mới được sử dụng AdminTool.");
             return;
         }
 
         plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
         int slot = event.getRawSlot();
-
         if (holder.board() == null) {
             Board selected = boardAtMainSlot(slot);
-
             if (selected != null) {
                 openBoard(player, selected);
             } else if (slot == 40) {
                 moreMenu.open(player);
             } else if (slot == 42) {
-                player.sendMessage(
-                        "§eAdmin Abuse hiện đang ở trạng thái Sắp có."
-                );
-                plugin.getSoundService().play(
-                        player,
-                        SoundCue.FAILURE
-                );
+                textMenu.open(player, 0);
+            } else if (slot == 43) {
+                openManagementMenu(player);
             }
             return;
         }
@@ -450,19 +571,72 @@ public final class AdminToolFeatureModule
         switch (slot) {
             case 45 -> setHologram(player, holder.board());
             case 47 -> removeHologram(player, holder.board());
-            case 49 -> openMain(player);
+            case 49, 51 -> openTopBoardsMenu(player);
             case 53 -> openBoard(player, holder.board());
             default -> {
             }
         }
     }
 
+    private void handleCategoryClick(
+            Player player,
+            CategoryView view,
+            int slot
+    ) {
+        switch (view) {
+            case ROOT -> {
+                if (slot == 11) {
+                    openManagementMenu(player);
+                } else if (slot == 15) {
+                    openBuildingMenu(player);
+                }
+            }
+            case MANAGEMENT -> {
+                switch (slot) {
+                    case 10 -> openTopBoardsMenu(player);
+                    case 13 -> moreMenu.open(player);
+                    case 16 -> textMenu.open(player, 0);
+                    case 22 -> openMain(player);
+                    default -> {
+                    }
+                }
+            }
+            case BUILDING -> {
+                if (slot == 10) {
+                    openBuildingTools(player);
+                } else if (slot == 12) {
+                    player.closeInventory();
+                    player.performCommand("lockspawn");
+                } else if (slot == 14 || slot == 16) {
+                    AdminToolBuildingFeatureModule building =
+                            plugin.getFeature(AdminToolBuildingFeatureModule.class);
+                    if (building == null) {
+                        player.sendMessage("§cHệ thống Building chưa sẵn sàng.");
+                    } else {
+                        building.setSpawnForAdminTool(
+                                player,
+                                slot == 14 ? ClusterId.ECO : ClusterId.SURVIVAL
+                        );
+                    }
+                } else if (slot == 22) {
+                    openMain(player);
+                }
+            }
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInventoryDrag(InventoryDragEvent event) {
-        if (event.getView().getTopInventory().getHolder()
-                instanceof ToolHolder) {
+        InventoryHolder holder = event.getView().getTopInventory().getHolder();
+        if (holder instanceof ToolHolder || holder instanceof CategoryHolder) {
             event.setCancelled(true);
         }
+    }
+
+    private void openBuildingTools(Player player) {
+        player.closeInventory();
+        // The existing command chooses Eco/Survival spawn from the player's active cluster.
+        player.performCommand("unlockspawn");
     }
 
     private Board boardAtMainSlot(int slot) {
@@ -745,7 +919,42 @@ public final class AdminToolFeatureModule
         repository = null;
         textFeature = null;
         moreMenu = null;
+        textMenu = null;
         legacyBoardKey = null;
+    }
+
+    private enum CategoryView {
+        ROOT,
+        MANAGEMENT,
+        BUILDING
+    }
+
+    private static final class CategoryHolder implements InventoryHolder {
+        private final UUID viewerId;
+        private final CategoryView view;
+        private Inventory inventory;
+
+        private CategoryHolder(UUID viewerId, CategoryView view) {
+            this.viewerId = viewerId;
+            this.view = view;
+        }
+
+        private void bind(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        private UUID viewerId() {
+            return viewerId;
+        }
+
+        private CategoryView view() {
+            return view;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
     }
 
     private static final class ToolHolder
