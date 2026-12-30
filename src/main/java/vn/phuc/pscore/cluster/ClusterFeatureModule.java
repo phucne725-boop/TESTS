@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.cluster;
 
 import org.bukkit.Bukkit;
@@ -223,6 +224,7 @@ public final class ClusterFeatureModule
                     new ClusterWorlds(spawnWorld, spawn, overworld, nether)
             );
 
+            configureSpawnBorder(spawnWorld, spawn);
             configureBorder(overworld, 50_000.0);
             configureBorder(nether, 6_250.0);
         }
@@ -335,6 +337,15 @@ public final class ClusterFeatureModule
         WorldBorder border = world.getWorldBorder();
         border.setCenter(0.0, 0.0);
         border.setSize(size);
+    }
+
+    private void configureSpawnBorder(World world, Location spawn) {
+        if (world == null || spawn == null) {
+            return;
+        }
+        WorldBorder border = world.getWorldBorder();
+        border.setCenter(spawn.getX(), spawn.getZ());
+        border.setSize(300.0);
     }
 
     private void validateWorldSeparation() {
@@ -615,6 +626,10 @@ public final class ClusterFeatureModule
                             worlds.get(ClusterId.SURVIVAL).nether()
                     )
             );
+            configureSpawnBorder(
+                    worlds.get(ClusterId.SURVIVAL).spawnWorld(),
+                    location
+            );
         }
 
         survivalSpawnUnlocked = false;
@@ -830,6 +845,35 @@ public final class ClusterFeatureModule
         }
         activeClusters.remove(playerId);
         selectionPending.remove(playerId);
+    }
+
+    /** Returns void falls to the saved Survival spawn and blocks leaving its 300×64×300 work area. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onSurvivalSpawnMove(PlayerMoveEvent event) {
+        Player player = event.getPlayer();
+        Location to = event.getTo();
+        if (to == null || to.getWorld() == null
+                || !isSurvivalSpawn(to.getWorld())) {
+            return;
+        }
+        Location spawn = getSpawnLocation(ClusterId.SURVIVAL);
+        if (to.getY() <= spawn.getY() - 32.0) {
+            event.setTo(spawn);
+            player.setFallDistance(0.0f);
+            return;
+        }
+        if (Math.abs(to.getX() - spawn.getX()) > 150.0
+                || Math.abs(to.getZ() - spawn.getZ()) > 150.0
+                || to.getY() > spawn.getY() + 32.0) {
+            Location from = event.getFrom();
+            if (from.getWorld() == null
+                    || !from.getWorld().getUID().equals(to.getWorld().getUID())) {
+                event.setTo(spawn);
+            } else {
+                event.setTo(from);
+            }
+            player.setFallDistance(0.0f);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -1236,7 +1280,16 @@ public final class ClusterFeatureModule
     }
 
     public Location getSpawnLocation(ClusterId cluster) {
-        ClusterWorlds value = worlds.get(Objects.requireNonNull(cluster));
+        Objects.requireNonNull(cluster, "cluster");
+        AdminToolBuildingFeatureModule building =
+                plugin.getFeature(AdminToolBuildingFeatureModule.class);
+        if (building != null) {
+            Location configured = building.getConfiguredSpawn(cluster);
+            if (configured != null) {
+                return configured;
+            }
+        }
+        ClusterWorlds value = worlds.get(cluster);
         if (value == null) {
             throw new IllegalStateException("Cluster world is not initialized: " + cluster);
         }
