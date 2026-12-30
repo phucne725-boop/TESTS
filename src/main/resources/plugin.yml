@@ -1,3 +1,4 @@
+
 name: PSCore
 version: 0.1.0-BETA
 main: vn.phuc.pscore.PSCore
@@ -259,16 +260,12 @@ commands:
     description: Mở bảng thông tin máy chủ dành cho Owner.
     usage: "/info"
 
-  text:
-    description: Quản lý chữ nổi 2D dành cho Owner.
-    usage: "/text [create|edit|delete|list]"
-
   pschat:
     description: Gửi thông báo PS-SMP và khóa chat thường trong 10 giây.
     usage: "/pschat <nội dung>"
 
   admintool:
-    description: Mở menu Top 10 và quản lý hologram dành cho Owner.
+    description: Mở hai nhóm công cụ AdminTool dành cho Owner.
     usage: "/admintool"
 
   team:
