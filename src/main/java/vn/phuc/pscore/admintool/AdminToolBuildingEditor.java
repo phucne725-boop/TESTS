@@ -24,6 +24,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -44,6 +46,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -67,7 +70,8 @@ import java.util.zip.GZIPOutputStream;
 public final class AdminToolBuildingEditor implements Listener {
 
     private static final int SCHEMATIC_MAGIC = 0x50534231;
-    private static final int MAX_SELECTION_BLOCKS = 32_768;
+    private static final int MAX_SELECTION_BLOCKS = 131_072;
+    private static final int MAX_HISTORY_BLOCKS = 131_072;
     private static final int MAX_BLOCKS_PER_TICK = 350;
     private static final int MAX_HISTORY = 8;
     private static final int MAX_SHAPE_RADIUS = 90;
@@ -78,7 +82,8 @@ public final class AdminToolBuildingEditor implements Listener {
     private final RoleDisplayService roles;
     private final ClusterFeatureModule clusters;
     private final NamespacedKey toolActionKey;
-    private final Path clipboardDirectory;
+    private final Path legacyClipboardDirectory;
+    private final Path structureDirectory;
     private final Path inventorySnapshotDirectory;
 
     private final Map<UUID, Selection> selections = new HashMap<>();
@@ -92,6 +97,8 @@ public final class AdminToolBuildingEditor implements Listener {
             new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<UUID, List<Material>> materialSearchResults =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, PendingStructureSave> pendingStructureSaves =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private BukkitTask markerTask;
 
@@ -104,10 +111,9 @@ public final class AdminToolBuildingEditor implements Listener {
         this.roles = roles;
         this.clusters = clusters;
         this.toolActionKey = new NamespacedKey(plugin, "building_tool_action");
-        this.clipboardDirectory = plugin.getDataFolder()
-                .toPath()
-                .resolve("building")
-                .resolve("clipboards");
+        Path buildingDirectory = plugin.getDataFolder().toPath().resolve("building");
+        this.legacyClipboardDirectory = buildingDirectory.resolve("clipboards");
+        this.structureDirectory = buildingDirectory.resolve("structures");
         this.inventorySnapshotDirectory = plugin.getDataFolder()
                 .toPath()
                 .resolve("building")
@@ -209,6 +215,7 @@ public final class AdminToolBuildingEditor implements Listener {
         shapeCenters.remove(playerId);
         pendingInputs.remove(playerId);
         materialSearchResults.remove(playerId);
+        pendingStructureSaves.remove(playerId);
         activeBuildPlayers.add(playerId);
 
         player.updateInventory();
@@ -222,16 +229,16 @@ public final class AdminToolBuildingEditor implements Listener {
                 "§7Rìu: chạm hai block liên tiếp để chọn hai góc; Barrier để hủy và xóa particle."
         );
         player.sendMessage(
-                "§7Fill: chạm không khí để Fill vùng; nhập §fdao §7để tạo đảo trong vùng 2 góc."
+                "§7Fill: mở menu chọn vùng, vuông, tròn, ellipse, cầu, trụ, tháp, nón, vòm hoặc đảo."
         );
         player.sendMessage(
-                "§7Đảo có mặt trên phẳng hình tròn không đều; bạn chọn block mặt trên và block phần thân/đáy riêng."
+                "§7Sau khi chọn hình, nhập block hoặc tỷ lệ như §fstone 70%, dirt 20%, gravel 10%."
         );
         player.sendMessage(
-                "§7Thân đảo thu nhỏ dần xuống một điểm nhọn; hình tròn ngẫu nhiên luôn nằm trong vùng đã chọn."
+                "§7Đảo: chọn riêng vật liệu mặt trên và thân/đáy; mặt đảo dùng gần hết chiều ngang vùng đã chọn."
         );
         player.sendMessage(
-                "§7Undo/Redo: chạm không khí để Undo, chạm block để Redo. Copy: chạm không khí để xóa clipboard."
+                "§7Undo/Redo: chạm không khí để Undo, chạm block để Redo. Lưu công trình theo tên rồi Paste từ danh sách."
         );
         return true;
     }
@@ -284,6 +291,7 @@ public final class AdminToolBuildingEditor implements Listener {
         shapeCenters.remove(playerId);
         pendingInputs.remove(playerId);
         materialSearchResults.remove(playerId);
+        pendingStructureSaves.remove(playerId);
         player.updateInventory();
         return true;
     }
@@ -335,23 +343,11 @@ public final class AdminToolBuildingEditor implements Listener {
         }
 
         switch (toolAction) {
-            case COPY -> {
-                if (clickedBlock == null) {
-                    clearClipboard(player);
-                } else {
-                    copySelection(player);
-                }
-            }
-            case PASTE -> pasteClipboard(player);
-            case CUT -> cutSelection(player);
+            case COPY -> beginSaveStructure(player, false);
+            case PASTE -> openStructureMenu(player, 0);
+            case CUT -> beginSaveStructure(player, true);
             case CLEAR_REGION -> clearSelection(player);
-            case FILL_REGION -> {
-                if (clickedBlock == null) {
-                    beginRegionFillPrompt(player);
-                } else {
-                    beginShapeFill(player, clickedBlock);
-                }
-            }
+            case FILL_REGION -> openFillShapeMenu(player);
             case UNDO_REDO -> {
                 if (clickedBlock == null) {
                     undo(player);
@@ -373,6 +369,11 @@ public final class AdminToolBuildingEditor implements Listener {
     private void selectCorner(Player player, Block block) {
         UUID playerId = player.getUniqueId();
         Selection previous = selections.get(playerId);
+
+        if (!isWithinSpawnBuildBounds(block.getWorld(), block.getX(), block.getY(), block.getZ())) {
+            player.sendMessage("§cKhông thể chọn ngoài khu vực Spawn 300×64×300 block tính từ tâm Spawn.");
+            return;
+        }
 
         if (previous != null
                 && !previous.worldId().equals(block.getWorld().getUID())) {
@@ -405,6 +406,162 @@ public final class AdminToolBuildingEditor implements Listener {
         }
 
         plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
+    }
+
+    private void openFillShapeMenu(Player player) {
+        if (validSelection(player) == null) {
+            return;
+        }
+
+        pendingInputs.remove(player.getUniqueId());
+        materialSearchResults.remove(player.getUniqueId());
+        FillMenuHolder holder = new FillMenuHolder(player.getUniqueId());
+        Inventory inventory = Bukkit.createInventory(
+                holder,
+                27,
+                "§8Building §7» §dChọn hình Fill"
+        );
+        holder.bind(inventory);
+
+        inventory.setItem(4, createMenuItem(
+                Material.BRICKS,
+                "§d§lCHỌN KIỂU FILL",
+                "§7Hình sẽ được tạo trong vùng đã chọn bằng hai góc.",
+                "§7Sau khi chọn, nhập block hoặc tỷ lệ vật liệu trong chat.",
+                "§7Ví dụ: §fstone 70%, dirt 20%, gravel 10%"
+        ));
+        for (FillShape shape : FillShape.values()) {
+            if (shape == FillShape.ISLAND) {
+                continue;
+            }
+            inventory.setItem(shape.slot(), createMenuItem(
+                    shape.icon(),
+                    shape.displayName(),
+                    shape.description(),
+                    "§eNhấn để chọn hình này."
+            ));
+        }
+        inventory.setItem(FillShape.ISLAND.slot(), createMenuItem(
+                Material.GRASS_BLOCK,
+                "§a§lĐẢO NỔI",
+                "§7Mặt trên tròn, phẳng, mép hơi tự nhiên.",
+                "§7Thân thu nhỏ dần xuống một điểm nhọn.",
+                "§7Chọn vật liệu mặt trên và thân/đáy riêng.",
+                "§eNhấn để tạo đảo."
+        ));
+        inventory.setItem(22, createMenuItem(
+                Material.BARRIER,
+                "§c§lĐÓNG",
+                "§7Đóng menu, không thực hiện Fill."
+        ));
+
+        player.openInventory(inventory);
+        plugin.getSoundService().play(player, SoundCue.GUI_OPEN);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onFillMenuClick(InventoryClickEvent event) {
+        Inventory top = event.getView().getTopInventory();
+        if (!(top.getHolder() instanceof FillMenuHolder holder)) {
+            return;
+        }
+
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)
+                || !holder.viewerId().equals(player.getUniqueId())
+                || event.getClickedInventory() != top) {
+            return;
+        }
+
+        if (!roles.isOwner(player)
+                || !activeBuildPlayers.contains(player.getUniqueId())
+                || !isBuildUnlockedFor(player)) {
+            player.closeInventory();
+            player.sendMessage("§cBuilding Tools không còn được mở cho bạn.");
+            return;
+        }
+
+        int slot = event.getRawSlot();
+        if (slot == 22) {
+            player.closeInventory();
+            return;
+        }
+
+        FillShape selected = FillShape.fromSlot(slot);
+        if (selected == null) {
+            return;
+        }
+
+        Region region = validSelection(player);
+        if (region == null) {
+            player.closeInventory();
+            return;
+        }
+
+        plugin.getSoundService().play(player, SoundCue.GUI_CLICK);
+        player.closeInventory();
+
+        if (selected == FillShape.ISLAND) {
+            if (!validateIslandDimensions(player, region)) {
+                return;
+            }
+            pendingInputs.put(
+                    player.getUniqueId(),
+                    PendingBuildInput.islandTopMaterialsPrompt()
+            );
+            player.sendMessage(
+                    "§aĐã chọn §fĐẢO NỔI §atrong vùng §f"
+                            + region.width() + "×" + region.height()
+                            + "×" + region.depth() + "§a."
+            );
+            player.sendMessage(
+                    "§eBƯỚC 1 — Nhập block mặt trên hoặc tỷ lệ, ví dụ: §fgrass_block 80%, moss_block 20%"
+            );
+            player.sendMessage(
+                    "§7Mặt đảo phẳng, tròn hơi ngẫu nhiên và tận dụng tối đa cạnh ngắn của vùng đã chọn."
+            );
+            return;
+        }
+
+        pendingInputs.put(
+                player.getUniqueId(),
+                PendingBuildInput.regionMaterials(selected)
+        );
+        player.sendMessage(
+                "§aĐã chọn kiểu Fill: §f" + selected.displayNamePlain() + "§a."
+        );
+        player.sendMessage(
+                "§eNhập block hoặc tỷ lệ: §fstone 70%, dirt 20%, gravel 10%"
+        );
+        player.sendMessage(
+                "§7Tổng tỷ lệ phải bằng 100%. Nhập một block đơn như §fstone §7cũng được."
+        );
+        player.sendMessage(
+                "§7Có thể nhập tên gần đúng; kết quả chỉ hiển thị với bạn. Gõ §fcancel §7để hủy."
+        );
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onFillMenuDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder()
+                instanceof FillMenuHolder) {
+            event.setCancelled(true);
+        }
+    }
+
+    private ItemStack createMenuItem(
+            Material material,
+            String name,
+            String... lore
+    ) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(name);
+            meta.setLore(List.of(lore));
+            item.setItemMeta(meta);
+        }
+        return item;
     }
 
     private void beginRegionFillPrompt(Player player) {
@@ -481,8 +638,10 @@ public final class AdminToolBuildingEditor implements Listener {
         boolean hadShapeCenter = shapeCenters.remove(playerId) != null;
         boolean hadPrompt = pendingInputs.remove(playerId) != null;
         boolean hadSearch = materialSearchResults.remove(playerId) != null;
+        boolean hadStructureSave = pendingStructureSaves.remove(playerId) != null;
 
-        if (!hadSelection && !hadShapeCenter && !hadPrompt && !hadSearch) {
+        if (!hadSelection && !hadShapeCenter && !hadPrompt && !hadSearch
+                && !hadStructureSave) {
             player.sendMessage("§eBạn chưa có vùng hoặc tâm hình nào đang chọn.");
             return;
         }
@@ -498,7 +657,8 @@ public final class AdminToolBuildingEditor implements Listener {
         Player player = event.getPlayer();
         UUID playerId = player.getUniqueId();
 
-        if (!pendingInputs.containsKey(playerId)) {
+        if (!pendingInputs.containsKey(playerId)
+                && !pendingStructureSaves.containsKey(playerId)) {
             return;
         }
 
@@ -511,7 +671,12 @@ public final class AdminToolBuildingEditor implements Listener {
         Bukkit.getScheduler().runTask(
                 plugin,
                 () -> {
-                    if (player.isOnline()) {
+                    if (!player.isOnline()) {
+                        return;
+                    }
+                    if (pendingStructureSaves.containsKey(playerId)) {
+                        handleStructureNameInput(player, input);
+                    } else {
                         handleBuildChatInput(player, input);
                     }
                 }
@@ -631,7 +796,10 @@ public final class AdminToolBuildingEditor implements Listener {
         pendingInputs.remove(playerId);
 
         if (pending.stage() == PendingStage.REGION_MATERIALS) {
-            fillSelection(player, materials);
+            FillShape selected = pending.fillShape() == null
+                    ? FillShape.REGION
+                    : pending.fillShape();
+            fillSelection(player, materials, selected);
             return;
         }
 
@@ -918,39 +1086,233 @@ public final class AdminToolBuildingEditor implements Listener {
             Player player,
             List<WeightedMaterial> materials
     ) {
+        fillSelection(player, materials, FillShape.REGION);
+    }
+
+    private void fillSelection(
+            Player player,
+            List<WeightedMaterial> materials,
+            FillShape shape
+    ) {
         Region region = validSelection(player);
         if (region == null) {
             return;
         }
+        if (shape == FillShape.ISLAND) {
+            player.sendMessage("§cHãy chọn Đảo nổi trong menu Fill để nhập hai loại vật liệu riêng.");
+            return;
+        }
 
-        int targetCount = (int) region.volume();
+        List<BlockPosition> positions = collectFillPositions(region, shape);
+        if (positions.isEmpty()) {
+            player.sendMessage("§cHình đã chọn không tạo ra block nào trong vùng.");
+            return;
+        }
+
         List<Material> assignments = buildWeightedAssignments(
                 materials,
-                targetCount
+                positions.size()
         );
-        List<Change> changes = new ArrayList<>(targetCount);
-        int materialIndex = 0;
+        List<Change> changes = new ArrayList<>(positions.size());
 
-        for (int y = region.minY(); y <= region.maxY(); y++) {
-            for (int z = region.minZ(); z <= region.maxZ(); z++) {
-                for (int x = region.minX(); x <= region.maxX(); x++) {
-                    addMaterialChange(
-                            changes,
-                            region.world(),
-                            x,
-                            y,
-                            z,
-                            assignments.get(materialIndex++)
-                    );
-                }
-            }
+        for (int index = 0; index < positions.size(); index++) {
+            BlockPosition position = positions.get(index);
+            addMaterialChange(
+                    changes,
+                    region.world(),
+                    position.x(),
+                    position.y(),
+                    position.z(),
+                    assignments.get(index)
+            );
         }
 
         startNewOperation(
                 player,
-                "Fill vùng bằng " + materialsSummary(materials),
+                "Fill " + shape.displayNamePlain()
+                        + " bằng " + materialsSummary(materials),
                 changes
         );
+    }
+
+    private List<BlockPosition> collectFillPositions(
+            Region region,
+            FillShape shape
+    ) {
+        List<BlockPosition> positions = new ArrayList<>();
+        double centerX = (region.minX() + region.maxX()) / 2.0;
+        double centerY = (region.minY() + region.maxY()) / 2.0;
+        double centerZ = (region.minZ() + region.maxZ()) / 2.0;
+
+        switch (shape) {
+            case REGION -> {
+                for (int y = region.minY(); y <= region.maxY(); y++) {
+                    for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                        for (int x = region.minX(); x <= region.maxX(); x++) {
+                            positions.add(new BlockPosition(x, y, z));
+                        }
+                    }
+                }
+            }
+            case SQUARE -> {
+                int side = Math.min(region.width(), region.depth());
+                int startX = region.minX() + (region.width() - side) / 2;
+                int startZ = region.minZ() + (region.depth() - side) / 2;
+                for (int x = startX; x < startX + side; x++) {
+                    for (int z = startZ; z < startZ + side; z++) {
+                        positions.add(new BlockPosition(x, region.maxY(), z));
+                    }
+                }
+            }
+            case CIRCLE -> {
+                double radius = Math.min(region.width(), region.depth()) / 2.0;
+                double radiusSquared = radius * radius;
+                for (int x = region.minX(); x <= region.maxX(); x++) {
+                    double dx = x - centerX;
+                    for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                        double dz = z - centerZ;
+                        if (dx * dx + dz * dz <= radiusSquared + 1.0E-9) {
+                            positions.add(new BlockPosition(x, region.maxY(), z));
+                        }
+                    }
+                }
+            }
+            case ELLIPSE -> {
+                double radiusX = region.width() / 2.0;
+                double radiusZ = region.depth() / 2.0;
+                for (int x = region.minX(); x <= region.maxX(); x++) {
+                    double dx = (x - centerX) / radiusX;
+                    for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                        double dz = (z - centerZ) / radiusZ;
+                        if (dx * dx + dz * dz <= 1.0 + 1.0E-9) {
+                            positions.add(new BlockPosition(x, region.maxY(), z));
+                        }
+                    }
+                }
+            }
+            case SPHERE -> {
+                double radius = Math.min(
+                        region.width(),
+                        Math.min(region.height(), region.depth())
+                ) / 2.0;
+                double radiusSquared = radius * radius;
+                for (int y = region.minY(); y <= region.maxY(); y++) {
+                    double dy = y - centerY;
+                    for (int x = region.minX(); x <= region.maxX(); x++) {
+                        double dx = x - centerX;
+                        for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                            double dz = z - centerZ;
+                            if (dx * dx + dy * dy + dz * dz
+                                    <= radiusSquared + 1.0E-9) {
+                                positions.add(new BlockPosition(x, y, z));
+                            }
+                        }
+                    }
+                }
+            }
+            case CYLINDER -> {
+                double radius = Math.min(region.width(), region.depth()) / 2.0;
+                double radiusSquared = radius * radius;
+                for (int y = region.minY(); y <= region.maxY(); y++) {
+                    for (int x = region.minX(); x <= region.maxX(); x++) {
+                        double dx = x - centerX;
+                        for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                            double dz = z - centerZ;
+                            if (dx * dx + dz * dz <= radiusSquared + 1.0E-9) {
+                                positions.add(new BlockPosition(x, y, z));
+                            }
+                        }
+                    }
+                }
+            }
+            case PYRAMID -> {
+                for (int y = region.minY(); y <= region.maxY(); y++) {
+                    double progress = (y - region.minY())
+                            / (double) Math.max(1, region.height() - 1);
+                    if (y == region.maxY()) {
+                        positions.addAll(centeredPositions(region, y));
+                        continue;
+                    }
+                    double scale = 1.0 - progress;
+                    double halfX = (region.width() - 1) / 2.0 * scale;
+                    double halfZ = (region.depth() - 1) / 2.0 * scale;
+                    for (int x = region.minX(); x <= region.maxX(); x++) {
+                        if (Math.abs(x - centerX) > halfX + 0.5) {
+                            continue;
+                        }
+                        for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                            if (Math.abs(z - centerZ) <= halfZ + 0.5) {
+                                positions.add(new BlockPosition(x, y, z));
+                            }
+                        }
+                    }
+                }
+            }
+            case CONE -> {
+                for (int y = region.minY(); y <= region.maxY(); y++) {
+                    double progress = (y - region.minY())
+                            / (double) Math.max(1, region.height() - 1);
+                    if (y == region.maxY()) {
+                        positions.addAll(centeredPositions(region, y));
+                        continue;
+                    }
+                    double radiusScale = 1.0 - progress;
+                    double radiusX = Math.max(0.5, region.width() / 2.0 * radiusScale);
+                    double radiusZ = Math.max(0.5, region.depth() / 2.0 * radiusScale);
+                    for (int x = region.minX(); x <= region.maxX(); x++) {
+                        double dx = (x - centerX) / radiusX;
+                        for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                            double dz = (z - centerZ) / radiusZ;
+                            if (dx * dx + dz * dz <= 1.0 + 1.0E-9) {
+                                positions.add(new BlockPosition(x, y, z));
+                            }
+                        }
+                    }
+                }
+            }
+            case DOME -> {
+                for (int y = region.minY(); y <= region.maxY(); y++) {
+                    double progress = (y - region.minY())
+                            / (double) Math.max(1, region.height() - 1);
+                    if (y == region.maxY()) {
+                        positions.addAll(centeredPositions(region, y));
+                        continue;
+                    }
+                    double radiusScale = Math.sqrt(Math.max(0.0, 1.0 - progress * progress));
+                    double radiusX = Math.max(0.5, region.width() / 2.0 * radiusScale);
+                    double radiusZ = Math.max(0.5, region.depth() / 2.0 * radiusScale);
+                    for (int x = region.minX(); x <= region.maxX(); x++) {
+                        double dx = (x - centerX) / radiusX;
+                        for (int z = region.minZ(); z <= region.maxZ(); z++) {
+                            double dz = (z - centerZ) / radiusZ;
+                            if (dx * dx + dz * dz <= 1.0 + 1.0E-9) {
+                                positions.add(new BlockPosition(x, y, z));
+                            }
+                        }
+                    }
+                }
+            }
+            case ISLAND -> {
+                // Island uses its own two-material geometry pipeline.
+            }
+        }
+
+        return positions;
+    }
+
+    private List<BlockPosition> centeredPositions(Region region, int y) {
+        int firstCenterX = region.minX() + (region.width() - 1) / 2;
+        int lastCenterX = region.minX() + region.width() / 2;
+        int firstCenterZ = region.minZ() + (region.depth() - 1) / 2;
+        int lastCenterZ = region.minZ() + region.depth() / 2;
+
+        List<BlockPosition> center = new ArrayList<>(4);
+        for (int x = firstCenterX; x <= lastCenterX; x++) {
+            for (int z = firstCenterZ; z <= lastCenterZ; z++) {
+                center.add(new BlockPosition(x, y, z));
+            }
+        }
+        return center;
     }
 
     private void fillShape(
@@ -1050,9 +1412,11 @@ public final class AdminToolBuildingEditor implements Listener {
         int height = region.height();
         int depth = region.depth();
 
-        double centerX = (region.minX() + region.maxX()) / 2.0;
-        double centerZ = (region.minZ() + region.maxZ()) / 2.0;
-        double baseRadius = (Math.min(width, depth) - 1) / 2.0;
+        double centerX = region.minX() + (width - 1) / 2.0;
+        double centerZ = region.minZ() + (depth - 1) / 2.0;
+        // The radius reaches the selected boundary instead of shrinking inward.
+        // A circle is necessarily limited by the shorter of the two horizontal sides.
+        double baseRadius = Math.min(width, depth) / 2.0;
 
         if (baseRadius <= 0.0) {
             player.sendMessage(
@@ -1080,9 +1444,10 @@ public final class AdminToolBuildingEditor implements Listener {
         }
 
         List<IslandBlock> bodyBlocks = new ArrayList<>();
-        int tipX = (int) Math.floor(centerX + 0.5);
-        int tipZ = (int) Math.floor(centerZ + 0.5);
 
+        // For an even-sized selection the exact center lies between blocks.
+        // Use the 2×2 (or 2×1/1×2) center group so the tip stays centered
+        // instead of shifting half a block toward one corner.
         // Each lower layer is narrower than the layer above it.
         for (int y = region.maxY() - 1; y > region.minY(); y--) {
             double verticalScale = (y - region.minY())
@@ -1102,14 +1467,27 @@ public final class AdminToolBuildingEditor implements Listener {
             // has an even width/depth and the shrinking radius falls between
             // block centers.
             if (layer.isEmpty()) {
-                layer.add(new IslandBlock(tipX, y, tipZ));
+                for (BlockPosition centerBlock : centeredPositions(region, y)) {
+                    layer.add(new IslandBlock(
+                            centerBlock.x(),
+                            centerBlock.y(),
+                            centerBlock.z()
+                    ));
+                }
             }
 
             bodyBlocks.addAll(layer);
         }
 
-        // The bottom is a single block, creating the pointed underside.
-        bodyBlocks.add(new IslandBlock(tipX, region.minY(), tipZ));
+        // A tiny centered tip footprint (1–4 blocks) keeps even selections
+        // geometrically centered on the Minecraft block grid.
+        for (BlockPosition centerBlock : centeredPositions(region, region.minY())) {
+            bodyBlocks.add(new IslandBlock(
+                    centerBlock.x(),
+                    centerBlock.y(),
+                    centerBlock.z()
+            ));
+        }
 
         List<Material> topAssignments = buildWeightedAssignments(
                 topMaterials,
@@ -1167,7 +1545,7 @@ public final class AdminToolBuildingEditor implements Listener {
         ThreadLocalRandom random = ThreadLocalRandom.current();
 
         for (int index = 0; index < sectors; index++) {
-            profile[index] = random.nextDouble(0.88, 1.000001);
+            profile[index] = random.nextDouble(0.985, 1.015);
         }
 
         // Keep the four main directions at the selected maximum radius.
@@ -1517,6 +1895,7 @@ public final class AdminToolBuildingEditor implements Listener {
         shapeCenters.remove(playerId);
         pendingInputs.remove(playerId);
         materialSearchResults.remove(playerId);
+        pendingStructureSaves.remove(playerId);
     }
 
     private boolean isBuildUnlockedFor(Player player) {
@@ -1547,21 +1926,22 @@ public final class AdminToolBuildingEditor implements Listener {
         inventory.setItem(1, createTool(
                 Material.WRITABLE_BOOK,
                 ToolAction.COPY,
-                "§b§lCOPY VÙNG",
-                "§7Dùng lên block: sao chép vùng đã chọn.",
-                "§7Dùng vào không khí: xóa clipboard."
+                "§b§lLƯU CÔNG TRÌNH",
+                "§7Lưu vùng đã chọn thành công trình có tên.",
+                "§7Công trình được lưu riêng và tồn tại sau restart."
         ));
         inventory.setItem(2, createTool(
                 Material.PAPER,
                 ToolAction.PASTE,
-                "§a§lPASTE VÙNG",
-                "§7Dùng item để dán tại vị trí đang đứng."
+                "§a§lPASTE CÔNG TRÌNH",
+                "§7Mở danh sách công trình đã lưu để chọn và dán."
         ));
         inventory.setItem(3, createTool(
                 Material.SHEARS,
                 ToolAction.CUT,
-                "§6§lCUT VÙNG",
-                "§7Dùng item để copy vùng rồi xóa vùng cũ."
+                "§6§lLƯU + CUT",
+                "§7Lưu công trình theo tên rồi mới xóa vùng gốc.",
+                "§7Nếu lưu thất bại, vùng gốc sẽ không bị xóa."
         ));
         inventory.setItem(4, createTool(
                 Material.TNT,
@@ -1574,12 +1954,11 @@ public final class AdminToolBuildingEditor implements Listener {
                 Material.BRICKS,
                 ToolAction.FILL_REGION,
                 "§d§lFILL VÙNG / HÌNH",
-                "§7Dùng vào không khí: Fill vùng 2 góc.",
-                "§7Nhập dao: mặt trên tròn ngẫu nhiên, thân thu nhỏ xuống đáy nhọn.",
-                "§7Chọn riêng block mặt trên và block phần thân/đáy.",
-                "§7Dùng lên block: chọn tâm hình rồi nhập bán kính.",
-                "§7Nhập: vuong 5 hoặc tron 5.",
-                "§7Không cần tổ hợp phím."
+                "§7Mở menu chọn hình trước khi nhập vật liệu.",
+                "§7Có vùng, vuông, tròn, ellipse, cầu, trụ, tháp, nón, vòm và đảo.",
+                "§7Nhập block hoặc tỷ lệ: stone 70%, dirt 20%, gravel 10%.",
+                "§7Đảo cho phép chọn vật liệu mặt trên và thân/đáy riêng.",
+                "§7Dùng được bằng chạm trên PE và click trên PC."
         ));
         inventory.setItem(6, createTool(
                 Material.ENDER_PEARL,
@@ -1640,143 +2019,379 @@ public final class AdminToolBuildingEditor implements Listener {
         }
     }
 
-    private void copySelection(Player player) {
+    private void beginSaveStructure(Player player, boolean cutAfterSave) {
         Region region = validSelection(player);
-
         if (region == null) {
             return;
         }
-
-        Clipboard clipboard = captureClipboard(region);
-
-        if (clipboard == null) {
-            player.sendMessage("§cKhông thể sao chép vùng này.");
-            return;
-        }
-
-        try {
-            saveClipboard(player.getUniqueId(), clipboard);
-
-            player.sendMessage(
-                    "§aĐã sao chép vùng: §f" + clipboard.summary()
-            );
-
-            player.sendMessage(
-                    "§7Clipboard đã lưu, có thể sang cụm khác để paste."
-            );
-
-            plugin.getSoundService().play(player, SoundCue.SUCCESS);
-        } catch (IOException exception) {
-            plugin.getLogger().warning(
-                    "Could not save building clipboard: "
-                            + exception.getMessage()
-            );
-
-            player.sendMessage(
-                    "§cKhông thể lưu clipboard: " + exception.getMessage()
-            );
-        }
-
-        openMain(player);
-    }
-
-    private void cutSelection(Player player) {
-        Region region = validSelection(player);
-
-        if (region == null) {
-            return;
-        }
-
-        Clipboard clipboard = captureClipboard(region);
-
-        if (clipboard == null) {
-            return;
-        }
-
-        try {
-            saveClipboard(player.getUniqueId(), clipboard);
-        } catch (IOException exception) {
-            player.sendMessage(
-                    "§cKhông thể lưu clipboard; vùng chưa bị xóa."
-            );
-
-            plugin.getLogger().warning(
-                    "Could not save cut clipboard: "
-                            + exception.getMessage()
-            );
-
-            return;
-        }
-
-        startNewOperation(
-                player,
-                "Cut vùng",
-                buildChanges(
-                        region,
-                        Material.AIR.createBlockData().getAsString()
-                )
+        Clipboard captured = captureClipboard(region);
+        pendingStructureSaves.put(
+                player.getUniqueId(),
+                new PendingStructureSave(captured, region, cutAfterSave)
         );
+        pendingInputs.remove(player.getUniqueId());
+        player.closeInventory();
+        player.sendMessage(cutAfterSave
+                ? "§eNhập tên công trình để lưu rồi xóa vùng gốc."
+                : "§eNhập tên cho công trình muốn lưu.");
+        player.sendMessage("§7Tên dài tối đa 40 ký tự. Tên trùng sẽ tự thêm số thứ tự.");
+        player.sendMessage("§7Gõ §fcancel §7để hủy; vùng gốc sẽ được giữ nguyên.");
     }
 
-    private void pasteClipboard(Player player) {
-        Clipboard clipboard = loadClipboard(player.getUniqueId());
-
-        if (clipboard == null) {
-            player.sendMessage(
-                    "§cBạn chưa có clipboard. Hãy chọn vùng và Copy trước."
-            );
+    private void handleStructureNameInput(Player player, String input) {
+        UUID playerId = player.getUniqueId();
+        PendingStructureSave pending = pendingStructureSaves.get(playerId);
+        if (pending == null) {
+            return;
+        }
+        if (input.equalsIgnoreCase("cancel")
+                || input.equalsIgnoreCase("huy")
+                || input.equalsIgnoreCase("hủy")) {
+            pendingStructureSaves.remove(playerId);
+            player.sendMessage("§eĐã hủy lưu công trình. Không có block nào bị thay đổi.");
             return;
         }
 
-        World world = player.getWorld();
+        String name = input.trim().replaceAll("\\s+", " ");
+        if (name.isBlank() || name.length() > 40
+                || name.matches(".*[\\p{Cntrl}].*")) {
+            player.sendMessage("§cTên không hợp lệ. Hãy nhập từ 1 đến 40 ký tự.");
+            return;
+        }
 
+        try {
+            String storedName = saveNamedStructure(playerId, name, pending.clipboard());
+            pendingStructureSaves.remove(playerId);
+            player.sendMessage("§aĐã lưu công trình §f" + storedName
+                    + " §7(" + pending.clipboard().summary() + ").");
+            if (pending.cutAfterSave()) {
+                startNewOperation(
+                        player,
+                        "Cut công trình " + storedName,
+                        buildChanges(
+                                pending.sourceRegion(),
+                                Material.AIR.createBlockData().getAsString()
+                        )
+                );
+            } else {
+                plugin.getSoundService().play(player, SoundCue.SUCCESS);
+            }
+        } catch (IOException exception) {
+            plugin.getLogger().warning(
+                    "Could not save named structure for " + playerId
+                            + ": " + exception.getMessage()
+            );
+            player.sendMessage("§cKhông thể lưu công trình: "
+                    + (exception.getMessage() == null
+                    ? "Lỗi không xác định." : exception.getMessage()));
+        }
+    }
+
+    private String saveNamedStructure(
+            UUID playerId,
+            String requestedName,
+            Clipboard clipboard
+    ) throws IOException {
+        Path ownerDirectory = structureDirectory.resolve(playerId.toString());
+        Files.createDirectories(ownerDirectory);
+        String slug = Normalizer.normalize(requestedName, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9_-]+", "-")
+                .replaceAll("^-+|-+$", "");
+        if (slug.isBlank()) {
+            slug = "structure";
+        }
+        slug = slug.substring(0, Math.min(48, slug.length()));
+        int suffix = 1;
+        String finalName = requestedName;
+        Path destination = ownerDirectory.resolve(slug + ".psb");
+        while (Files.exists(destination)) {
+            suffix++;
+            finalName = requestedName + " (" + suffix + ")";
+            destination = ownerDirectory.resolve(slug + "-" + suffix + ".psb");
+        }
+
+        Path temporary = destination.resolveSibling(destination.getFileName() + ".tmp");
+        try (DataOutputStream output = new DataOutputStream(
+                new BufferedOutputStream(
+                        new GZIPOutputStream(Files.newOutputStream(temporary))
+                )
+        )) {
+            output.writeInt(SCHEMATIC_MAGIC);
+            output.writeUTF(finalName);
+            output.writeInt(clipboard.width());
+            output.writeInt(clipboard.height());
+            output.writeInt(clipboard.depth());
+            for (String blockData : clipboard.blocks()) {
+                output.writeUTF(blockData);
+            }
+        }
+        try {
+            Files.move(
+                    temporary,
+                    destination,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+            );
+        } catch (IOException atomicMoveFailed) {
+            Files.move(
+                    temporary,
+                    destination,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            );
+        }
+        return finalName;
+    }
+
+    private NamedStructure loadNamedStructure(Path path) {
+        try (DataInputStream input = new DataInputStream(
+                new BufferedInputStream(
+                        new GZIPInputStream(Files.newInputStream(path))
+                )
+        )) {
+            if (input.readInt() != SCHEMATIC_MAGIC) {
+                throw new IOException("Sai định dạng công trình PS-SMP.");
+            }
+            String name = input.readUTF();
+            int width = input.readInt();
+            int height = input.readInt();
+            int depth = input.readInt();
+            long volume = (long) width * height * depth;
+            if (width < 1 || height < 1 || depth < 1
+                    || width > 300 || depth > 300 || height > 64
+                    || volume > MAX_SELECTION_BLOCKS) {
+                throw new IOException("Kích thước công trình không hợp lệ.");
+            }
+            String[] blocks = new String[(int) volume];
+            for (int i = 0; i < blocks.length; i++) {
+                blocks[i] = input.readUTF();
+                Bukkit.createBlockData(blocks[i]);
+            }
+            return new NamedStructure(name, new Clipboard(width, height, depth, blocks));
+        } catch (IOException | IllegalArgumentException exception) {
+            plugin.getLogger().warning(
+                    "Could not read named structure " + path + ": "
+                            + exception.getMessage()
+            );
+            return null;
+        }
+    }
+
+    private void migrateLegacyStructure(Player player) {
+        Path legacyPath = legacyClipboardPath(player.getUniqueId());
+        if (!Files.isRegularFile(legacyPath)) {
+            return;
+        }
+        Path ownerDirectory = structureDirectory.resolve(player.getUniqueId().toString());
+        Path migrated = ownerDirectory.resolve("clipboard-cu.psb");
+        if (Files.exists(migrated)) {
+            return;
+        }
+        Clipboard old = loadLegacyClipboard(player.getUniqueId());
+        if (old == null) {
+            return;
+        }
+        try {
+            saveNamedStructure(player.getUniqueId(), "Clipboard cũ", old);
+            player.sendMessage("§aĐã nhập công trình cũ vào danh sách công trình đã lưu.");
+        } catch (IOException exception) {
+            plugin.getLogger().warning("Could not migrate legacy structure data: " + exception.getMessage());
+        }
+    }
+
+    private void openStructureMenu(Player player, int requestedPage) {
+        migrateLegacyStructure(player);
+        Path ownerDirectory = structureDirectory.resolve(player.getUniqueId().toString());
+        List<Path> paths = new ArrayList<>();
+        if (Files.isDirectory(ownerDirectory)) {
+            try (var stream = Files.list(ownerDirectory)) {
+                paths = stream
+                        .filter(path -> path.getFileName().toString().endsWith(".psb"))
+                        .sorted(Comparator.comparing(path -> path.getFileName().toString()))
+                        .toList();
+            } catch (IOException exception) {
+                player.sendMessage("§cKhông thể đọc danh sách công trình.");
+                return;
+            }
+        }
+
+        int pageSize = 36;
+        int pageCount = Math.max(1, (paths.size() + pageSize - 1) / pageSize);
+        int page = Math.max(0, Math.min(requestedPage, pageCount - 1));
+        StructureMenuHolder holder = new StructureMenuHolder(player.getUniqueId(), page);
+        Inventory inventory = Bukkit.createInventory(
+                holder, 54, "§8Building §7» §aCông trình đã lưu"
+        );
+        holder.bind(inventory);
+        ItemStack filler = createMenuItem(Material.BLACK_STAINED_GLASS_PANE, "§r");
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            inventory.setItem(slot, filler.clone());
+        }
+        inventory.setItem(4, createMenuItem(
+                Material.BOOKSHELF,
+                "§a§lCHỌN CÔNG TRÌNH ĐỂ PASTE",
+                "§7Tổng số: §f" + paths.size(),
+                "§7Bấm vào công trình để dán tại vị trí đang đứng."
+        ));
+        int start = page * pageSize;
+        int end = Math.min(paths.size(), start + pageSize);
+        for (int i = start; i < end; i++) {
+            Path path = paths.get(i);
+            NamedStructure structure = loadNamedStructure(path);
+            if (structure == null) {
+                continue;
+            }
+            int slot = 9 + (i - start);
+            holder.putStructure(slot, path);
+            inventory.setItem(slot, createMenuItem(
+                    Material.BOOK,
+                    "§a" + structure.name(),
+                    "§7Kích thước: §f" + structure.clipboard().summary(),
+                    "§eBấm để paste công trình."
+            ));
+        }
+        if (paths.isEmpty()) {
+            inventory.setItem(22, createMenuItem(
+                    Material.BARRIER,
+                    "§7Chưa có công trình nào.",
+                    "§7Dùng công cụ LƯU CÔNG TRÌNH để tạo công trình."
+            ));
+        }
+        inventory.setItem(45, createMenuItem(Material.ARROW, "§eTrang trước"));
+        inventory.setItem(49, createMenuItem(Material.ARROW, "§cĐóng"));
+        inventory.setItem(53, createMenuItem(Material.ARROW, "§eTrang sau"));
+        player.openInventory(inventory);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onStructureMenuClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder()
+                instanceof StructureMenuHolder holder)) {
+            return;
+        }
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)
+                || !holder.viewerId().equals(player.getUniqueId())
+                || event.getClickedInventory() != event.getView().getTopInventory()) {
+            return;
+        }
+        int slot = event.getRawSlot();
+        if (slot == 49) {
+            player.closeInventory();
+        } else if (slot == 45) {
+            openStructureMenu(player, holder.page() - 1);
+        } else if (slot == 53) {
+            openStructureMenu(player, holder.page() + 1);
+        } else {
+            Path selected = holder.structureAt(slot);
+            if (selected != null) {
+                player.closeInventory();
+                pasteNamedStructure(player, selected);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onStructureMenuDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder()
+                instanceof StructureMenuHolder) {
+            event.setCancelled(true);
+        }
+    }
+
+    private void pasteNamedStructure(Player player, Path path) {
+        NamedStructure named = loadNamedStructure(path);
+        if (named == null) {
+            player.sendMessage("§cKhông thể đọc công trình đã chọn.");
+            return;
+        }
+        Clipboard clipboard = named.clipboard();
+        World world = player.getWorld();
         int baseX = player.getLocation().getBlockX();
         int baseY = player.getLocation().getBlockY();
         int baseZ = player.getLocation().getBlockZ();
-
         if (baseY < world.getMinHeight()
                 || baseY + clipboard.height() > world.getMaxHeight()) {
-            player.sendMessage(
-                    "§cVùng paste vượt quá giới hạn chiều cao thế giới."
-            );
+            player.sendMessage("§cCông trình vượt giới hạn chiều cao thế giới.");
+            return;
+        }
+        Region targetRegion = new Region(
+                world, baseX, baseY, baseZ,
+                baseX + clipboard.width() - 1,
+                baseY + clipboard.height() - 1,
+                baseZ + clipboard.depth() - 1
+        );
+        if (!isRegionInsideSpawnBuildBounds(targetRegion)) {
+            player.sendMessage("§cKhông thể paste công trình vượt khỏi khu vực Spawn 300×64×300.");
             return;
         }
 
         List<Change> changes = new ArrayList<>(clipboard.volume());
         int index = 0;
-
         for (int y = 0; y < clipboard.height(); y++) {
             for (int z = 0; z < clipboard.depth(); z++) {
                 for (int x = 0; x < clipboard.width(); x++) {
                     String after = clipboard.blocks()[index++];
-
-                    Block target = world.getBlockAt(
-                            baseX + x,
-                            baseY + y,
-                            baseZ + z
-                    );
-
+                    Block target = world.getBlockAt(baseX + x, baseY + y, baseZ + z);
                     String before = target.getBlockData().getAsString();
-
                     if (!before.equals(after)) {
                         changes.add(new Change(
-                                world.getUID(),
-                                baseX + x,
-                                baseY + y,
-                                baseZ + z,
-                                before,
-                                after
+                                world.getUID(), baseX + x, baseY + y, baseZ + z,
+                                before, after
                         ));
                     }
                 }
             }
         }
+        startNewOperation(player, "Paste công trình " + named.name(), changes);
+    }
 
-        startNewOperation(
-                player,
-                "Paste clipboard",
-                changes
-        );
+    private boolean isRegionInsideSpawnBuildBounds(Region region) {
+        Location center = getSpawnCenter(region.world());
+        if (center == null) {
+            return true;
+        }
+        return isWithinSpawnBuildBounds(region.world(), region.minX(), region.minY(), region.minZ())
+                && isWithinSpawnBuildBounds(region.world(), region.maxX(), region.maxY(), region.maxZ());
+    }
+
+    private boolean isWithinSpawnBuildBounds(World world, int x, int y, int z) {
+        Location center = getSpawnCenter(world);
+        if (center == null) {
+            return true;
+        }
+        int centerX = center.getBlockX();
+        int centerY = center.getBlockY();
+        int centerZ = center.getBlockZ();
+        return x >= centerX - 150 && x <= centerX + 149
+                && z >= centerZ - 150 && z <= centerZ + 149
+                && y >= centerY - 32 && y <= centerY + 31;
+    }
+
+    private Location getSpawnCenter(World world) {
+        if (world == null) {
+            return null;
+        }
+        vn.phuc.pscore.spawn.SpawnFeatureModule spawnFeature =
+                plugin.getFeature(vn.phuc.pscore.spawn.SpawnFeatureModule.class);
+        if (spawnFeature != null && spawnFeature.isSpawnWorld(world)) {
+            AdminToolBuildingFeatureModule building =
+                    plugin.getFeature(AdminToolBuildingFeatureModule.class);
+            Location configured = building == null ? null
+                    : building.getConfiguredSpawn(vn.phuc.pscore.cluster.ClusterId.ECO);
+            return configured != null ? configured : spawnFeature.getSpawnService().getSpawnLocation();
+        }
+        if (clusters.isSurvivalSpawnWorld(world)) {
+            AdminToolBuildingFeatureModule building =
+                    plugin.getFeature(AdminToolBuildingFeatureModule.class);
+            Location configured = building == null ? null
+                    : building.getConfiguredSpawn(vn.phuc.pscore.cluster.ClusterId.SURVIVAL);
+            return configured != null ? configured : clusters.getSpawnLocation(
+                    vn.phuc.pscore.cluster.ClusterId.SURVIVAL
+            );
+        }
+        return null;
     }
 
     private void clearSelection(Player player) {
@@ -1876,11 +2491,17 @@ public final class AdminToolBuildingEditor implements Listener {
 
         Region region = selection.region(player.getWorld());
 
+        if (!isRegionInsideSpawnBuildBounds(region)) {
+            player.sendMessage("§cVùng chọn vượt khu vực Spawn cho phép: 300×64×300 block tính từ tâm Spawn.");
+            return null;
+        }
+
         if (region.volume() > MAX_SELECTION_BLOCKS) {
             player.sendMessage(
                     "§cVùng quá lớn: " + region.volume()
-                            + " block. Giới hạn hiện tại: "
-                            + MAX_SELECTION_BLOCKS + "."
+                            + " block. Giới hạn an toàn hiện tại: "
+                            + MAX_SELECTION_BLOCKS
+                            + " block để giữ Undo/Redo ổn định."
             );
             return null;
         }
@@ -1901,6 +2522,35 @@ public final class AdminToolBuildingEditor implements Listener {
             String label,
             List<Change> changes
     ) {
+        Map<UUID, Location> operationSpawnCenters = new HashMap<>();
+        Set<UUID> nonSpawnWorlds = new HashSet<>();
+        for (Change change : changes) {
+            World targetWorld = Bukkit.getWorld(change.worldId());
+            if (targetWorld == null || nonSpawnWorlds.contains(change.worldId())) {
+                continue;
+            }
+            Location center = operationSpawnCenters.get(change.worldId());
+            if (center == null) {
+                center = getSpawnCenter(targetWorld);
+                if (center == null) {
+                    nonSpawnWorlds.add(change.worldId());
+                    continue;
+                }
+                operationSpawnCenters.put(change.worldId(), center);
+            }
+            int centerX = center.getBlockX();
+            int centerY = center.getBlockY();
+            int centerZ = center.getBlockZ();
+            if (change.x() < centerX - 150 || change.x() > centerX + 149
+                    || change.z() < centerZ - 150 || change.z() > centerZ + 149
+                    || change.y() < centerY - 32 || change.y() > centerY + 31) {
+                player.sendMessage(
+                        "§cThao tác bị hủy vì có block nằm ngoài khu vực Spawn 300×64×300."
+                );
+                return;
+            }
+        }
+
         if (changes.isEmpty()) {
             player.sendMessage("§eKhông có block nào cần thay đổi.");
             openMain(player);
@@ -2186,26 +2836,42 @@ public final class AdminToolBuildingEditor implements Listener {
         while (history.size() > MAX_HISTORY) {
             history.removeFirst();
         }
+
+        trimHistoryBlockBudget(playerId, histories == undoHistory);
     }
 
-    private void clearClipboard(Player player) {
-        try {
-            Files.deleteIfExists(clipboardPath(player.getUniqueId()));
+    private void trimHistoryBlockBudget(
+            UUID playerId,
+            boolean undoWasTarget
+    ) {
+        Deque<BuildOperation> undo = undoHistory.get(playerId);
+        Deque<BuildOperation> redo = redoHistory.get(playerId);
 
-            player.sendMessage("§aĐã xóa clipboard đã lưu.");
+        while (historyBlockCount(undo) + historyBlockCount(redo)
+                > MAX_HISTORY_BLOCKS) {
+            Deque<BuildOperation> preferred = undoWasTarget ? redo : undo;
+            Deque<BuildOperation> fallback = undoWasTarget ? undo : redo;
 
-            plugin.getSoundService().play(
-                    player,
-                    SoundCue.SUCCESS
-            );
-        } catch (IOException exception) {
-            player.sendMessage(
-                    "§cKhông thể xóa clipboard: "
-                            + exception.getMessage()
-            );
+            if (preferred != null && !preferred.isEmpty()) {
+                preferred.removeFirst();
+            } else if (fallback != null && fallback.size() > 1) {
+                fallback.removeFirst();
+            } else {
+                break;
+            }
+        }
+    }
+
+    private long historyBlockCount(Deque<BuildOperation> history) {
+        if (history == null || history.isEmpty()) {
+            return 0L;
         }
 
-        openMain(player);
+        long total = 0L;
+        for (BuildOperation operation : history) {
+            total += operation.changes().size();
+        }
+        return total;
     }
 
     private Path inventorySnapshotPath(UUID playerId) {
@@ -2384,52 +3050,8 @@ public final class AdminToolBuildingEditor implements Listener {
         activeBuildPlayers.remove(player.getUniqueId());
     }
 
-    private void saveClipboard(
-            UUID playerId,
-            Clipboard clipboard
-    ) throws IOException {
-        Files.createDirectories(clipboardDirectory);
-
-        Path path = clipboardPath(playerId);
-        Path temporary = path.resolveSibling(
-                path.getFileName() + ".tmp"
-        );
-
-        try (DataOutputStream output = new DataOutputStream(
-                new BufferedOutputStream(
-                        new GZIPOutputStream(
-                                Files.newOutputStream(temporary)
-                        )
-                )
-        )) {
-            output.writeInt(SCHEMATIC_MAGIC);
-            output.writeInt(clipboard.width());
-            output.writeInt(clipboard.height());
-            output.writeInt(clipboard.depth());
-
-            for (String blockData : clipboard.blocks()) {
-                output.writeUTF(blockData);
-            }
-        }
-
-        try {
-            Files.move(
-                    temporary,
-                    path,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
-            );
-        } catch (IOException atomicMoveFailed) {
-            Files.move(
-                    temporary,
-                    path,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-            );
-        }
-    }
-
-    private Clipboard loadClipboard(UUID playerId) {
-        Path path = clipboardPath(playerId);
+    private Clipboard loadLegacyClipboard(UUID playerId) {
+        Path path = legacyClipboardPath(playerId);
 
         if (!Files.isRegularFile(path)) {
             return null;
@@ -2481,8 +3103,8 @@ public final class AdminToolBuildingEditor implements Listener {
         }
     }
 
-    private Path clipboardPath(UUID playerId) {
-        return clipboardDirectory.resolve(playerId + ".psb");
+    private Path legacyClipboardPath(UUID playerId) {
+        return legacyClipboardDirectory.resolve(playerId + ".psb");
     }
 
     private List<Material> buildMaterials() {
@@ -2701,6 +3323,7 @@ public final class AdminToolBuildingEditor implements Listener {
 
         activeBuildPlayers.clear();
         pendingInputs.clear();
+        pendingStructureSaves.clear();
         materialSearchResults.clear();
         shapeCenters.clear();
         selections.clear();
@@ -2725,6 +3348,68 @@ public final class AdminToolBuildingEditor implements Listener {
         SHAPE_MATERIALS,
         ISLAND_TOP_MATERIALS,
         ISLAND_BODY_MATERIALS
+    }
+
+    private enum FillShape {
+        REGION(10, Material.BRICKS, "§e§lTOÀN BỘ VÙNG", "Toàn bộ khối hộp hai góc đã chọn."),
+        SQUARE(11, Material.QUARTZ_BLOCK, "§f§lHÌNH VUÔNG", "Một lớp vuông phẳng trên mặt trên của vùng."),
+        CIRCLE(12, Material.SNOW_BLOCK, "§b§lHÌNH TRÒN", "Một lớp đĩa tròn phẳng trên mặt trên."),
+        ELLIPSE(13, Material.SLIME_BLOCK, "§a§lHÌNH ELIP", "Một lớp elip phẳng, rộng theo vùng đã chọn."),
+        SPHERE(14, Material.ENDER_PEARL, "§d§lHÌNH CẦU", "Khối cầu 3D ở giữa vùng đã chọn."),
+        CYLINDER(15, Material.DRIPSTONE_BLOCK, "§6§lHÌNH TRỤ", "Hình trụ tròn đứng, kéo dài theo chiều cao vùng."),
+        PYRAMID(16, Material.GOLD_BLOCK, "§6§lHÌNH THÁP", "Đáy vuông, thu nhỏ dần lên một đỉnh."),
+        CONE(17, Material.POINTED_DRIPSTONE, "§c§lHÌNH NÓN", "Đáy tròn, thu nhỏ dần lên đỉnh."),
+        DOME(18, Material.AMETHYST_BLOCK, "§5§lHÌNH VÒM", "Nửa khối cầu, đáy phẳng ở dưới."),
+        ISLAND(20, Material.GRASS_BLOCK, "§a§lĐẢO NỔI", "Mặt tròn phẳng và thân thu nhỏ xuống đáy nhọn.");
+
+        private final int slot;
+        private final Material icon;
+        private final String displayName;
+        private final String description;
+
+        FillShape(int slot, Material icon, String displayName, String description) {
+            this.slot = slot;
+            this.icon = icon;
+            this.displayName = displayName;
+            this.description = description;
+        }
+
+        private int slot() { return slot; }
+        private Material icon() { return icon; }
+        private String displayName() { return displayName; }
+        private String displayNamePlain() {
+            return displayName.replaceAll("§.", "");
+        }
+        private String description() { return "§7" + description; }
+
+        private static FillShape fromSlot(int slot) {
+            for (FillShape shape : values()) {
+                if (shape.slot == slot) {
+                    return shape;
+                }
+            }
+            return null;
+        }
+    }
+
+    private static final class FillMenuHolder implements InventoryHolder {
+        private final UUID viewerId;
+        private Inventory inventory;
+
+        private FillMenuHolder(UUID viewerId) {
+            this.viewerId = viewerId;
+        }
+
+        private UUID viewerId() { return viewerId; }
+        private void bind(Inventory inventory) { this.inventory = inventory; }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
+    private record BlockPosition(int x, int y, int z) {
     }
 
     private enum ShapeKind {
@@ -2773,7 +3458,8 @@ public final class AdminToolBuildingEditor implements Listener {
             PendingStage stage,
             ShapeCenter center,
             ShapeSpec shapeSpec,
-            List<WeightedMaterial> islandTopMaterials
+            List<WeightedMaterial> islandTopMaterials,
+            FillShape fillShape
     ) {
         private PendingBuildInput {
             if (islandTopMaterials != null) {
@@ -2786,7 +3472,18 @@ public final class AdminToolBuildingEditor implements Listener {
                     PendingStage.REGION_MATERIALS,
                     null,
                     null,
-                    null
+                    null,
+                    FillShape.REGION
+            );
+        }
+
+        private static PendingBuildInput regionMaterials(FillShape shape) {
+            return new PendingBuildInput(
+                    PendingStage.REGION_MATERIALS,
+                    null,
+                    null,
+                    null,
+                    shape
             );
         }
 
@@ -2794,6 +3491,7 @@ public final class AdminToolBuildingEditor implements Listener {
             return new PendingBuildInput(
                     PendingStage.SHAPE_SPEC,
                     center,
+                    null,
                     null,
                     null
             );
@@ -2807,6 +3505,7 @@ public final class AdminToolBuildingEditor implements Listener {
                     PendingStage.SHAPE_MATERIALS,
                     center,
                     shapeSpec,
+                    null,
                     null
             );
         }
@@ -2814,6 +3513,7 @@ public final class AdminToolBuildingEditor implements Listener {
         private static PendingBuildInput islandTopMaterialsPrompt() {
             return new PendingBuildInput(
                     PendingStage.ISLAND_TOP_MATERIALS,
+                    null,
                     null,
                     null,
                     null
@@ -2827,7 +3527,8 @@ public final class AdminToolBuildingEditor implements Listener {
                     PendingStage.ISLAND_BODY_MATERIALS,
                     null,
                     null,
-                    topMaterials
+                    topMaterials,
+                    null
             );
         }
     }
@@ -2976,6 +3677,39 @@ public final class AdminToolBuildingEditor implements Listener {
         private String summary() {
             return width + "×" + height + "×" + depth
                     + " (" + blocks.length + " block)";
+        }
+    }
+
+    private record PendingStructureSave(
+            Clipboard clipboard,
+            Region sourceRegion,
+            boolean cutAfterSave
+    ) {
+    }
+
+    private record NamedStructure(String name, Clipboard clipboard) {
+    }
+
+    private static final class StructureMenuHolder implements InventoryHolder {
+        private final UUID viewerId;
+        private final int page;
+        private final Map<Integer, Path> structures = new HashMap<>();
+        private Inventory inventory;
+
+        private StructureMenuHolder(UUID viewerId, int page) {
+            this.viewerId = viewerId;
+            this.page = page;
+        }
+
+        private UUID viewerId() { return viewerId; }
+        private int page() { return page; }
+        private void bind(Inventory inventory) { this.inventory = inventory; }
+        private void putStructure(int slot, Path path) { structures.put(slot, path); }
+        private Path structureAt(int slot) { return structures.get(slot); }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
         }
     }
 
