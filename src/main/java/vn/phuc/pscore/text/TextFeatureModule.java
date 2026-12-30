@@ -1,3 +1,4 @@
+
 package vn.phuc.pscore.text;
 
 import org.bukkit.Bukkit;
@@ -5,26 +6,18 @@ import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandExecutor;
-import org.bukkit.command.CommandSender;
-import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.persistence.PersistentDataType;
 import vn.phuc.pscore.PSCore;
-import vn.phuc.pscore.role.RoleDisplayService;
-import vn.phuc.pscore.sound.SoundCue;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -32,11 +25,11 @@ import java.util.regex.Pattern;
 /**
  * Persistent Owner-managed 2D floating text using Bukkit TextDisplay entities.
  *
- * Manual /text entries and feature-managed entries share the same entity,
+ * Manually managed and feature-managed entries share the same entity,
  * persistence, restore, duplicate-removal and rendering implementation.
  */
 public final class TextFeatureModule
-        implements PSCore.FeatureModule, CommandExecutor {
+        implements PSCore.FeatureModule {
 
     private static final int MAX_MANUAL_TEXT_LENGTH = 256;
     private static final int MAX_MANAGED_TEXT_LENGTH = 8_192;
@@ -47,7 +40,6 @@ public final class TextFeatureModule
     private static final String MANAGED_ID_PREFIX = "managed:";
 
     private PSCore plugin;
-    private RoleDisplayService roles;
     private File file;
     private YamlConfiguration data;
     private NamespacedKey idKey;
@@ -55,7 +47,6 @@ public final class TextFeatureModule
     @Override
     public void enable(PSCore plugin) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
-        this.roles = plugin.requireFeature(RoleDisplayService.class);
         this.file = new File(plugin.getDataFolder(), "texts.yml");
         this.idKey = new NamespacedKey(plugin, "floating_text_id");
 
@@ -63,14 +54,6 @@ public final class TextFeatureModule
 
         // Spawn/Auth/End worlds are initialized by earlier feature modules.
         Bukkit.getScheduler().runTask(plugin, this::restoreAll);
-
-        PluginCommand command = plugin.getCommand("text");
-        if (command == null) {
-            throw new IllegalStateException(
-                    "Command 'text' is missing from plugin.yml."
-            );
-        }
-        command.setExecutor(this);
 
         plugin.getLogger().info(
                 "Persistent floating text system enabled."
@@ -245,7 +228,7 @@ public final class TextFeatureModule
     /**
      * Creates or moves a feature-managed text display. This is the public API
      * used by AdminTool; it intentionally uses the same TextDisplay engine as
-     * /text rather than creating a second hologram implementation.
+     * this shared TextDisplay implementation rather than creating a second hologram system.
      */
     public void upsertManagedText(
             String key,
@@ -348,105 +331,95 @@ public final class TextFeatureModule
         }
     }
 
-    @Override
-    public boolean onCommand(
-            CommandSender sender,
-            Command command,
-            String label,
-            String[] args
+    /** Immutable view of a manually placed text display for the AdminTool GUI. */
+    public record ManualTextEntry(
+            String id,
+            String content,
+            String worldName,
+            double x,
+            double y,
+            double z
     ) {
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage("Lệnh này chỉ dành cho Owner trong game.");
-            return true;
-        }
-        if (!roles.isOwner(player)) {
-            player.sendMessage("§cChỉ Owner mới được quản lý chữ nổi.");
-            return true;
-        }
-        if (args.length == 0) {
-            sendUsage(player);
-            return true;
-        }
-
-        String sub = args[0].toLowerCase(Locale.ROOT);
-        switch (sub) {
-            case "create" -> create(player, join(args, 1));
-            case "edit" -> {
-                if (args.length < 3) {
-                    player.sendMessage(
-                            "§eSử dụng: /text edit <id> <nội dung>"
-                    );
-                } else {
-                    edit(player, args[1], join(args, 2));
-                }
-            }
-            case "delete", "remove" -> {
-                if (args.length != 2) {
-                    player.sendMessage("§eSử dụng: /text delete <id>");
-                } else {
-                    delete(player, args[1]);
-                }
-            }
-            case "list" -> list(player);
-            default -> sendUsage(player);
-        }
-        return true;
     }
 
-    private void sendUsage(Player player) {
-        player.sendMessage(
-                "§b/text create <nội dung> §7- tạo tại vị trí của bạn"
-        );
-        player.sendMessage(
-                "§b/text edit <id> <nội dung> §7- sửa chữ"
-        );
-        player.sendMessage("§b/text delete <id> §7- xóa chữ");
-        player.sendMessage("§b/text list §7- xem danh sách");
+    public List<ManualTextEntry> getManualTextEntries() {
+        ConfigurationSection section = data.getConfigurationSection(MANUAL_SECTION);
+        if (section == null) {
+            return List.of();
+        }
+        List<ManualTextEntry> entries = new ArrayList<>();
+        for (String id : section.getKeys(false)) {
+            String path = MANUAL_SECTION + "." + id + ".";
+            entries.add(new ManualTextEntry(
+                    id,
+                    data.getString(path + "content", ""),
+                    data.getString(path + "world", ""),
+                    data.getDouble(path + "x"),
+                    data.getDouble(path + "y"),
+                    data.getDouble(path + "z")
+            ));
+        }
+        entries.sort(Comparator.comparingInt(entry -> {
+            try {
+                return Integer.parseInt(entry.id());
+            } catch (NumberFormatException ignored) {
+                return Integer.MAX_VALUE;
+            }
+        }));
+        return List.copyOf(entries);
     }
 
-    private void create(Player player, String content) {
-        if (!validManualContent(player, content)) {
-            return;
+    public String createManualText(Location location, String content) {
+        requirePrimaryThread();
+        Objects.requireNonNull(location, "location");
+        if (location.getWorld() == null) {
+            throw new IllegalArgumentException("Text location must have a loaded world.");
         }
-
-        int id = nextId();
-        Location location = player.getLocation().clone().add(0.0, 2.0, 0.0);
-        String key = Integer.toString(id);
-        String path = MANUAL_SECTION + "." + key + ".";
-
+        validateManualContent(content);
+        String id = Integer.toString(nextId());
+        String path = MANUAL_SECTION + "." + id + ".";
         writeLocation(path, location);
         data.set(path + "content", content);
         save();
-        restoreManualText(key);
-
-        player.sendMessage("§aĐã tạo chữ nổi ID §f" + id + "§a.");
-        plugin.getSoundService().play(player, SoundCue.SUCCESS);
-    }
-
-    private void edit(Player player, String id, String content) {
-        if (!data.isConfigurationSection(MANUAL_SECTION + "." + id)) {
-            player.sendMessage("§cKhông tìm thấy chữ nổi ID " + id + ".");
-            return;
-        }
-        if (!validManualContent(player, content)) {
-            return;
-        }
-
-        data.set(MANUAL_SECTION + "." + id + ".content", content);
-        save();
         restoreManualText(id);
-
-        player.sendMessage("§aĐã cập nhật chữ nổi ID §f" + id + "§a.");
-        plugin.getSoundService().play(player, SoundCue.SUCCESS);
+        return id;
     }
 
-    private void delete(Player player, String id) {
+    public boolean updateManualText(String id, String content) {
+        requirePrimaryThread();
+        validateManualContent(content);
         String path = MANUAL_SECTION + "." + id;
         if (!data.isConfigurationSection(path)) {
-            player.sendMessage("§cKhông tìm thấy chữ nổi ID " + id + ".");
-            return;
+            return false;
         }
+        data.set(path + ".content", content);
+        save();
+        restoreManualText(id);
+        return true;
+    }
 
+    public boolean moveManualText(String id, Location location) {
+        requirePrimaryThread();
+        Objects.requireNonNull(location, "location");
+        if (location.getWorld() == null) {
+            throw new IllegalArgumentException("Text location must have a loaded world.");
+        }
+        String path = MANUAL_SECTION + "." + id;
+        if (!data.isConfigurationSection(path)) {
+            return false;
+        }
+        writeLocation(path + ".", location);
+        save();
+        restoreManualText(id);
+        return true;
+    }
+
+    public boolean deleteManualText(String id) {
+        requirePrimaryThread();
+        String path = MANUAL_SECTION + "." + id;
+        if (!data.isConfigurationSection(path)) {
+            return false;
+        }
         String locationPath = path + ".";
         String worldName = data.getString(locationPath + "world", "");
         World world = Bukkit.getWorld(worldName);
@@ -454,48 +427,18 @@ public final class TextFeatureModule
         removeTaggedEntities(id, location);
         data.set(path, null);
         save();
-
-        player.sendMessage("§aĐã xóa chữ nổi ID §f" + id + "§a.");
-        plugin.getSoundService().play(player, SoundCue.SUCCESS);
+        return true;
     }
 
-    private void list(Player player) {
-        ConfigurationSection section = data.getConfigurationSection(MANUAL_SECTION);
-        if (section == null || section.getKeys(false).isEmpty()) {
-            player.sendMessage("§7Chưa có chữ nổi nào.");
-            return;
-        }
-
-        List<String> ids = new ArrayList<>(section.getKeys(false));
-        ids.sort(Comparator.comparingInt(value -> {
-            try {
-                return Integer.parseInt(value);
-            } catch (NumberFormatException ignored) {
-                return Integer.MAX_VALUE;
-            }
-        }));
-
-        player.sendMessage("§b§lDanh sách chữ nổi:");
-        for (String id : ids) {
-            player.sendMessage(
-                    "§7#" + id + " §f"
-                            + data.getString(MANUAL_SECTION + "." + id + ".content", "")
-            );
-        }
-    }
-
-    private boolean validManualContent(Player player, String content) {
+    private void validateManualContent(String content) {
         if (content == null || content.isBlank()) {
-            player.sendMessage("§cNội dung không được để trống.");
-            return false;
+            throw new IllegalArgumentException("Nội dung không được để trống.");
         }
         if (content.length() > MAX_MANUAL_TEXT_LENGTH) {
-            player.sendMessage(
-                    "§cNội dung tối đa " + MAX_MANUAL_TEXT_LENGTH + " ký tự."
+            throw new IllegalArgumentException(
+                    "Nội dung chữ nổi tối đa " + MAX_MANUAL_TEXT_LENGTH + " ký tự."
             );
-            return false;
         }
-        return true;
     }
 
     private int nextId() {
@@ -561,20 +504,9 @@ public final class TextFeatureModule
         }
     }
 
-    private String join(String[] args, int start) {
-        if (args.length <= start) {
-            return "";
-        }
-        return String.join(
-                " ",
-                java.util.Arrays.copyOfRange(args, start, args.length)
-        );
-    }
-
     @Override
     public void disable() {
         plugin = null;
-        roles = null;
         data = null;
         file = null;
         idKey = null;
